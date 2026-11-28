@@ -32,3 +32,49 @@ os.environ.setdefault(
     "MEDIA_LIBRARY_SESSION_SECRET_KEY",
     "test-only-secret-key-do-not-use-in-production",
 )
+
+
+# ---------------------------------------------------------------------------
+# Sign-in for the route tests of the file-touching routers.
+#
+# Every route under /api/ingress, /api/files, /api/library, /api/metadata,
+# /api/tape-ingest and /api/settings requires a signed-in caller (see SIGNED_IN
+# in main.py). The modules below test what those routes do, not who may call
+# them, so they run as a signed-in caller. That the routes refuse anonymous
+# callers is covered by test_file_endpoint_safety.py, which is not listed here.
+# ---------------------------------------------------------------------------
+
+import pytest  # noqa: E402
+
+_SIGNED_IN_MODULES = {
+    "test_content_verifier",
+    "test_file_browser_inventory",
+    "test_ingest_operations",
+    "test_ingress_queue_triage_api",
+    "test_ingress_reset",
+    "test_ingress_triage_ai_api_issue36",
+    "test_ingress_triage_qa_probes_issue34",
+    "test_ingress_triage_qa_probes_round3_issue34",
+    "test_ingress_triage_qa_probes_round4_issue34",
+    "test_ingress_triage_qa_probes_round5_issue34",
+    "test_ingress_triage_review_fixes_issue34",
+    "test_startup_bootstrap",
+}
+
+
+@pytest.fixture(autouse=True)
+def _signed_in_for_file_route_tests(request):
+    if request.module.__name__.rsplit(".", 1)[-1] not in _SIGNED_IN_MODULES:
+        yield
+        return
+    from api.mobile_auth import require_any_auth
+    from main import app
+
+    async def _signed_in():
+        return object()
+
+    app.dependency_overrides[require_any_auth] = _signed_in
+    try:
+        yield
+    finally:
+        app.dependency_overrides.pop(require_any_auth, None)

@@ -21,7 +21,7 @@ Author: Media Manager Team
 Version: 1.0.0
 """
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks
+from fastapi import Depends, FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from homelab_logging import CorrelationMiddleware
 from contextlib import asynccontextmanager
@@ -45,7 +45,7 @@ from api.library_compliance import router as library_compliance_router
 from api.extras import router as extras_router
 from api.tape_ingest import router as tape_ingest_router
 from api.tape_settings import router as tape_settings_router
-from api.mobile_auth import router as mobile_auth_router
+from api.mobile_auth import require_any_auth, router as mobile_auth_router
 from api.media_images import router as media_images_router
 from api.metadata_search import router as metadata_search_router
 from api.cover_scan import router as cover_scan_router
@@ -524,20 +524,23 @@ app.add_middleware(CorrelationMiddleware)
 app.add_middleware(MetricsMiddleware)
 
 # Include API routers with prefixes and tags for OpenAPI documentation
-app.include_router(file_router, prefix="/api/files", tags=["File Operations"])
-app.include_router(file_browser_router, tags=["File Browser"])
-app.include_router(library_router, prefix="/api/library", tags=["Library Operations"])
-app.include_router(metadata_router, prefix="/api/metadata", tags=["Metadata Operations"])
+# Routers that read, move or delete files on disk require a signed-in caller
+# (web session cookie or mobile bearer token) on every route.
+SIGNED_IN = [Depends(require_any_auth)]
+app.include_router(file_router, prefix="/api/files", tags=["File Operations"], dependencies=SIGNED_IN)
+app.include_router(file_browser_router, tags=["File Browser"], dependencies=SIGNED_IN)
+app.include_router(library_router, prefix="/api/library", tags=["Library Operations"], dependencies=SIGNED_IN)
+app.include_router(metadata_router, prefix="/api/metadata", tags=["Metadata Operations"], dependencies=SIGNED_IN)
 app.include_router(auth_router, prefix="/api")
 app.include_router(catalog_router)
 app.include_router(releases_router)
 app.include_router(generic_data_router)
 app.include_router(library_paths_router)
 app.include_router(posters_router)
-app.include_router(library_compliance_router)
+app.include_router(library_compliance_router, dependencies=SIGNED_IN)
 app.include_router(extras_router)
-app.include_router(tape_ingest_router)
-app.include_router(tape_settings_router)
+app.include_router(tape_ingest_router, dependencies=SIGNED_IN)
+app.include_router(tape_settings_router, dependencies=SIGNED_IN)
 app.include_router(mobile_auth_router)
 app.include_router(media_images_router)
 app.include_router(metadata_search_router)
@@ -549,7 +552,7 @@ app.include_router(storage_locations_router)
 app.include_router(library_inventory_router)
 app.include_router(media_files_router)
 app.include_router(attention_router)
-app.include_router(ingress_router, prefix="/api/ingress", tags=["Ingress Operations"])
+app.include_router(ingress_router, prefix="/api/ingress", tags=["Ingress Operations"], dependencies=SIGNED_IN)
 # Unauthenticated like /health — Prometheus pulls metrics and has no session cookie.
 app.include_router(metrics_router)
 
