@@ -277,18 +277,46 @@ async def get_known_people(db: AsyncSession = Depends(get_db)):
 # Stored on disk under: {tape_archive_path}/{tape_id}/
 # ---------------------------------------------------------------------------
 
+import re
 import shutil as _shutil
+from uuid import uuid4
 from fastapi import File, UploadFile
 from fastapi.responses import FileResponse as _FileResponse
 
 ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".tiff", ".bmp"}
 
 
+_TAPE_ID_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
+_IMAGE_NAME_RE = re.compile(r"^[A-Za-z0-9_\-. ]+$")
+
+
+def _check_tape_id(tape_id: str) -> None:
+    if not _TAPE_ID_RE.match(tape_id or ""):
+        raise HTTPException(status_code=400, detail="tape_id may only contain letters, digits, underscores, and hyphens")
+
+
+def _check_image_name(filename: str) -> None:
+    # A bare file name only: no folders, and never "." or "..".
+    if not _IMAGE_NAME_RE.match(filename or "") or filename.strip(". ") == "":
+        raise HTTPException(status_code=400, detail="Invalid filename")
+
+
+def _safe_upload_name(original: Optional[str], ext: str) -> str:
+    """A file name for an upload that cannot leave the tape's folder.
+
+    Browsers may send a full path; only its last part is kept, and any
+    character outside the set the read and delete routes accept becomes "_".
+    """
+    base = (original or "").replace("\\", "/").rsplit("/", 1)[-1]
+    stem = re.sub(r"[^A-Za-z0-9_\- ]", "_", os.path.splitext(base)[0]).strip(" ")
+    if not stem.strip("_"):
+        stem = f"image_{uuid4().hex[:8]}"
+    return f"{stem}{ext}"
+
+
 def _tape_image_dir(tape_id: str) -> str:
     """Return the directory for a tape ID's images, creating it if needed."""
-    import re
-    if not re.match(r"^[A-Za-z0-9_\-]+$", tape_id):
-        raise HTTPException(status_code=400, detail="tape_id may only contain letters, digits, underscores, and hyphens")
+    _check_tape_id(tape_id)
     d = os.path.join(settings.tape_archive_path, tape_id)
     os.makedirs(d, exist_ok=True)
     return d
@@ -330,8 +358,7 @@ async def upload_tape_image(tape_id: str, file: UploadFile = File(...)):
     d = _tape_image_dir(tape_id)
 
     # Avoid filename collisions by appending a short uuid suffix when needed
-    from uuid import uuid4
-    safe_name = file.filename or f"image_{uuid4().hex[:8]}{ext}"
+    safe_name = _safe_upload_name(file.filename, ext)
     dest = os.path.join(d, safe_name)
     if os.path.exists(dest):
         stem, suffix = os.path.splitext(safe_name)
@@ -352,9 +379,8 @@ async def upload_tape_image(tape_id: str, file: UploadFile = File(...)):
 @router.get("/tape-images/{tape_id}/{filename}/file")
 async def get_tape_image(tape_id: str, filename: str):
     """Serve an image file for a tape ID."""
-    import re
-    if not re.match(r"^[A-Za-z0-9_\-. ]+$", filename):
-        raise HTTPException(status_code=400, detail="Invalid filename")
+    _check_tape_id(tape_id)
+    _check_image_name(filename)
     fpath = os.path.join(settings.tape_archive_path, tape_id, filename)
     if not os.path.isfile(fpath):
         raise HTTPException(status_code=404, detail="Image not found")
@@ -364,9 +390,8 @@ async def get_tape_image(tape_id: str, filename: str):
 @router.delete("/tape-images/{tape_id}/{filename}")
 async def delete_tape_image(tape_id: str, filename: str):
     """Delete an image from a tape ID's archive."""
-    import re
-    if not re.match(r"^[A-Za-z0-9_\-. ]+$", filename):
-        raise HTTPException(status_code=400, detail="Invalid filename")
+    _check_tape_id(tape_id)
+    _check_image_name(filename)
     fpath = os.path.join(settings.tape_archive_path, tape_id, filename)
     if not os.path.isfile(fpath):
         raise HTTPException(status_code=404, detail="Image not found")

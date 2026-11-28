@@ -14,6 +14,7 @@ from utils.exceptions import (
 )
 from utils.logging import log_file_operation, logger
 from services.media_metadata_extractor import MediaMetadataExtractor
+from services import storage_paths
 
 class FileSystemManager:
     def __init__(self):
@@ -25,11 +26,54 @@ class FileSystemManager:
             settings.supported_subtitle_extensions
         )
     
+    def allowed_roots(self) -> List[str]:
+        """Every folder file operations may touch.
+
+        The configured base paths plus the roots the app is actually set up to
+        use (library, ingest, home videos, tape and media archives), read at
+        call time so a root changed in Settings applies without a restart.
+        """
+        roots: List[str] = list(self.base_paths or [])
+        roots.append(storage_paths.library_root())
+        roots.extend(storage_paths.ingest_roots())
+        roots.extend([
+            settings.home_videos_path,
+            settings.tape_ingest_ingress_folder,
+            settings.tape_archive_path,
+            settings.media_archive_path,
+        ])
+        seen = set()
+        unique: List[str] = []
+        for root in roots:
+            cleaned = str(root or "").strip()
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                unique.append(cleaned)
+        return unique
+
     def validate_path_security(self, requested_path: str) -> bool:
-        """Prevent directory traversal attacks - TEMPORARILY DISABLED"""
-        # TODO: Re-enable path validation after resolving configuration issue
-        logger.info("Path validation DISABLED for testing", requested=requested_path)
-        return True
+        """True only when the path, with `..` and symlinks resolved, is inside an allowed root."""
+        if not requested_path or not isinstance(requested_path, str) or "\x00" in requested_path:
+            return False
+        if not os.path.isabs(requested_path):
+            logger.warning("Path rejected: not absolute", requested=requested_path)
+            return False
+        try:
+            resolved = os.path.realpath(requested_path)
+        except (OSError, ValueError):
+            return False
+        for root in self.allowed_roots():
+            try:
+                resolved_root = os.path.realpath(root)
+            except (OSError, ValueError):
+                continue
+            # A root that resolves to the filesystem root would allow everything.
+            if os.path.dirname(resolved_root) == resolved_root:
+                continue
+            if storage_paths.is_within(resolved, resolved_root):
+                return True
+        logger.warning("Path rejected: outside the allowed folders", requested=requested_path)
+        return False
     
     def check_permissions(self, path: str, operation: str) -> Dict[str, bool]:
         """Check file system permissions for operations"""
