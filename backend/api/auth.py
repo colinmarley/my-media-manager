@@ -128,6 +128,10 @@ async def change_password(
 
     new_hash = bcrypt.hashpw(body.newPassword.encode(), bcrypt.gensalt()).decode()
     await _upsert_password_hash(db, new_hash)
+    # Every other browser signed in with the old passphrase is signed out; the
+    # caller's own session stays.
+    await db.execute(delete(DBSession).where(DBSession.session_id != _session.session_id))
+    await db.commit()
     return {"changed": True}
 
 

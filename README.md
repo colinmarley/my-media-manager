@@ -64,7 +64,7 @@ Edit `.env`. At minimum, set:
 
 - `POSTGRES_PASSWORD`: URL-safe characters only, e.g. `openssl rand -hex 24`.
 - `APP_DEFAULT_PASSWORD`: the passphrase you will log in with. It is only
-  used to seed an empty database; change it later in Settings.
+  used to seed an empty database; change it later in Settings > Security.
 - `MEDIA_ROOT`: the host folder holding your media. The default `./media`
   works for a first try. Point it at your NAS mount later.
 - Optional: `MEDIA_LIBRARY_OMDB_API_KEY` / `MEDIA_LIBRARY_TMDB_API_KEY` (and
