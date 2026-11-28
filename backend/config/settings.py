@@ -198,6 +198,11 @@ class LibrarySettings(BaseSettings):
     # old ingress history and old *completed* queue items (never needs_review
     # or failed). Dry run only logs what would be deleted.
     # Env: MEDIA_LIBRARY_RETENTION_* (e.g. MEDIA_LIBRARY_RETENTION_DRY_RUN=true).
+    # How often open ingest rows are checked against the disk (services/
+    # ingress_queue_service.sweep_missing_files). 0 turns the timer off; the
+    # check still runs once at startup.
+    ingress_missing_sweep_interval_seconds: int = 600
+
     retention_enabled: bool = True
     retention_dry_run: bool = False
     retention_interval_hours: int = 24

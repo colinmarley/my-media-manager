@@ -18,7 +18,7 @@ from dataclasses import asdict, dataclass, fields as dataclass_fields
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from config.settings import settings
@@ -67,6 +67,9 @@ QUEUE_NEEDS_REVIEW = "needs_review"
 QUEUE_FAILED = "failed"
 QUEUE_COMPLETED = "completed"
 QUEUE_IGNORED = "ignored"
+# A person said "not now" to this file. Unlike `failed` nothing went wrong, and
+# unlike `ignored` it is not final: Retry puts it back in the queue.
+QUEUE_DISMISSED = "dismissed"
 QUEUE_ACTIVE_STATUSES = {QUEUE_PENDING, QUEUE_PROCESSING, QUEUE_AUTO_ASSIGNED}
 QUEUE_TERMINAL_STATUSES = {QUEUE_COMPLETED, QUEUE_IGNORED}
 QUEUE_ALL_STATUSES = (
@@ -77,6 +80,7 @@ QUEUE_ALL_STATUSES = (
     QUEUE_FAILED,
     QUEUE_COMPLETED,
     QUEUE_IGNORED,
+    QUEUE_DISMISSED,
 )
 VALID_CLASSIFICATION_OVERRIDES = {"main_feature", "special_feature", "alternate_version"}
 # parsed_info key that holds a file for review whatever the matcher finds. Set
@@ -1069,7 +1073,7 @@ class IngressQueueService:
         members = [item]
         for other_id in self.item_order:
             other = self.items_by_id[other_id]
-            if other.id == item.id or other.status in (QUEUE_COMPLETED, QUEUE_FAILED, QUEUE_IGNORED):
+            if other.id == item.id or other.status in (QUEUE_COMPLETED, QUEUE_FAILED, QUEUE_IGNORED, QUEUE_DISMISSED):
                 continue
             if not self._is_video_file_path(other.file_path):
                 continue
@@ -1104,7 +1108,7 @@ class IngressQueueService:
                         select(DBIngressQueueItem)
                         .where(DBIngressQueueItem.file_path.startswith(prefix, autoescape=True))
                         .where(DBIngressQueueItem.status.notin_(
-                            [QUEUE_COMPLETED, QUEUE_FAILED, QUEUE_IGNORED]
+                            [QUEUE_COMPLETED, QUEUE_FAILED, QUEUE_IGNORED, QUEUE_DISMISSED]
                         ))
                         .limit(500)
                     )
@@ -1501,6 +1505,23 @@ class IngressQueueService:
                 "error": reason,
             },
         )
+        return item
+
+    async def dismiss_item(self, item_id: str) -> Optional[IngressQueueItem]:
+        """Set an item aside (status ``dismissed``). Never retried automatically; Retry brings it back."""
+        await self.hydrate_item(item_id)
+        with self.lock:
+            item = self.items_by_id.get(item_id)
+            if item is None:
+                return None
+            if item.status == QUEUE_PROCESSING:
+                raise QueueItemBusy(f"Queue item '{item_id}' is being processed; try again once it finishes")
+            item.status = QUEUE_DISMISSED
+            item.last_error = None
+            item.processed_at = time.time()
+
+        await self._persist_queue_item(item)
+        await self._record_history_event(item, "dismissed", {})
         return item
 
     async def manual_assign_item(
@@ -2501,6 +2522,7 @@ class IngressQueueService:
                 QUEUE_FAILED: 0,
                 QUEUE_COMPLETED: 0,
                 QUEUE_IGNORED: 0,
+                QUEUE_DISMISSED: 0,
             }
 
             for item_id in self.item_order:
@@ -3217,6 +3239,171 @@ class IngressQueueService:
             unmatched=summary["unmatched"],
         )
         return summary
+
+    # ------------------------------------------------------------------
+    # Files that left the ingest folder
+    # ------------------------------------------------------------------
+
+    # Rows the sweep looks at: everything a person can still see in the Inbox.
+    MISSING_SWEEP_STATUSES = (
+        QUEUE_PENDING, QUEUE_NEEDS_REVIEW, QUEUE_AUTO_ASSIGNED, QUEUE_FAILED, QUEUE_DISMISSED,
+    )
+    MISSING_CLEARED_NOTE = "File is no longer in the ingest folder"
+
+    def _forget_item(self, item_id: str) -> None:
+        """Drop an item from memory (lock held). Its row stays in the table."""
+        item = self.items_by_id.pop(item_id, None)
+        if item is not None and self.path_to_item_id.get(item.file_path) == item_id:
+            self.path_to_item_id.pop(item.file_path, None)
+        self.item_order = [i for i in self.item_order if i != item_id]
+        self._proposal_matches.pop(item_id, None)
+
+    async def sweep_missing_files(self) -> Dict[str, Any]:
+        """Record which open rows no longer have a file in the ingest folder.
+
+        The watcher only sees files arrive, so a file deleted or moved by hand left
+        its row in the Inbox for good. For every open row this stamps
+        ``file_missing_since`` when the file is gone (and its ingest root is present
+        and not empty, so an unmounted share marks nothing), clears the stamp when
+        the file is back, and drops gone files from the in-memory queue. Nothing is
+        closed here: a person clears the gone rows, or ``close_moved_items`` closes
+        the ones that are already in the library.
+        """
+        summary: Dict[str, Any] = {"checked": 0, "marked": 0, "restored": 0, "missing": 0}
+        if self.db_session_factory is None:
+            return summary
+
+        async with self.db_session_factory() as session:
+            result = await session.execute(
+                select(
+                    DBIngressQueueItem.id,
+                    DBIngressQueueItem.file_path,
+                    DBIngressQueueItem.ingress_path,
+                    DBIngressQueueItem.file_missing_since,
+                ).where(DBIngressQueueItem.status.in_(self.MISSING_SWEEP_STATUSES))
+            )
+            rows = list(result.all())
+        summary["checked"] = len(rows)
+
+        with self.lock:
+            busy = {
+                item_id for item_id, item in self.items_by_id.items() if item.status == QUEUE_PROCESSING
+            } | set(self._organizing_ids)
+
+        def _probe() -> Tuple[List[str], List[str]]:
+            root_ok: Dict[str, bool] = {}
+            gone: List[str] = []
+            back: List[str] = []
+            for row_id, file_path, ingress_path, missing_since in rows:
+                if not file_path or str(row_id) in busy:
+                    continue
+                root = ingress_path or self._infer_ingress_root(file_path)
+                if root not in root_ok:
+                    try:
+                        root_ok[root] = os.path.isdir(root) and bool(os.listdir(root))
+                    except OSError:
+                        root_ok[root] = False
+                if not root_ok[root]:
+                    continue
+                exists = os.path.exists(file_path)
+                if not exists and missing_since is None:
+                    gone.append(str(row_id))
+                elif exists and missing_since is not None:
+                    back.append(str(row_id))
+            return gone, back
+
+        gone, back = await asyncio.to_thread(_probe)
+        if gone or back:
+            now = datetime.now(timezone.utc)
+            async with self.db_session_factory() as session:
+                for start in range(0, len(gone), 500):
+                    await session.execute(
+                        update(DBIngressQueueItem)
+                        .where(DBIngressQueueItem.id.in_(gone[start:start + 500]))
+                        .values(file_missing_since=now)
+                    )
+                for start in range(0, len(back), 500):
+                    await session.execute(
+                        update(DBIngressQueueItem)
+                        .where(DBIngressQueueItem.id.in_(back[start:start + 500]))
+                        .values(file_missing_since=None)
+                    )
+                await session.commit()
+        if gone:
+            with self.lock:
+                for item_id in gone:
+                    tracked = self.items_by_id.get(item_id)
+                    if tracked is not None and tracked.status != QUEUE_PROCESSING:
+                        self._forget_item(item_id)
+        summary["marked"] = len(gone)
+        summary["restored"] = len(back)
+        summary["missing"] = sum(1 for row in rows if row[3] is not None) + len(gone) - len(back)
+        if gone or back:
+            logger.info("Ingress rows checked against the ingest folder", **summary)
+        return summary
+
+    async def list_missing_items(self, limit: int = 500) -> Dict[str, Any]:
+        """Open rows whose file is gone, longest-gone first, with the total count."""
+        if self.db_session_factory is None:
+            return {"total": 0, "items": []}
+        async with self.db_session_factory() as session:
+            rows = list((await session.execute(
+                select(DBIngressQueueItem)
+                .where(
+                    DBIngressQueueItem.file_missing_since.is_not(None),
+                    DBIngressQueueItem.status.in_(self.MISSING_SWEEP_STATUSES),
+                )
+                .order_by(DBIngressQueueItem.file_missing_since, DBIngressQueueItem.file_path)
+            )).scalars().all())
+        items = [
+            {
+                "id": str(row.id),
+                "file_path": row.file_path,
+                "file_name": row.file_name,
+                "status": row.status,
+                "missing_since": row.file_missing_since.isoformat() if row.file_missing_since else None,
+            }
+            for row in rows[:max(0, limit)]
+        ]
+        return {"total": len(rows), "items": items}
+
+    async def clear_missing_items(self) -> Dict[str, Any]:
+        """Close every open row whose file is gone (status ``ignored``). No file is touched.
+
+        The disk is checked once more first, so a file that came back since the last
+        sweep keeps its row.
+        """
+        if self.db_session_factory is None:
+            return {"cleared": 0}
+        await self.sweep_missing_files()
+        async with self.db_session_factory() as session:
+            rows = list((await session.execute(
+                select(DBIngressQueueItem.id, DBIngressQueueItem.file_path).where(
+                    DBIngressQueueItem.file_missing_since.is_not(None),
+                    DBIngressQueueItem.status.in_(self.MISSING_SWEEP_STATUSES),
+                )
+            )).all())
+            ids = [str(row[0]) for row in rows]
+            now = datetime.now(timezone.utc)
+            for start in range(0, len(ids), 500):
+                await session.execute(
+                    update(DBIngressQueueItem)
+                    .where(DBIngressQueueItem.id.in_(ids[start:start + 500]))
+                    .values(
+                        status=QUEUE_IGNORED,
+                        last_error=self.MISSING_CLEARED_NOTE,
+                        proposed_path=None,
+                        processed_at=now,
+                    )
+                )
+            await session.commit()
+        with self.lock:
+            for row_id, file_path in rows:
+                self._forget_item(str(row_id))
+                if file_path in self.persisted_paths:
+                    self.persisted_paths[file_path] = (str(row_id), QUEUE_IGNORED)
+        logger.info("Ingress rows for missing files cleared", cleared=len(ids))
+        return {"cleared": len(ids)}
 
     async def _close_moved_row(self, row: Any, library_path: str) -> None:
         history_extra = {"source": "moved_to_library", "library_path": library_path}

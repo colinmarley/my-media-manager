@@ -366,7 +366,7 @@ def test_qa_q_compiles_to_file_name_and_parsed_title_ilike_predicates():
 
     triage = IngressTriageService(IngressQueueService(), db_session_factory=None)
     filters = triage._filters(None, None, 'matrix')
-    assert len(filters) == 1
+    assert len(filters) == 2  # file-still-present, then the search
 
     def compiled(group_by):
         return triage._group_statement(filters, group_by).compile(dialect=postgresql.dialect())

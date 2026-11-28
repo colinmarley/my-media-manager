@@ -163,6 +163,7 @@ def test_get_queue_groups_returns_paged_groups_with_counts_and_previews():
         QUEUE_FAILED: 1,
         QUEUE_COMPLETED: 0,
         QUEUE_IGNORED: 0,
+        'dismissed': 0,
     }
     assert len(data['groups']) == 1
     group = data['groups'][0]
@@ -422,7 +423,8 @@ def test_search_treats_like_wildcards_literally():
     from sqlalchemy.dialects import postgresql
 
     triage = IngressTriageService(IngressQueueService(), db_session_factory=None)
-    [search] = triage._filters(None, None, r'50%_off\x')
+    # The first filter keeps rows whose file is gone out of the listing; the second is the search.
+    [_present, search] = triage._filters(None, None, r'50%_off\x')
     compiled = search.compile(dialect=postgresql.dialect())
     assert "ESCAPE" in str(compiled)
     patterns = {str(value) for value in compiled.params.values() if '50' in str(value)}
