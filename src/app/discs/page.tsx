@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   Box, Button, Chip, CircularProgress, FormControl, FormControlLabel, IconButton, InputLabel, MenuItem,
@@ -17,6 +17,7 @@ import { deleteTape } from '@/service/catalog/TapeCatalogService';
 import { CatalogDisc } from '@/types/catalog/Disc.type';
 import { CatalogTape } from '@/types/catalog/Tape.type';
 import DiscEditDialog from './_components/DiscEditDialog';
+import QuickAddDiscs from './_components/QuickAddDiscs';
 import TapeEditDialog from './_components/TapeEditDialog';
 import ConfirmDeleteDialog from './_components/ConfirmDeleteDialog';
 import { currentLoan, filterCurrentlyLent } from '@/utils/loanUtils';
@@ -42,6 +43,11 @@ export default function PhysicalMediaPage() {
 
   const [lentOnly, setLentOnly] = useState(false);
   const [locationFilter, setLocationFilter] = useState('');
+  // `?location=none` (from Shelves) or `?location=Box:MED0001` starts with that filter on.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('location');
+    if (wanted) setLocationFilter(wanted);
+  }, []);
   const locations = listStorageLocations([...allDiscs, ...allTapes]);
 
   const rippingDiscs = needsRippingOnly ? allDiscs.filter((d) => !d.linkedFileCount) : allDiscs;
@@ -59,6 +65,7 @@ export default function PhysicalMediaPage() {
   };
 
   const [discDialogOpen, setDiscDialogOpen] = useState(false);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [editingDisc, setEditingDisc] = useState<CatalogDisc | null>(null);
   const [deletingDisc, setDeletingDisc] = useState<CatalogDisc | null>(null);
 
@@ -88,6 +95,9 @@ export default function PhysicalMediaPage() {
               <MenuItem value="">All locations</MenuItem>
               <MenuItem value={NO_LOCATION}>No location</MenuItem>
               {locations.map((l) => <MenuItem key={l.key} value={l.key}>{l.label}</MenuItem>)}
+              {locationFilter && locationFilter !== NO_LOCATION && !locations.some((l) => l.key === locationFilter) && (
+                <MenuItem value={locationFilter}>{locationFilter.replace(':', ' ')}</MenuItem>
+              )}
             </Select>
           </FormControl>
           <FormControlLabel
@@ -99,9 +109,12 @@ export default function PhysicalMediaPage() {
             label="Currently lent"
           />
           {tab === 'discs' ? (
-            <Button startIcon={<AddIcon />} onClick={() => { setEditingDisc(null); setDiscDialogOpen(true); }}>
-              New Disc
-            </Button>
+            <>
+              <Button startIcon={<AddIcon />} onClick={() => { setEditingDisc(null); setDiscDialogOpen(true); }}>
+                New Disc
+              </Button>
+              <Button onClick={() => setQuickAddOpen(true)}>Add several</Button>
+            </>
           ) : (
             <Button startIcon={<AddIcon />} onClick={() => { setEditingTape(null); setTapeDialogOpen(true); }}>
               New Tape
@@ -268,6 +281,11 @@ export default function PhysicalMediaPage() {
         disc={editingDisc}
         onClose={() => setDiscDialogOpen(false)}
         onSaved={() => refetchDiscs()}
+      />
+      <QuickAddDiscs
+        open={quickAddOpen}
+        onClose={() => { setQuickAddOpen(false); refetchDiscs(); }}
+        onAdded={() => undefined}
       />
       <TapeEditDialog
         open={tapeDialogOpen}

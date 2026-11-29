@@ -5,6 +5,7 @@ import {
   HistoryOutlined,
   HomeOutlined,
   InboxOutlined,
+  Inventory2Outlined,
   LibraryBooksOutlined,
   MovieFilterOutlined,
   SettingsOutlined,
@@ -44,6 +45,7 @@ export const PAGE_PURPOSE = {
   tape: 'Digitize a VHS or Mini DV tape.',
   titles: 'Every movie and show, and the files you have for each.',
   discs: 'What you own physically and where it is stored.',
+  shelves: 'Your boxes and binders, and what is in each one.',
   wishlist: 'Titles you want but do not own yet.',
   stats: 'Your collection in numbers: what you own, where it is stored and what is lent out.',
   todo: 'Problems in the library, one list, each with a fix button.',
@@ -72,6 +74,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: 'titles', label: 'Titles', href: '/titles', icon: MovieFilterOutlined },
       { id: 'physical-media', label: 'Discs & Tapes', href: '/discs', icon: LibraryBooksOutlined },
+      { id: 'shelves', label: 'Shelves', href: '/shelves', icon: Inventory2Outlined },
       { id: 'wishlist', label: 'Wishlist', href: '/wishlist', icon: BookmarkBorderOutlined },
     ],
   },
