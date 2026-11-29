@@ -44,8 +44,8 @@ BULK_ACTION_STATUSES: Dict[str, Tuple[str, ...]] = {
         status for status in QUEUE_ALL_STATUSES if status not in (QUEUE_COMPLETED, QUEUE_IGNORED, QUEUE_PROCESSING)
     ),
     BULK_IGNORE: tuple(status for status in QUEUE_ALL_STATUSES if status not in (QUEUE_IGNORED, QUEUE_PROCESSING)),
-    BULK_RETRY: ("pending", "needs_review", "failed"),
-    BULK_CLASSIFY: ("pending", "auto_assigned", "needs_review", "failed"),
+    BULK_RETRY: ("pending", "needs_review", "failed", "dismissed"),
+    BULK_CLASSIFY: ("pending", "auto_assigned", "needs_review", "failed", "dismissed"),
 }
 
 MAX_GROUP_PAGE_SIZE = 50
@@ -414,6 +414,7 @@ class IngressTriageService:
                 filters.append(expression == str(value))
         if not filters:
             return [], False
+        filters.append(DBQueueItem.file_missing_since.is_(None))
         if statuses:
             filters.append(DBQueueItem.status.in_([str(status) for status in statuses]))
 
@@ -527,7 +528,8 @@ class IngressTriageService:
         ingress_paths: Optional[Sequence[str]],
         search: Optional[str],
     ) -> List[Any]:
-        filters: List[Any] = []
+        # Rows whose file left the ingest folder are listed apart (GET /queue/missing).
+        filters: List[Any] = [DBQueueItem.file_missing_since.is_(None)]
         if media_types:
             filters.append(GROUP_MEDIA_TYPE.in_([str(media_type) for media_type in media_types]))
         if ingress_paths:

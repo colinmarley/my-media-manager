@@ -579,6 +579,9 @@ class IngressQueueItem(Base):
     match_candidates  = Column(JSONB, default=[])
     media_duration_ms = Column(BigInteger)
     proposed_path     = Column(Text)
+    # Set by the missing-file sweep when an open row's file is no longer in the
+    # ingest folder; cleared if the file comes back. NULL = file was there last time.
+    file_missing_since = Column(DateTime(timezone=True))
     created_at        = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at        = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 

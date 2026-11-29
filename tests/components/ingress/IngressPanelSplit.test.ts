@@ -21,9 +21,7 @@ const modelSource = read('service', 'ingress', 'ingressQueueModel.ts');
 
 const SECTION_COMPONENTS = [
   'IngressStatusAlerts',
-  'IngressStatusSummary',
-  'IngressWatcherControlCard',
-  'IngressSettingsCard',
+  'IngressStatusStrip',
   'IngressQueueCard',
   'IngressHistoryCard',
   'IngressManualAssignDialog',
@@ -38,7 +36,7 @@ const HOOKS = [
   'useIngressStatus',
   'useIngressQueueSelection',
   'useIngressQueueActions',
-  'useIngressWatcherControl',
+  'useIngressBulkConfirm',
   'useIngressAssignDialog',
 ];
 

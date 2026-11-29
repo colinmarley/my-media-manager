@@ -21,6 +21,7 @@ export const STATUS_COLORS: Record<string, QueueChipColor> = {
   needs_review: 'warning',
   failed: 'error',
   completed: 'success',
+  dismissed: 'default',
 };
 
 export const BULK_SELECTABLE_STATUSES = new Set(['needs_review', 'auto_assigned']);
@@ -236,7 +237,8 @@ export function isClassificationEditable(item: IngressQueueItem): boolean {
 }
 
 export function isQueueItemAssignable(item: IngressQueueItem): boolean {
-  return item.status === 'needs_review' || item.status === 'auto_assigned' || item.status === 'failed';
+  return item.status === 'needs_review' || item.status === 'auto_assigned' || item.status === 'failed'
+    || item.status === 'dismissed';
 }
 
 export function isEpisodeLikeQueueItem(item: IngressQueueItem): boolean {
@@ -252,7 +254,7 @@ export function getQueueActionCounts(selectedItems: IngressQueueItem[]): {
   return {
     acceptCount: selectedItems.filter((item) => item.status === 'needs_review' || item.status === 'auto_assigned').length,
     rejectCount: selectedItems.filter((item) => item.status === 'needs_review').length,
-    retryCount: selectedItems.filter((item) => item.status === 'needs_review' || item.status === 'failed').length,
+    retryCount: getRetryEligibleItems(selectedItems).length,
   };
 }
 
@@ -265,7 +267,9 @@ export function getRejectEligibleItems(items: IngressQueueItem[]): IngressQueueI
 }
 
 export function getRetryEligibleItems(items: IngressQueueItem[]): IngressQueueItem[] {
-  return items.filter((item) => item.status === 'needs_review' || item.status === 'failed');
+  return items.filter(
+    (item) => item.status === 'needs_review' || item.status === 'failed' || item.status === 'dismissed',
+  );
 }
 
 export function getRecentHistoryEntries(history: Array<Record<string, any>>): Array<Record<string, any>> {
@@ -422,5 +426,22 @@ export function buildManualAssignPayload(args: {
     episodeEnd: mediaType === 'episode' && !mapping.unknown ? mappingEpisodeEnd(mapping) : undefined,
     unknownEpisode: mediaType === 'episode' ? Boolean(mapping.unknown) : undefined,
     organizeNow: organizeAfterAssign,
+  };
+}
+
+/** Title, explanation and button text for the question asked before a bulk Accept or Dismiss. */
+export function bulkConfirmCopy(action: 'accept' | 'dismiss', count: number) {
+  const files = `${count} file${count === 1 ? '' : 's'}`;
+  if (action === 'accept') {
+    return {
+      title: `Accept ${files}?`,
+      description: 'Each one is moved out of the ingest folder into the library at the path shown in its row.',
+      confirmLabel: `Move ${files}`,
+    };
+  }
+  return {
+    title: `Dismiss ${files}?`,
+    description: 'They stay in the ingest folder and leave this list. Retry brings a dismissed file back.',
+    confirmLabel: `Dismiss ${files}`,
   };
 }

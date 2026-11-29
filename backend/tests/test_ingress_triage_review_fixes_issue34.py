@@ -253,13 +253,17 @@ class _IndexSession:
 
 
 def test_load_persisted_paths_keeps_the_newest_row_per_path():
-    rows = [("/inbox/Heat/heat.mkv", "old-row", QUEUE_PENDING),  # ordered by queued_at: newest last
-            ("/inbox/Heat/heat.mkv", "new-row", QUEUE_IGNORED),
-            ("/inbox/Alien/alien.mkv", "alien-row", QUEUE_FAILED)]
+    # (file_path, id, status, last_error), ordered by queued_at: newest last
+    rows = [("/inbox/Heat/heat.mkv", "old-row", QUEUE_PENDING, None),
+            ("/inbox/Heat/heat.mkv", "new-row", QUEUE_IGNORED, None),
+            ("/inbox/Alien/alien.mkv", "alien-row", QUEUE_FAILED, "boom"),
+            ("/inbox/Gone/gone.mkv", "gone-row", QUEUE_IGNORED, IngressQueueService.MISSING_CLEARED_NOTE)]
     service = IngressQueueService(db_session_factory=_IndexSession(rows))
 
-    assert asyncio.run(service.load_persisted_paths()) == 2
+    assert asyncio.run(service.load_persisted_paths()) == 3
     assert service.persisted_paths["/inbox/Heat/heat.mkv"] == ("new-row", QUEUE_IGNORED)
+    # A row closed because its file left the ingest folder is not an ignored path.
+    assert service.persisted_paths["/inbox/Gone/gone.mkv"] == ("gone-row", "gone")
     assert "ORDER BY ingress_queue.queued_at" in str(service.db_session_factory.statements[0])
 
 

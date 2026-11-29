@@ -200,7 +200,7 @@ const IngressQueueTableRow: React.FC<Props> = ({
           </Tooltip>
         )}
         {item.status === 'needs_review' && (
-          <Tooltip title="Dismiss / mark failed">
+          <Tooltip title="Dismiss">
             <IconButton size="small" onClick={() => onMarkFailed(item.id)}>
               <Cancel fontSize="small" color="error" />
             </IconButton>

@@ -665,6 +665,79 @@ async def mark_ingress_item_complete(payload: QueueRetryRequest, req: Request):
     }
 
 
+@router.post("/queue/dismiss")
+async def dismiss_ingress_item(payload: QueueRetryRequest, req: Request):
+    """Set a queue item aside (status ``dismissed``). Retry brings it back."""
+    queue_service = req.app.state.ingress_queue_service
+
+    try:
+        queue_item = await queue_service.dismiss_item(payload.itemId)
+    except QueueItemBusy as exc:
+        raise HTTPException(status_code=409, detail={
+            "type": "ConflictError",
+            "message": str(exc),
+            "code": "QUEUE_ITEM_BUSY",
+        })
+    if queue_item is None:
+        raise HTTPException(status_code=404, detail={
+            "type": "NotFoundError",
+            "message": f"Queue item not found: {payload.itemId}",
+            "code": "QUEUE_ITEM_NOT_FOUND",
+        })
+
+    return {
+        "success": True,
+        "data": queue_item.to_dict(),
+        "timestamp": str(int(time.time())),
+    }
+
+
+@router.get("/queue/missing")
+async def list_missing_ingress_items(req: Request, limit: int = Query(default=200, ge=0, le=1000)):
+    """Open rows whose file is no longer in the ingest folder (as of the last check)."""
+    queue_service = req.app.state.ingress_queue_service
+    return {
+        "success": True,
+        "data": await queue_service.list_missing_items(limit=limit),
+        "timestamp": str(int(time.time())),
+    }
+
+
+@router.post("/queue/missing/check")
+async def check_missing_ingress_items(
+    req: Request,
+    close_moved: bool = Query(default=True, alias="closeMoved"),
+):
+    """Check every open row against the disk now.
+
+    With ``closeMoved`` (the default) rows whose file is already in the library are closed
+    too; that walks the library, so the quick check a page runs on opening turns it off.
+    """
+    queue_service = req.app.state.ingress_queue_service
+    summary = await queue_service.sweep_missing_files()
+    summary["closed_in_library"] = 0
+    if close_moved:
+        moved = await queue_service.close_moved_items()
+        summary["closed_in_library"] = moved.get("closed", 0)
+    summary["missing"] = (await queue_service.list_missing_items(limit=0))["total"]
+    return {
+        "success": True,
+        "data": summary,
+        "timestamp": str(int(time.time())),
+    }
+
+
+@router.post("/queue/missing/clear")
+async def clear_missing_ingress_items(req: Request):
+    """Close every open row whose file is gone. No file is touched."""
+    queue_service = req.app.state.ingress_queue_service
+    return {
+        "success": True,
+        "data": await queue_service.clear_missing_items(),
+        "timestamp": str(int(time.time())),
+    }
+
+
 @router.post("/queue/mark-failed")
 async def mark_ingress_item_failed(payload: QueueFailRequest, req: Request):
     queue_service = req.app.state.ingress_queue_service

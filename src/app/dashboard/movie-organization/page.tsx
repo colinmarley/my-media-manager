@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import {
   Alert,
   Box,
@@ -279,7 +280,10 @@ export default function MovieOrganizationPage() {
     }
   };
 
+  const [confirmApply, setConfirmApply] = useState(false);
+
   const handleApply = async () => {
+    setConfirmApply(false);
     if (rows.length === 0) {
       setError("Run a preview first.");
       return;
@@ -406,7 +410,7 @@ export default function MovieOrganizationPage() {
             <Button variant="outlined" onClick={handlePreviewFolder} disabled={loading || applying}>
               Preview Selected Folder
             </Button>
-            <Button variant="contained" color="primary" onClick={handleApply} disabled={loading || applying || rows.length === 0}>
+            <Button variant="contained" color="primary" onClick={() => setConfirmApply(true)} disabled={loading || applying || rows.length === 0}>
               {applying ? "Applying..." : mode === "all" ? "Apply All" : "Apply Folder"}
             </Button>
           </Stack>
@@ -560,6 +564,15 @@ export default function MovieOrganizationPage() {
           </Button>
         </DialogActions>
       </Dialog>
+      <ConfirmDialog
+        open={confirmApply}
+        title={mode === "all" ? "Apply to every folder?" : "Apply to this folder?"}
+        description={`${rows.length} planned move${rows.length === 1 ? "" : "s"} will be carried out on disk${mode === "all" ? " across all folders in the preview" : ""}. There is no undo on this page.`}
+        confirmLabel={mode === "all" ? "Move files in all folders" : "Move files"}
+        busy={applying}
+        onClose={() => setConfirmApply(false)}
+        onConfirm={handleApply}
+      />
     </Box>
   );
 }

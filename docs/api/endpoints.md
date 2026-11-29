@@ -31,7 +31,7 @@ from `<app-host>:8082` (the host running the backend) as job `media-manager`.
 | `mm_http_requests_total` | counter | `method`, `path` (route template), `status` |
 | `mm_http_request_duration_seconds` | histogram | `method`, `path`, `status` |
 | `mm_catalog_items` | gauge | `type` = movie / series / disc / tape |
-| `mm_ingest_queue_items` | gauge | `status` = pending / processing / auto_assigned / needs_review / failed / completed / ignored |
+| `mm_ingest_queue_items` | gauge | `status` = pending / processing / auto_assigned / needs_review / failed / completed / ignored / dismissed |
 | `mm_compliance_findings_open`, `mm_media_assignments_total`, `mm_poster_cache_files`, `mm_sessions_active` | gauge | — |
 
 `path` is always a route template (`/api/posters/{media_type}/{media_id}`) or

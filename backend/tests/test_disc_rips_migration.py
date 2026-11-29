@@ -32,11 +32,11 @@ def test_migration_follows_the_single_head():
         if "down_revision: Union[str, None] = 'ae2f3a4b5c6d'" in p.read_text(encoding="utf-8")
     ]
     assert revising == [MIGRATION.name]
-    # Nothing revises this one yet: it is the head.
-    assert not [
+    # Exactly one migration revises this one, so the history stays a single line.
+    assert [
         p.name for p in VERSIONS.glob("*.py")
         if "down_revision: Union[str, None] = 'af3a4b5c6d7e'" in p.read_text(encoding="utf-8")
-    ]
+    ] == ["b04b5c6d7e8f_ingress_missing_and_dismissed.py"]
 
 
 def test_tables_match_the_models():

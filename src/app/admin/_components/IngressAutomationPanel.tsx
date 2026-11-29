@@ -2,26 +2,27 @@
 
 import React from 'react';
 import { Box, CircularProgress, Grid } from '@mui/material';
-import FolderBrowser from '@/app/admin/library/_components/FolderBrowser';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import IngressStatusAlerts from './ingress/IngressStatusAlerts';
-import IngressStatusSummary from './ingress/IngressStatusSummary';
-import IngressWatcherControlCard from './ingress/IngressWatcherControlCard';
-import IngressSettingsCard from './ingress/IngressSettingsCard';
+import IngressStatusStrip from './ingress/IngressStatusStrip';
 import IngressQueueCard from './ingress/IngressQueueCard';
 import IngressHistoryCard from './ingress/IngressHistoryCard';
 import IngressManualAssignDialog from './ingress/IngressManualAssignDialog';
 import useIngressAssignDialog from '@/hooks/ingress/useIngressAssignDialog';
+import useIngressBulkConfirm from '@/hooks/ingress/useIngressBulkConfirm';
+import { bulkConfirmCopy } from '@/service/ingress/ingressQueueModel';
 import useIngressQueueActions from '@/hooks/ingress/useIngressQueueActions';
 import useIngressQueueSelection from '@/hooks/ingress/useIngressQueueSelection';
 import useIngressStatus from '@/hooks/ingress/useIngressStatus';
-import useIngressWatcherControl from '@/hooks/ingress/useIngressWatcherControl';
 
 /**
- * Admin ingress automation dashboard.
+ * The Inbox as one flat list: a line of status, the files, then recent activity.
  *
  * State lives in the ingress hooks; each visual block is rendered by a section component
- * under `./ingress`.
+ * under `./ingress`. Starting and stopping the watcher and the automation settings live in
+ * Settings > Ingest.
  */
+
 const IngressAutomationPanel: React.FC = () => {
   const status = useIngressStatus();
   const selection = useIngressQueueSelection({
@@ -39,12 +40,9 @@ const IngressAutomationPanel: React.FC = () => {
     setError: status.setError,
     setWorking: status.setWorking,
   });
-  const watcherControl = useIngressWatcherControl({
-    parsePathsInput: status.parsePathsInput,
-    refreshAll: status.refreshAll,
-    setError: status.setError,
-    setStatusMessage: status.setStatusMessage,
-    setWorking: status.setWorking,
+  const bulkConfirm = useIngressBulkConfirm({
+    onAccept: queueActions.handleBulkAccept,
+    onDismiss: queueActions.handleBulkReject,
   });
   const assignDialog = useIngressAssignDialog({
     queueItems: status.queueItems,
@@ -71,37 +69,12 @@ const IngressAutomationPanel: React.FC = () => {
         health={status.health}
       />
 
-      <IngressStatusSummary
+      <IngressStatusStrip
         watcher={status.watcher}
         queueStatus={status.queueStatus}
         health={status.health}
-      />
-
-      <IngressWatcherControlCard
-        pathsInput={status.pathsInput}
-        onPathsInputChange={status.setPathsInput}
-        processExistingOnStart={watcherControl.processExistingOnStart}
-        onProcessExistingOnStartChange={watcherControl.setProcessExistingOnStart}
-        resetCompletedOnStart={watcherControl.resetCompletedOnStart}
-        onResetCompletedOnStartChange={watcherControl.setResetCompletedOnStart}
         working={status.working}
-        watcher={status.watcher}
-        onOpenFolderBrowser={() => watcherControl.setFolderBrowserOpen(true)}
-        onStartWatcher={watcherControl.handleStartWatcher}
-        onStopWatcher={watcherControl.handleStopWatcher}
-        onProcessPending={watcherControl.handleProcessPending}
         onRefresh={status.refreshAll}
-      />
-
-      <IngressSettingsCard
-        editThreshold={status.editThreshold}
-        onEditThresholdChange={status.setEditThreshold}
-        editAutoOrganize={status.editAutoOrganize}
-        onEditAutoOrganizeChange={status.setEditAutoOrganize}
-        editAutoProcess={status.editAutoProcess}
-        onEditAutoProcessChange={status.setEditAutoProcess}
-        savingConfig={status.savingConfig}
-        onSaveConfig={status.handleSaveConfig}
       />
 
       <Grid container spacing={2}>
@@ -121,8 +94,8 @@ const IngressAutomationPanel: React.FC = () => {
             setQueuePage={selection.setQueuePage}
             setQueueRowsPerPage={selection.setQueueRowsPerPage}
             onToggleSelectAllVisible={selection.toggleSelectAllVisible}
-            onBulkAccept={queueActions.handleBulkAccept}
-            onBulkReject={queueActions.handleBulkReject}
+            onBulkAccept={() => bulkConfirm.ask('accept')}
+            onBulkReject={() => bulkConfirm.ask('dismiss')}
             onBulkRetry={queueActions.handleBulkRetry}
             onOpenAssignDialog={assignDialog.openAssignDialog}
             onReclassify={queueActions.handleUpdateClassification}
@@ -170,14 +143,18 @@ const IngressAutomationPanel: React.FC = () => {
         onAssign={assignDialog.handleManualAssign}
       />
 
-      <FolderBrowser
-        open={watcherControl.folderBrowserOpen}
-        onClose={() => watcherControl.setFolderBrowserOpen(false)}
-        onSelect={(path) => {
-          status.handleAddIngressPath(path);
-          watcherControl.setFolderBrowserOpen(false);
-        }}
-      />
+      {bulkConfirm.confirming && (
+        <ConfirmDialog
+          open
+          {...bulkConfirmCopy(
+            bulkConfirm.confirming,
+            bulkConfirm.confirming === 'accept' ? selection.selectedAcceptCount : selection.selectedRejectCount,
+          )}
+          busy={status.working}
+          onClose={bulkConfirm.cancel}
+          onConfirm={bulkConfirm.confirm}
+        />
+      )}
     </Box>
   );
 };

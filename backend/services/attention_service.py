@@ -864,7 +864,10 @@ async def load_inputs(session: Any, *, threshold: Optional[int] = None) -> Atten
         for row in await _all(session, select(model)):
             inputs.titles[(kind, row.id)] = title_info(kind, row)
     inputs.queue_items = await _all(
-        session, select(IngressQueueItem).where(IngressQueueItem.status.in_(QUEUE_STATUSES))
+        session, select(IngressQueueItem).where(
+            IngressQueueItem.status.in_(QUEUE_STATUSES),
+            IngressQueueItem.file_missing_since.is_(None),
+        )
     )
     inputs.assignments = await _all(
         session,

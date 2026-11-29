@@ -75,7 +75,7 @@ describe('IngressQueueCard', () => {
     });
 
     expect(screen.getByRole('button', { name: 'Accept Selected' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Reject Selected' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Dismiss Selected' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Retry Selected' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Assign Selected' })).toBeEnabled();
   });
@@ -91,7 +91,7 @@ describe('IngressQueueCard', () => {
     });
 
     expect(screen.getByRole('button', { name: 'Accept Selected' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Reject Selected' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Dismiss Selected' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Retry Selected' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Assign Selected' })).toBeDisabled();
   });
@@ -120,7 +120,7 @@ describe('IngressQueueCard', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Accept Selected' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Reject Selected' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss Selected' }));
     fireEvent.click(screen.getByRole('button', { name: 'Retry Selected' }));
     fireEvent.click(screen.getByRole('button', { name: 'Assign Selected' }));
 

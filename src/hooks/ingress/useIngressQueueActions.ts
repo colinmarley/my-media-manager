@@ -82,10 +82,10 @@ export default function useIngressQueueActions({
   const handleMarkFailed = async (itemId: string) => {
     setError(null);
     try {
-      await IngressAutomationService.markFailed(itemId, 'Manually dismissed');
+      await IngressAutomationService.dismissItem(itemId);
       await refreshAll();
     } catch (err: any) {
-      setError(err?.message || 'Mark failed action failed');
+      setError(err?.message || 'Dismiss failed');
     }
   };
 
@@ -109,9 +109,9 @@ export default function useIngressQueueActions({
 
   const handleBulkReject = async () => {
     await runBulkAction(
-      'Reject',
+      'Dismiss',
       getRejectEligibleItems(selectedQueueItems),
-      (item) => IngressAutomationService.markFailed(item.id, 'Manually dismissed')
+      (item) => IngressAutomationService.dismissItem(item.id)
     );
   };
 

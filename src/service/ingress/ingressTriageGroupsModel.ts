@@ -23,6 +23,7 @@ export const QUEUE_GROUP_STATUS_OPTIONS = [
   'pending',
   'auto_assigned',
   'failed',
+  'dismissed',
   'completed',
   'ignored',
 ];
@@ -34,10 +35,10 @@ export const QUEUE_GROUP_STATUS_OPTIONS = [
  * persists, so they settle on their own instead of being ignored under a running job.
  */
 export const BULK_ACTION_STATUSES: Record<IngressBulkAction, string[]> = {
-  accept: ['pending', 'auto_assigned', 'needs_review', 'failed'],
-  ignore: ['pending', 'auto_assigned', 'needs_review', 'failed', 'completed'],
-  retry: ['pending', 'needs_review', 'failed'],
-  classify: ['pending', 'auto_assigned', 'needs_review', 'failed'],
+  accept: ['pending', 'auto_assigned', 'needs_review', 'failed', 'dismissed'],
+  ignore: ['pending', 'auto_assigned', 'needs_review', 'failed', 'completed', 'dismissed'],
+  retry: ['pending', 'needs_review', 'failed', 'dismissed'],
+  classify: ['pending', 'auto_assigned', 'needs_review', 'failed', 'dismissed'],
 };
 
 export const GROUP_ROWS_PER_PAGE_OPTIONS = [10, 25, 50];

@@ -21,6 +21,7 @@ export const STATUS_DEFINITIONS: Record<string, StatusDefinition> = {
   failed: { tone: 'error', label: 'Failed' },
   completed: { tone: 'success', label: 'Organized' },
   ignored: { tone: 'neutral', label: 'Ignored' },
+  dismissed: { tone: 'neutral', label: 'Dismissed' },
   running: { tone: 'success', label: 'Running' },
   stopped: { tone: 'neutral', label: 'Stopped' },
   queued: { tone: 'info', label: 'Queued' },

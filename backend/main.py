@@ -301,16 +301,23 @@ async def lifespan(app: FastAPI):
     )
     app.state.ingress_proposal_refresh_task = ingress_proposal_refresh_task
 
-    # Rows whose file was moved into the library outside the queue would stay in review
-    # forever (the restore above skips them, the review listing does not). Close them once
-    # at startup; this walks the library, so it runs in the background too.
+    # Rows whose file left the ingest folder outside the queue (moved or deleted by hand)
+    # would stay in the Inbox forever: the watcher only sees files arrive. This marks them
+    # as gone and closes the ones that are already in the library, at startup and then on a
+    # timer. It probes the NAS and walks the library, so it runs in the background.
     async def _close_moved_ingress_rows() -> None:
-        try:
-            await ingress_queue_service.close_moved_items()
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.warning("Closing ingress rows for moved files failed", error=str(exc))
+        interval = max(0, int(settings.ingress_missing_sweep_interval_seconds or 0))
+        while True:
+            try:
+                await ingress_queue_service.sweep_missing_files()
+                await ingress_queue_service.close_moved_items()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Checking ingress rows for missing files failed", error=str(exc))
+            if interval <= 0:
+                return
+            await asyncio.sleep(interval)
 
     ingress_close_moved_task = asyncio.create_task(_close_moved_ingress_rows())
     app.state.ingress_close_moved_task = ingress_close_moved_task

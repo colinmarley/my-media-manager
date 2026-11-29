@@ -150,7 +150,11 @@ describe('LibraryCompliancePanel', () => {
       expect(ignoreSelected).toBeEnabled();
     });
 
+    // Applying moves files, so it asks first.
     fireEvent.click(applySelected);
+    expect(await screen.findByText('Apply 1 finding?')).toBeInTheDocument();
+    expect(mocks.bulkApply).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Apply fixes' }));
     await waitFor(() => {
       expect(mocks.bulkApply).toHaveBeenCalledWith(['finding-1']);
     });

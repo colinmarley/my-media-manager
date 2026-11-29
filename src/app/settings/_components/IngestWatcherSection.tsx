@@ -1,0 +1,62 @@
+'use client';
+
+import React from 'react';
+import { Alert, Box, CircularProgress } from '@mui/material';
+import FolderBrowser from '@/app/admin/library/_components/FolderBrowser';
+import IngressWatcherControlCard from '@/app/admin/_components/ingress/IngressWatcherControlCard';
+import StatusChip from '@/components/ui/StatusChip';
+import { watcherLabel } from '@/app/admin/_components/ingress/IngressStatusStrip';
+import useIngressStatus from '@/hooks/ingress/useIngressStatus';
+import useIngressWatcherControl from '@/hooks/ingress/useIngressWatcherControl';
+
+/**
+ * Start and stop the folder watcher, and queue what is already in the ingest folder.
+ * This used to sit above the file list on the Inbox page.
+ */
+export default function IngestWatcherSection() {
+  const status = useIngressStatus();
+  const watcherControl = useIngressWatcherControl({
+    parsePathsInput: status.parsePathsInput,
+    refreshAll: status.refreshAll,
+    setError: status.setError,
+    setStatusMessage: status.setStatusMessage,
+    setWorking: status.setWorking,
+  });
+
+  if (status.loading) {
+    return <Box sx={{ py: 3, textAlign: 'center' }}><CircularProgress size={24} /></Box>;
+  }
+
+  return (
+    <Box sx={{ mb: 3 }}>
+      {status.error && <Alert severity="error" sx={{ mb: 2 }}>{status.error}</Alert>}
+      {status.statusMessage && <Alert severity="info" sx={{ mb: 2 }}>{status.statusMessage}</Alert>}
+      <Box sx={{ mb: 1 }}>
+        <StatusChip status={status.watcher?.is_running ? 'running' : 'stopped'} label={watcherLabel(status.watcher)} />
+      </Box>
+      <IngressWatcherControlCard
+        pathsInput={status.pathsInput}
+        onPathsInputChange={status.setPathsInput}
+        processExistingOnStart={watcherControl.processExistingOnStart}
+        onProcessExistingOnStartChange={watcherControl.setProcessExistingOnStart}
+        resetCompletedOnStart={watcherControl.resetCompletedOnStart}
+        onResetCompletedOnStartChange={watcherControl.setResetCompletedOnStart}
+        working={status.working}
+        watcher={status.watcher}
+        onOpenFolderBrowser={() => watcherControl.setFolderBrowserOpen(true)}
+        onStartWatcher={watcherControl.handleStartWatcher}
+        onStopWatcher={watcherControl.handleStopWatcher}
+        onProcessPending={watcherControl.handleProcessPending}
+        onRefresh={status.refreshAll}
+      />
+      <FolderBrowser
+        open={watcherControl.folderBrowserOpen}
+        onClose={() => watcherControl.setFolderBrowserOpen(false)}
+        onSelect={(path) => {
+          status.handleAddIngressPath(path);
+          watcherControl.setFolderBrowserOpen(false);
+        }}
+      />
+    </Box>
+  );
+}

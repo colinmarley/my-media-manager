@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import {
   Alert,
   Box,
@@ -300,6 +301,8 @@ const LibraryCompliancePanel: React.FC = () => {
     setSelectedFindingIds(findingRows.map((row) => row.id));
   };
 
+  const [confirmBulkApply, setConfirmBulkApply] = useState(false);
+
   const handleBulkApply = async (): Promise<void> => {
     if (selectedFindingIds.length === 0) {
       setError('Select one or more findings first.');
@@ -465,7 +468,7 @@ const LibraryCompliancePanel: React.FC = () => {
             </Button>
             <Button
               variant="outlined"
-              onClick={handleBulkApply}
+              onClick={() => setConfirmBulkApply(true)}
               disabled={working || selectedFindingIds.length === 0}
             >
               Apply Selected
@@ -677,6 +680,18 @@ const LibraryCompliancePanel: React.FC = () => {
           </Button>
         </DialogActions>
       </Dialog>
+      <ConfirmDialog
+        open={confirmBulkApply}
+        title={`Apply ${selectedFindingIds.length} finding${selectedFindingIds.length === 1 ? '' : 's'}?`}
+        description="Every selected action of these findings is carried out on disk: files are renamed or moved inside the library."
+        confirmLabel="Apply fixes"
+        busy={working}
+        onClose={() => setConfirmBulkApply(false)}
+        onConfirm={() => {
+          setConfirmBulkApply(false);
+          void handleBulkApply();
+        }}
+      />
     </Box>
   );
 };

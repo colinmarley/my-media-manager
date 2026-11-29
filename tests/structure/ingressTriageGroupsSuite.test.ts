@@ -150,8 +150,8 @@ describe('grouped triage criteria map (#35 AC7)', () => {
     expect(service).toContain('async bulkQueueAction');
     expect(service).toContain("'/queue/bulk'");
 
-    // And the grouped view is mounted as a tab, so the component is reachable from the page.
-    expect(read('src/app/ingress-automation/page.tsx')).toContain('<IngressTriageGroups />');
+    // And the grouped view is mounted behind the view toggle, so the component is reachable from the page.
+    expect(read('src/app/ingress-automation/page.tsx')).toContain('<IngressTriageGroups');
   });
 
   it('AC7: keeps every grouped-triage test running, none of them skipped', () => {
