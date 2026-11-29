@@ -3,9 +3,9 @@
 import React from 'react';
 import { Alert, Box, CircularProgress } from '@mui/material';
 import FolderBrowser from '@/components/files/FolderBrowser';
-import IngressWatcherControlCard from '@/app/admin/_components/ingress/IngressWatcherControlCard';
+import IngressWatcherControlCard from '@/app/inbox/_components/ingress/IngressWatcherControlCard';
 import StatusChip from '@/components/ui/StatusChip';
-import { watcherLabel } from '@/app/admin/_components/ingress/IngressStatusStrip';
+import { watcherLabel } from '@/app/inbox/_components/ingress/IngressStatusStrip';
 import useIngressStatus from '@/hooks/ingress/useIngressStatus';
 import useIngressWatcherControl from '@/hooks/ingress/useIngressWatcherControl';
 

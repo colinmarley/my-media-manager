@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import IngressQueueCard from '@/app/admin/_components/ingress/IngressQueueCard';
+import IngressQueueCard from '@/app/inbox/_components/ingress/IngressQueueCard';
 import type { IngressQueueItem } from '@/service/ingress/IngressAutomationService';
 
 const makeItem = (

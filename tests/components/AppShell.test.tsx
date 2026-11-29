@@ -95,7 +95,7 @@ describe('AppShell', () => {
     expect(within(nav()).getByRole('link', { name: /^Home$/ })).toHaveAttribute('href', '/dashboard');
     expect(within(nav()).getByRole('link', { name: /Inbox/ })).toHaveAttribute('href', '/inbox');
     expect(within(nav()).getByRole('link', { name: /^Settings$/ })).toHaveAttribute('href', '/settings');
-    // Folded into To-Do, the Inbox and Home; Catalog Records is reached from Settings.
+    // Folded into To-Do, the Inbox and Home; Catalog Records was replaced by Edit on a title's page.
     for (const gone of [/Compliance/, /Extras Review/, /^Stats$/, /Catalog Records/]) {
       expect(within(nav()).queryByRole('link', { name: gone })).not.toBeInTheDocument();
     }
@@ -147,11 +147,10 @@ describe('AppShell', () => {
     expect(screen.getByTestId('shell-page-title')).toHaveTextContent('Titles');
   });
 
-  it('highlights Settings on Catalog Records and Home on Stats, which have no entry of their own', () => {
-    mockPathname = '/admin';
-    mockSearch = 'view=Series';
+  it('highlights Home on Stats, which has no entry of its own', () => {
+    mockPathname = '/stats';
     renderShell();
-    expect(within(nav()).getByRole('link', { name: /^Settings$/ })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav()).getByRole('link', { name: /^Home$/ })).toHaveAttribute('aria-current', 'page');
   });
 
   it('collapses to an icon rail from the keyboard-operable toggle and remembers it', () => {
@@ -194,8 +193,7 @@ describe('findActiveNavItem', () => {
     ['/dashboard', null, 'home'],
     ['/stats', null, 'home'],
     ['/discs/discs/1', null, 'physical-media'],
-    ['/admin', null, 'settings'],
-    ['/admin', 'Series', 'settings'],
+    ['/admin', null, null],
     ['/inbox', 'extras', 'inbox'],
     ['/todo', null, 'todo'],
     ['/rip', null, 'rip-disc'],

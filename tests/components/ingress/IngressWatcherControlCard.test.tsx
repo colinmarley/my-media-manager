@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import IngressWatcherControlCard from '@/app/admin/_components/ingress/IngressWatcherControlCard';
+import IngressWatcherControlCard from '@/app/inbox/_components/ingress/IngressWatcherControlCard';
 import type { IngressWatcherStatus } from '@/service/ingress/IngressAutomationService';
 
 const stoppedWatcher: IngressWatcherStatus = {

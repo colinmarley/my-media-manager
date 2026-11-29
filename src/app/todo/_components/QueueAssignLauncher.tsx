@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 
-import IngressManualAssignDialog from '@/app/admin/_components/ingress/IngressManualAssignDialog';
+import IngressManualAssignDialog from '@/app/inbox/_components/ingress/IngressManualAssignDialog';
 import { useNotify } from '@/context/NotificationContext';
 import useIngressAssignDialog from '@/hooks/ingress/useIngressAssignDialog';
 import IngressAutomationService, { type IngressQueueItem } from '@/service/ingress/IngressAutomationService';

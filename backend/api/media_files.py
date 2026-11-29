@@ -72,6 +72,8 @@ def derive_media_type(record: Dict[str, Any]) -> str:
     sub_type = _string(record, "mediaSubType") or _string(record, "subType")
     if sub_type in ("documentary", "live_performance", "home_video"):
         return sub_type
+    if sub_type == "movie" and not isinstance(record.get("seasons"), list):
+        return "movie"  # set on the title page: it wins over the folder the title is filed in
 
     def from_folder(folder: Optional[str]) -> Optional[str]:
         if not folder:

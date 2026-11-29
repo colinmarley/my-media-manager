@@ -27,8 +27,8 @@ const TRIAGE_SUITES = [COMPONENT_SUITE, QA_PROBE_SUITE, MODEL_SUITE, MAP_SUITE];
 
 // Sources #35 adds. On `refactor` none of them exist, so the suites above fail at import time there.
 const TRIAGE_MODULES = [
-  'src/app/admin/_components/IngressTriageGroups.tsx',
-  'src/app/admin/_components/ingress/IngressTriageRows.tsx',
+  'src/app/inbox/_components/IngressTriageGroups.tsx',
+  'src/app/inbox/_components/ingress/IngressTriageRows.tsx',
   'src/service/ingress/ingressTriageGroupsModel.ts',
 ];
 
@@ -139,7 +139,7 @@ describe('grouped triage criteria map (#35 AC7)', () => {
     });
 
     [COMPONENT_SUITE, QA_PROBE_SUITE].forEach((suite) => {
-      expect(read(suite)).toContain("from '@/app/admin/_components/IngressTriageGroups'");
+      expect(read(suite)).toContain("from '@/app/inbox/_components/IngressTriageGroups'");
     });
     expect(read(MODEL_SUITE)).toContain("from '@/service/ingress/ingressTriageGroupsModel'");
 

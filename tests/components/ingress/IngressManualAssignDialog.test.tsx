@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import IngressManualAssignDialog from '@/app/admin/_components/ingress/IngressManualAssignDialog';
+import IngressManualAssignDialog from '@/app/inbox/_components/ingress/IngressManualAssignDialog';
 import type { IngressQueueItem } from '@/service/ingress/IngressAutomationService';
 import type { SearchResult } from '@/service/library/MediaAssignmentSearchService';
 

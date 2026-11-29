@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { IngressTriagePreviewRow } from '@/app/admin/_components/ingress/IngressTriageRows';
+import { IngressTriagePreviewRow } from '@/app/inbox/_components/ingress/IngressTriageRows';
 import type { IngressQueueItem } from '@/service/ingress/IngressAutomationService';
 
 const item: IngressQueueItem = {

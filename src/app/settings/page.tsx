@@ -1,9 +1,8 @@
 'use client';
 
 import React, { Suspense } from 'react';
-import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Box, Link as MuiLink, Tab, Tabs, Typography } from '@mui/material';
+import { Box, Tab, Tabs } from '@mui/material';
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
 import { PAGE_PURPOSE } from '@/components/shell/navConfig';
 import IngestSettingsTab from './_components/IngestSettingsTab';
@@ -65,10 +64,6 @@ export default function SettingsPage() {
       <Suspense fallback={null}>
         <SettingsTabs />
       </Suspense>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 4 }}>
-        Need to add a movie, show, disc or collection record by hand?{' '}
-        <MuiLink component={Link} href="/admin">Open Catalog Records</MuiLink>
-      </Typography>
     </PageContainer>
   );
 }

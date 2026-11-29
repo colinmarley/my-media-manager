@@ -76,6 +76,8 @@ export const getMediaType = (media: LibraryMedia): LibraryMediaType => {
   if (subType === 'documentary') return 'documentary';
   if (subType === 'live_performance') return 'live_performance';
   if (subType === 'home_video') return 'home_video';
+  // Set on the title page: it wins over the folder the title is filed in.
+  if (subType === 'movie' && !isSeriesMedia(media)) return 'movie';
 
   const detectTypeFromFolderPath = (folderPath?: string): LibraryMediaType | null => {
     if (!folderPath) {

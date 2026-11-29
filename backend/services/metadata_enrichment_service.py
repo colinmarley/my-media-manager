@@ -240,6 +240,26 @@ class MetadataEnrichmentService:
             )
         return None
 
+    def find_tmdb_by_imdb(self, imdb_id: Optional[str], media_type: Optional[str]) -> Optional[Dict[str, Any]]:
+        """Full TMDB details of the title with this IMDb id, or None."""
+        if not self.tmdb_api_key or not imdb_id:
+            return None
+        normalized_type = "tv" if media_type in ("episode", "series", "tv") else "movie"
+        try:
+            response = requests.get(
+                f"{self.tmdb_base_url}/find/{imdb_id}",
+                params={"api_key": self.tmdb_api_key, "external_source": "imdb_id"},
+                timeout=self.request_timeout,
+            )
+            response.raise_for_status()
+            results = response.json().get(f"{normalized_type}_results") or []
+            if not results or not results[0].get("id"):
+                return None
+            return self.fetch_tmdb_metadata(str(results[0]["id"]), None, None, media_type)
+        except Exception as exc:
+            logger.warning("Failed to find the TMDb title of an IMDb id", imdb_id=imdb_id, error=str(exc))
+        return None
+
     def enrich_payload(
         self,
         *,

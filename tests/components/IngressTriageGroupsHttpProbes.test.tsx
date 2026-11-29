@@ -13,7 +13,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { IngressTriageGroups } from '@/app/admin/_components/IngressTriageGroups';
+import { IngressTriageGroups } from '@/app/inbox/_components/IngressTriageGroups';
 import { GROUP_PREVIEW_SIZE, GROUP_ROWS_PER_PAGE_OPTIONS } from '@/service/ingress/ingressTriageGroupsModel';
 
 const BASE = '/api/backend/api/ingress';

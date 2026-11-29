@@ -134,6 +134,7 @@ def test_stats_auth_posture_matches_sibling_catalog_gets(app):
     deliberately_guarded = {
         "/api/catalog/media/{media_type}/{media_id}/detail",
         "/api/catalog/media/{media_type}/{media_id}/files",
+            "/api/catalog/media/{media_type}/{media_id}/edit",
     }
     siblings = [
         route.path for route in app.routes

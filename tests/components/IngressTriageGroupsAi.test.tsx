@@ -14,7 +14,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import IngressTriageGroups from '@/app/admin/_components/IngressTriageGroups';
+import IngressTriageGroups from '@/app/inbox/_components/IngressTriageGroups';
 import type { IngressQueueGroupsResult } from '@/service/ingress/IngressAutomationService';
 
 const { getQueueGroups, bulkQueueAction, updateClassification, classifyQueueItemWithAI } = vi.hoisted(() => ({

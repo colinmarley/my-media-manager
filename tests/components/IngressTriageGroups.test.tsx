@@ -23,7 +23,7 @@ const { getQueueGroups, bulkQueueAction, updateClassification } = vi.hoisted(() 
 vi.mock('@/service/ingress/IngressAutomationService', () => ({ default: { getQueueGroups, bulkQueueAction, updateClassification } }));
 
 import { INGRESS_TIMEOUT_ERROR_NAME } from '@/service/ingress/ingressQueueModel';
-import { IngressTriageGroups } from '@/app/admin/_components/IngressTriageGroups';
+import { IngressTriageGroups } from '@/app/inbox/_components/IngressTriageGroups';
 
 function makeGroup(title: string, statusCounts: Record<string, number>, preview: IngressQueueItem[] = []): IngressQueueGroup {
   return {

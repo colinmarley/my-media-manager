@@ -9,7 +9,7 @@ const { getQueueGroups, bulkQueueAction } = vi.hoisted(() => ({ getQueueGroups: 
 
 vi.mock('@/service/ingress/IngressAutomationService', () => ({ default: { getQueueGroups, bulkQueueAction } }));
 
-import { IngressTriageGroups } from '@/app/admin/_components/IngressTriageGroups';
+import { IngressTriageGroups } from '@/app/inbox/_components/IngressTriageGroups';
 
 // QA probes for issue #35 acceptance criteria that the shipped suite only covers indirectly:
 // a 1,000+ item group opened in the UI (AC4), a partially failed batch that must keep its

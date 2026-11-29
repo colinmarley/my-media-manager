@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 
-import IngressStatusAlerts from '@/app/admin/_components/ingress/IngressStatusAlerts';
+import IngressStatusAlerts from '@/app/inbox/_components/ingress/IngressStatusAlerts';
 import type {
   IngressQueueStatus,
   IngressWatcherStatus,
