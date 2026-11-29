@@ -1529,6 +1529,35 @@ class IngressQueueService:
         )
         return item
 
+    async def restore_item(self, item_id: str) -> Optional[IngressQueueItem]:
+        """Put an ignored or dismissed file back in the Inbox (``pending``, so it is matched again).
+
+        Raises ``ValueError`` for any other status and ``FileNotFoundError`` when the
+        file is no longer in the ingest folder: there is nothing to bring back.
+        """
+        await self.hydrate_item(item_id)
+        with self.lock:
+            item = self.items_by_id.get(item_id)
+            if item is None:
+                return None
+            if item.status not in (QUEUE_IGNORED, QUEUE_DISMISSED):
+                raise ValueError(
+                    f"Only an ignored or dismissed file can be put back (this one is '{item.status}')"
+                )
+            if not os.path.exists(item.file_path):
+                raise FileNotFoundError(f"The file is no longer in the ingest folder: {item.file_path}")
+            previous = item.status
+            item.status = QUEUE_PENDING
+            item.last_error = None
+            item.processed_at = None
+            if item.id not in self.item_order:
+                self.item_order.append(item.id)
+            self.path_to_item_id[item.file_path] = item.id
+
+        await self._persist_queue_item(item)
+        await self._record_history_event(item, "restored", {"previous_status": previous})
+        return item
+
     async def dismiss_item(self, item_id: str) -> Optional[IngressQueueItem]:
         """Set an item aside (status ``dismissed``). Never retried automatically; Retry brings it back."""
         await self.hydrate_item(item_id)
@@ -3270,6 +3299,9 @@ class IngressQueueService:
     MISSING_SWEEP_STATUSES = (
         QUEUE_PENDING, QUEUE_NEEDS_REVIEW, QUEUE_AUTO_ASSIGNED, QUEUE_FAILED, QUEUE_DISMISSED,
     )
+    # Rows the sweep stamps without reporting them: an ignored file that is gone has
+    # nothing to put back, so the Activity page leaves it out.
+    MISSING_TRACKED_STATUSES = MISSING_SWEEP_STATUSES + (QUEUE_IGNORED,)
     MISSING_CLEARED_NOTE = "File is no longer in the ingest folder"
 
     def _forget_item(self, item_id: str) -> None:
@@ -3302,10 +3334,14 @@ class IngressQueueService:
                     DBIngressQueueItem.file_path,
                     DBIngressQueueItem.ingress_path,
                     DBIngressQueueItem.file_missing_since,
-                ).where(DBIngressQueueItem.status.in_(self.MISSING_SWEEP_STATUSES))
+                    DBIngressQueueItem.status,
+                ).where(DBIngressQueueItem.status.in_(self.MISSING_TRACKED_STATUSES))
             )
-            rows = list(result.all())
-        summary["checked"] = len(rows)
+            every_row = list(result.all())
+        # The numbers reported are about open rows only; ignored rows are stamped quietly.
+        open_ids = {str(row[0]) for row in every_row if row[4] != QUEUE_IGNORED}
+        rows = [row[:4] for row in every_row]
+        summary["checked"] = len(open_ids)
 
         with self.lock:
             busy = {
@@ -3357,9 +3393,14 @@ class IngressQueueService:
                     tracked = self.items_by_id.get(item_id)
                     if tracked is not None and tracked.status != QUEUE_PROCESSING:
                         self._forget_item(item_id)
-        summary["marked"] = len(gone)
-        summary["restored"] = len(back)
-        summary["missing"] = sum(1 for row in rows if row[3] is not None) + len(gone) - len(back)
+        open_gone = [row_id for row_id in gone if row_id in open_ids]
+        open_back = [row_id for row_id in back if row_id in open_ids]
+        summary["marked"] = len(open_gone)
+        summary["restored"] = len(open_back)
+        summary["missing"] = (
+            sum(1 for row in rows if row[3] is not None and str(row[0]) in open_ids)
+            + len(open_gone) - len(open_back)
+        )
         if gone or back:
             logger.info("Ingress rows checked against the ingest folder", **summary)
         return summary

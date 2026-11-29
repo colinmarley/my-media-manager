@@ -609,6 +609,9 @@ class IngestOperation(Base):
     error         = Column(Text)
     executed_at   = Column(DateTime(timezone=True))
     undone_at     = Column(DateTime(timezone=True))
+    # One action outside the Inbox (a rename with its sidecars, a compliance fix) and what made it.
+    batch_id      = Column(Text, index=True)
+    origin        = Column(Text)  # rename / compliance; NULL for Inbox plans and older rows
     created_at    = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 

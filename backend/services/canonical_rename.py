@@ -22,7 +22,9 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from services import canonical_path, media_file_index, storage_paths
-from services.ingest_operations import OP_MOVE, OperationLog, OperationRecorder
+import uuid
+
+from services.ingest_operations import OP_MOVE, ORIGIN_RENAME, OperationLog, OperationRecorder
 from utils.logging import logger
 
 SIDECAR_EXTENSIONS = (".nfo", ".srt", ".vtt", ".ass", ".ssa", ".sub", ".idx", ".sup", ".smi")
@@ -226,7 +228,10 @@ async def move_with_sidecars(
     :class:`RenameRefused` (500); a failed sidecar is reported and skipped.
     """
     source_row = row
-    recorder = OperationRecorder(OperationLog(_SharedSession(session)), None, None)
+    # One batch per action, so Activity shows the file and its sidecars as one entry and undoes them together.
+    recorder = OperationRecorder(
+        OperationLog(_SharedSession(session)), None, None, batch_id=str(uuid.uuid4()), origin=ORIGIN_RENAME
+    )
     operations: List[str] = []
     sidecar_errors: List[str] = []
     moves = [(current_path, target_path, True)] + [(s, d, False) for s, d in sidecars]

@@ -152,7 +152,7 @@ async def test_sweep_marks_gone_files_and_unmarks_returned_ones(tmp_path):
             "here": (QUEUE_NEEDS_REVIEW, False),
             "gone": (QUEUE_NEEDS_REVIEW, True),
             "gone-dismissed": (QUEUE_DISMISSED, True),
-            "gone-ignored": (QUEUE_IGNORED, False),  # closed rows are not checked
+            "gone-ignored": (QUEUE_IGNORED, True),  # stamped, but not counted or reported
         }
 
         # A second run changes nothing; the file coming back clears the mark.
