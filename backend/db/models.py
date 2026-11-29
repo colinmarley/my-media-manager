@@ -298,6 +298,8 @@ class Series(Base):
     assignment_summary = Column(JSONB, default={})
     jellyfin_info      = Column(JSONB, default={})
     raw_data           = Column(JSONB, default={})  # Full catalog document
+    # When seasons / episodes were last fetched from TMDB (services/episode_sync.py); null = never.
+    episodes_synced_at = Column(DateTime(timezone=True))
     created_at         = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at         = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
@@ -364,6 +366,12 @@ class Episode(Base):
     notes             = Column(Text)
     created_at        = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at        = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    # Filled from TMDB by services/episode_sync.py, which upserts by number (migration d48a0b1c2d3e).
+    __table_args__ = (
+        UniqueConstraint("season_id", "episode_number", name="uq_episodes_season_episode"),
+        sa.Index("ix_episodes_series_id", "series_id"),
+    )
 
 
 # ---------------------------------------------------------------------------
