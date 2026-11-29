@@ -8,6 +8,7 @@ import IngestSettingsTab from './_components/IngestSettingsTab';
 import IngestWatcherSection from './_components/IngestWatcherSection';
 import TapeSettingsTab from './_components/TapeSettingsTab';
 import LibraryNamingTab from './_components/LibraryNamingTab';
+import SecurityTab from './_components/SecurityTab';
 
 /** The watcher's on/off switch, then the settings it runs with. */
 function IngestPanel() {
@@ -23,6 +24,7 @@ const SETTINGS_TABS = [
   { value: 'ingest', label: 'Ingest', Panel: IngestPanel },
   { value: 'tape', label: 'Tape', Panel: TapeSettingsTab },
   { value: 'library', label: 'Library & Naming', Panel: LibraryNamingTab },
+  { value: 'security', label: 'Security', Panel: SecurityTab },
 ] as const;
 
 type SettingsTab = (typeof SETTINGS_TABS)[number]['value'];
@@ -59,7 +61,7 @@ function SettingsTabs() {
 export default function SettingsPage() {
   return (
     <PageContainer maxWidth={880}>
-      <PageHeader title="Settings" subtitle="Ingest automation, tape capture and library naming." />
+      <PageHeader title="Settings" subtitle="Ingest automation, tape capture, library naming and the sign-in passphrase." />
       <Suspense fallback={null}>
         <SettingsTabs />
       </Suspense>
