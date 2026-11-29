@@ -14,7 +14,6 @@ import { CatalogSeason } from '../../../types/catalog/Season.type';
 import { CastEntry, DirectorEntry, DirectorReference, ImageFile } from '../../../types/catalog/Common.type';
 import { OmdbResponseFull, OmdbSearchResponse } from '../../../types/OmdbResponse.type';
 import { searchByText, retrieveMediaDataById } from '@/service/omdb/OmdbService';
-import ImageSearch from '../imageManager/_components/ImageSearch';
 import useSeasonValidation from '../../../utils/useSeasonValidation';
 import styles from '../_styles/Form.module.css';
 import SubmitButton from '@/app/_components/SubmitButton';
@@ -443,9 +442,6 @@ const SeasonForm: React.FC = () => {
                     sx={{ input: { color: 'white' }, label: { color: 'white' } }}
                     fullWidth
                   />
-                </Grid>
-                <Grid size={12}>
-                  <ImageSearch />
                 </Grid>
               </Grid>
             </FormSection>

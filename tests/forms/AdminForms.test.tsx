@@ -53,10 +53,6 @@ vi.mock('../../src/service/omdb/OmdbService', () => ({
   retrieveShowDataByTitle: vi.fn(),
 }));
 
-vi.mock('../../src/app/admin/imageManager/_components/ImageSearch', () => ({
-  default: () => <div data-testid="image-search" />,
-}));
-
 vi.mock('../../src/app/admin/_components/formInputs/common/CastDataGrid', () => ({
   default: () => <div data-testid="cast-grid" />,
 }));
@@ -382,7 +378,6 @@ describe('Phase D - Collection form sections', () => {
     expect(screen.getByText('Overview')).toBeInTheDocument();
     expect(screen.getByText('Classification and Credits')).toBeInTheDocument();
     expect(screen.getByText('Included Entries')).toBeInTheDocument();
-    expect(screen.getByText('Media Assets')).toBeInTheDocument();
   });
 
   it('renders Add Director button', () => {

@@ -11,11 +11,10 @@ import useAttentionSummary from '@/hooks/attention/useAttentionSummary';
 import { accent, borders, layout, surfaces, text } from '@/theme/tokens';
 import NavSection, { type NavIndicator } from './NavSection';
 import TopBar from './TopBar';
-import { DEFAULT_NAV_FLAGS, findActiveNavItem, getNavGroups, type NavFlags, type NavGroup } from './navConfig';
+import { findActiveNavItem, getNavGroups, type NavGroup } from './navConfig';
 
 export interface AppShellProps {
   children: React.ReactNode;
-  flags?: NavFlags;
   /** Count badges by nav item id. The To-Do badge comes from the shared attention summary unless given here. */
   badges?: Partial<Record<string, number>>;
 }
@@ -126,14 +125,14 @@ const paperSx = { bgcolor: surfaces.chrome, borderRight: `1px solid ${borders.su
  * a temporary drawer below `md`, and a slim top bar with the page title and
  * the account control.
  */
-export default function AppShell({ children, flags = DEFAULT_NAV_FLAGS, badges }: AppShellProps) {
+export default function AppShell({ children, badges }: AppShellProps) {
   const theme = useTheme();
   // Desktop-first: assume a wide screen during SSR so desktop never flashes the mobile layout.
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'), { defaultMatches: true });
   const pathname = usePathname();
   const { collapsed, mobileOpen, toggleCollapsed, setMobileOpen, hydrate } = useShellStore();
   const ripper = useRipperStatus();
-  const groups = useMemo(() => getNavGroups(flags), [flags]);
+  const groups = useMemo(() => getNavGroups(), []);
   const indicators = useMemo(() => ({ 'rip-disc': ripper }), [ripper]);
   // Hidden at 0, while loading, and on a server without the To-Do list (total stays 0).
   const attention = useAttentionSummary();

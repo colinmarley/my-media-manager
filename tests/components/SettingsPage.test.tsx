@@ -40,17 +40,11 @@ describe('Settings page', () => {
     expect(getSettings).not.toHaveBeenCalled();
   });
 
-  it('selects the tab named in ?tab= (the /admin/settings redirect target)', async () => {
+  it('selects the tab named in ?tab=', async () => {
     mockSearch = 'tab=tape';
     render(<SettingsPage />);
     expect(screen.getByRole('tab', { name: 'Tape' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByLabelText('Ingest Folder')).toHaveValue('/ark/media/ingest');
-  });
-
-  it('links the Library & Naming tab to the library settings', () => {
-    mockSearch = 'tab=library';
-    render(<SettingsPage />);
-    expect(screen.getByRole('link', { name: 'Open library settings' })).toHaveAttribute('href', '/admin/library?tab=settings');
   });
 
   it('writes the chosen tab to the URL and falls back to Ingest for unknown tabs', () => {

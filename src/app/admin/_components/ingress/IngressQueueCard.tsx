@@ -47,7 +47,6 @@ type Props = {
   onRetry: (itemId: string) => void;
   onMarkDone: (itemId: string) => void;
   onMarkFailed: (itemId: string) => void;
-  onResetToEncoded: (itemId: string) => void;
   onToggleItemSelection: (itemId: string, shiftKey: boolean) => void;
 };
 
@@ -74,7 +73,6 @@ const IngressQueueCard: React.FC<Props> = ({
   onRetry,
   onMarkDone,
   onMarkFailed,
-  onResetToEncoded,
   onToggleItemSelection,
 }) => (
   <Card>
@@ -195,7 +193,6 @@ const IngressQueueCard: React.FC<Props> = ({
                   onRetry={onRetry}
                   onAssign={onOpenAssignDialog}
                   onMarkDone={onMarkDone}
-                  onResetToEncoded={onResetToEncoded}
                   onMarkFailed={onMarkFailed}
                   onReclassify={onReclassify}
                 />

@@ -578,21 +578,6 @@ async def ai_classify_ingress_item(payload: QueueAIClassifyRequest, req: Request
     }
 
 
-@router.post("/queue/process-next")
-async def process_next_ingress_item(req: Request):
-    queue_service = req.app.state.ingress_queue_service
-
-    queue_item = await queue_service.process_next_item()
-    return {
-        "success": True,
-        "data": {
-            "item": queue_item.to_dict() if queue_item else None,
-            "processed": queue_item is not None,
-        },
-        "timestamp": str(int(time.time())),
-    }
-
-
 @router.post("/queue/process-pending")
 async def process_pending_ingress_items(payload: ProcessPendingRequest, req: Request):
     queue_service = req.app.state.ingress_queue_service

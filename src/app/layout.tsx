@@ -5,7 +5,6 @@ import { usePathname } from 'next/navigation';
 import { CssBaseline } from '@mui/material';
 import { ThemeProvider } from '@emotion/react';
 import { AppProvider } from '@toolpad/core/AppProvider';
-import { MediaSelectorProvider } from '@/context/MediaSelectorContext';
 import { NotificationProvider } from '@/context/NotificationContext';
 import AppShell from '@/components/shell/AppShell';
 import { isShellHidden } from '@/components/shell/navConfig';
@@ -32,9 +31,7 @@ export default function RootLayout({
           <ThemeProvider theme={theme}>
             <CssBaseline />
             <NotificationProvider>
-              <MediaSelectorProvider>
-                {isShellHidden(pathname) ? children : <AppShell>{children}</AppShell>}
-              </MediaSelectorProvider>
+              {isShellHidden(pathname) ? children : <AppShell>{children}</AppShell>}
             </NotificationProvider>
           </ThemeProvider>
         </AppProvider>

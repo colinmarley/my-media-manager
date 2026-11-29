@@ -7,7 +7,6 @@ import { CatalogMovie } from '../../../types/catalog/Movie.type';
 import { ImageFile } from '@/types/collections/Common.type';
 import { RatingEntry } from '@/types/collections/Common.type';
 import { OmdbResponseFull, OmdbSearchResponse, Rating } from '../../../types/OmdbResponse.type';
-import ImageSearch from '../imageManager/_components/ImageSearch';
 import { retrieveMediaDataById, searchByText } from '@/service/omdb/OmdbService';
 import styles from '../_styles/MovieForm.module.css';
 import RatingsInput from './formInputs/RatingsInput';
@@ -529,7 +528,6 @@ const MovieForm: React.FC = () => {
                                             plexLink={plexLinkForDisplay}
                                             setPlexLink={setPlexLinkValue}
                                             />
-                                        <ImageSearch />
                                     </FormSection>
                                 </>
                             )}

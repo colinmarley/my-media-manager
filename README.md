@@ -186,7 +186,7 @@ imported. Details are in [docs/guides/TESTING.md](docs/guides/TESTING.md).
 ## More documentation
 
 [docs/README.md](docs/README.md) indexes the architecture notes, API
-reference (`docs/api/endpoints.md`), guides and implementation logs. Some of
+notes (`docs/api/endpoints.md`) and guides. Some of
 the later material, such as poster caching, metadata conflict handling and
 file reassignment, is covered in more depth there.
 

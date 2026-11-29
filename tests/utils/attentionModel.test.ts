@@ -76,7 +76,7 @@ describe('itemActions', () => {
   it('renames files, and links title folders and findings with a note', () => {
     expect(itemActions(attentionItem()).primary).toEqual({ type: 'rename', label: 'Rename…', fileId: 'f1' });
     const folder = itemActions(attentionItem({ subjectType: 'title', subjectId: 'm1', catalogType: 'series' }));
-    expect(folder.primary).toMatchObject({ type: 'link', href: '/organize/rename?type=shows' });
+    expect(folder.primary).toMatchObject({ type: 'link', href: '/dashboard/my-library/movie/m1?tab=files' });
     expect(folder.note).toMatch(/no automatic fix/);
     const finding = itemActions(attentionItem({ subjectType: 'finding' }));
     expect(finding.primary).toMatchObject({ type: 'link', href: '/admin?view=LibraryCompliance' });

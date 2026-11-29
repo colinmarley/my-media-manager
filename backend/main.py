@@ -2,8 +2,8 @@
 Media Library Management API - Main Application
 
 This is the main entry point for the FastAPI backend service that provides
-comprehensive media library management, including file operations, library
-scanning, metadata extraction, and duplicate detection.
+media library management: ingest, the library inventory, the catalog and
+file operations.
 
 Architecture:
     - FastAPI for REST API endpoints
@@ -13,9 +13,8 @@ Architecture:
     
 Services:
     - FileSystemManager: Low-level file operations
-    - MetadataExtractor: FFmpeg-based media metadata extraction  
-    - LibraryScanner: Intelligent library scanning and cataloging
-    - TaskManager: Async task execution and tracking
+    - IngressQueueService: the Inbox (matching, filing, undo)
+    - LibraryInventoryService: what is on disk in the library
 
 Author: Media Manager Team
 Version: 1.0.0
@@ -31,7 +30,6 @@ import uvicorn
 
 from config.settings import settings
 from api.file_operations import router as file_router
-from api.library_operations import router as library_router
 from api.metadata_operations import router as metadata_router
 from api.file_browser import router as file_browser_router
 from api.ingress_operations import router as ingress_router
@@ -39,7 +37,6 @@ from api.auth import router as auth_router
 from api.catalog import router as catalog_router
 from api.releases import router as releases_router
 from api.generic_data import router as generic_data_router
-from api.library_paths import router as library_paths_router
 from api.posters import router as posters_router
 from api.library_compliance import router as library_compliance_router
 from api.extras import router as extras_router
@@ -70,10 +67,7 @@ from services.ingest_ai_classifier import IngestAIClassifier
 from services.auto_matcher_service import AutoMatcherService
 from services.assignment_orchestrator import AssignmentOrchestrator
 from services.file_organization_service import FileOrganizationService
-from services.metadata_extractor import MetadataExtractor
-from services.library_scanner import LibraryScanner
 from services.library_compliance_service import LibraryComplianceService
-from services.task_manager import AsyncTaskManager
 from services.retention_service import run_retention_loop
 from services.library_inventory_service import LibraryInventoryService, run_inventory_loop
 from services import storage_paths
@@ -82,9 +76,6 @@ from utils.logging import logger
 
 # Global service instances - initialized during application startup
 file_manager = None
-metadata_extractor = None
-library_scanner = None
-task_manager = None
 file_watcher_service = None
 ingress_queue_service = None
 auto_matcher_service = None
@@ -181,8 +172,6 @@ async def lifespan(app: FastAPI):
         - Logs successful initialization
         
     Shutdown Phase:
-        - Cleans up ongoing scan operations
-        - Removes old task records
         - Ensures graceful shutdown
         
     Args:
@@ -192,19 +181,16 @@ async def lifespan(app: FastAPI):
         Control to the running application
     """
     # Startup
-    global file_manager, metadata_extractor, library_scanner, task_manager, file_watcher_service, ingress_queue_service, auto_matcher_service, assignment_orchestrator, ingress_auto_processor_task, library_compliance_service
+    global file_manager, file_watcher_service, ingress_queue_service, auto_matcher_service, assignment_orchestrator, ingress_auto_processor_task, library_compliance_service
     
     logger.info("Starting Media Library Backend")
     
     # Initialize core services in dependency order
     file_manager = FileSystemManager()
-    metadata_extractor = MetadataExtractor()
-    library_scanner = LibraryScanner(file_manager, metadata_extractor)
     library_compliance_service = LibraryComplianceService(
         db_session_factory=AsyncSessionLocal,
         file_manager=file_manager,
     )
-    task_manager = AsyncTaskManager(max_workers=settings.scan_worker_threads)
 
 
     # Auto-seed password from env var if no hash is stored yet.
@@ -388,9 +374,6 @@ async def lifespan(app: FastAPI):
 
     # Store services in app state for dependency injection in routes
     app.state.file_manager = file_manager
-    app.state.metadata_extractor = metadata_extractor
-    app.state.library_scanner = library_scanner
-    app.state.task_manager = task_manager
     app.state.library_compliance_service = library_compliance_service
     app.state.file_watcher_service = file_watcher_service
     app.state.ingress_queue_service = ingress_queue_service
@@ -439,14 +422,6 @@ async def lifespan(app: FastAPI):
     # Shutdown
     logger.info("Shutting down Media Library Backend")
     
-    # Cleanup ongoing scans and remove all scan data
-    if library_scanner:
-        library_scanner.cleanup_completed_scans(max_age_hours=0)  # Clean all
-    
-    # Cleanup task manager and remove all task records
-    if task_manager:
-        task_manager.cleanup_old_tasks(max_age_hours=0)  # Clean all
-
     if file_watcher_service and file_watcher_service.is_running:
         file_watcher_service.stop_watching()
 
@@ -537,13 +512,11 @@ app.add_middleware(MetricsMiddleware)
 SIGNED_IN = [Depends(require_any_auth)]
 app.include_router(file_router, prefix="/api/files", tags=["File Operations"], dependencies=SIGNED_IN)
 app.include_router(file_browser_router, tags=["File Browser"], dependencies=SIGNED_IN)
-app.include_router(library_router, prefix="/api/library", tags=["Library Operations"], dependencies=SIGNED_IN)
 app.include_router(metadata_router, prefix="/api/metadata", tags=["Metadata Operations"], dependencies=SIGNED_IN)
 app.include_router(auth_router, prefix="/api")
 app.include_router(catalog_router)
 app.include_router(releases_router)
 app.include_router(generic_data_router)
-app.include_router(library_paths_router)
 app.include_router(posters_router)
 app.include_router(library_compliance_router, dependencies=SIGNED_IN)
 app.include_router(extras_router)
@@ -600,9 +573,6 @@ async def health_check():
         "status": "healthy",
         "services": {
             "file_manager": app.state.file_manager is not None,
-            "metadata_extractor": app.state.metadata_extractor is not None,
-            "library_scanner": app.state.library_scanner is not None,
-            "task_manager": app.state.task_manager is not None,
             "file_watcher_service": app.state.file_watcher_service is not None,
             "ingress_queue_service": app.state.ingress_queue_service is not None,
             "auto_matcher_service": app.state.auto_matcher_service is not None,

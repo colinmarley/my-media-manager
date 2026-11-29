@@ -27,7 +27,6 @@ const renderRow = (
     onRetry: vi.fn(),
     onAssign: vi.fn(),
     onMarkDone: vi.fn(),
-    onResetToEncoded: vi.fn(),
     onMarkFailed: vi.fn(),
     onReclassify: vi.fn(),
     ...overrides,
@@ -97,17 +96,14 @@ describe('IngressQueueTableRow', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('offers only the reset action for an already assigned row', () => {
-    const props = renderRow(
+  it('offers no action for an already assigned row', () => {
+    renderRow(
       makeItem({ id: 'row-3', status: 'completed', assignment_id: 'media-9' })
     );
 
-    expect(screen.getByRole('button', { name: 'Reset files back to encoded for retest' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset files back to encoded for retest' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mark done' })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reset files back to encoded for retest' }));
-    expect(props.onResetToEncoded).toHaveBeenCalledWith('row-3');
   });
 
   it('hands the row id and shift modifier back when the checkbox changes', () => {

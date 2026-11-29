@@ -21,7 +21,6 @@ import {
   CheckCircle,
   Edit,
   Replay,
-  RestartAlt,
 } from '@mui/icons-material';
 import type {
   IngressQueueItem,
@@ -48,7 +47,6 @@ type Props = {
   onRetry: (itemId: string) => void;
   onAssign: (itemIds: string[]) => void;
   onMarkDone: (itemId: string) => void;
-  onResetToEncoded: (itemId: string) => void;
   onMarkFailed: (itemId: string) => void;
   onReclassify: (itemIds: string[], classification: QueueClassificationOverride) => void;
 };
@@ -61,7 +59,6 @@ const IngressQueueTableRow: React.FC<Props> = ({
   onRetry,
   onAssign,
   onMarkDone,
-  onResetToEncoded,
   onMarkFailed,
   onReclassify,
 }) => (
@@ -189,13 +186,6 @@ const IngressQueueTableRow: React.FC<Props> = ({
           <Tooltip title="Mark done">
             <IconButton size="small" onClick={() => onMarkDone(item.id)}>
               <CheckCircle fontSize="small" color="success" />
-            </IconButton>
-          </Tooltip>
-        )}
-        {item.status === 'completed' && item.assignment_id && (
-          <Tooltip title="Reset files back to encoded for retest">
-            <IconButton size="small" onClick={() => onResetToEncoded(item.id)}>
-              <RestartAlt fontSize="small" color="warning" />
             </IconButton>
           </Tooltip>
         )}

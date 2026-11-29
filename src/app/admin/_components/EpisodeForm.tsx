@@ -14,7 +14,6 @@ import { CatalogEpisode } from '../../../types/catalog/Episode.type';
 import { CastEntry, DirectorEntry, DirectorReference, ImageFile } from '../../../types/catalog/Common.type';
 import { OmdbResponseFull, OmdbSearchResponse } from '../../../types/OmdbResponse.type';
 import { searchByText, retrieveMediaDataById } from '@/service/omdb/OmdbService';
-import ImageSearch from '../imageManager/_components/ImageSearch';
 import useEpisodeValidation from '../../../utils/useEpisodeValidation';
 import styles from '../_styles/Form.module.css';
 import SubmitButton from '@/app/_components/SubmitButton';
@@ -483,9 +482,6 @@ const EpisodeForm: React.FC = () => {
                     sx={{ input: { color: 'white' }, label: { color: 'white' } }}
                     fullWidth
                   />
-                </Grid>
-                <Grid size={12}>
-                  <ImageSearch />
                 </Grid>
               </Grid>
             </FormSection>

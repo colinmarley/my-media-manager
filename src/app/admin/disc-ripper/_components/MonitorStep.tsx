@@ -9,7 +9,6 @@ import {
   Tooltip, Typography,
 } from '@mui/material';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ReplayIcon from '@mui/icons-material/Replay';
 import StopIcon from '@mui/icons-material/Stop';
@@ -31,7 +30,6 @@ export default function MonitorStep({ jobs, serviceError, onRefresh, onViewResul
   const [analyzingJobId, setAnalyzingJobId] = useState<string | null>(null);
   const [analyses, setAnalyses] = useState<Map<string, JobAnalysis>>(new Map());
   const [analyzeErrors, setAnalyzeErrors] = useState<Record<string, string>>({});
-  const [copiedJobId, setCopiedJobId] = useState<string | null>(null);
   const [stopConfirmJobId, setStopConfirmJobId] = useState<string | null>(null);
 
   const streamLog = useCallback((jobId: string) => {
@@ -82,13 +80,6 @@ export default function MonitorStep({ jobs, serviceError, onRefresh, onViewResul
     } finally {
       setAnalyzingJobId(null);
     }
-  };
-
-  const copyClaudePrompt = (jobId: string, text: string) => {
-    navigator.clipboard.writeText(text).then(() => {
-      setCopiedJobId(jobId);
-      setTimeout(() => setCopiedJobId(null), 2000);
-    }).catch(() => {/* ignore */});
   };
 
   const stop = (jobId: string) => setStopConfirmJobId(jobId);
@@ -279,35 +270,6 @@ export default function MonitorStep({ jobs, serviceError, onRefresh, onViewResul
                               <Typography variant="body2">
                                 {analyses.get(job.id)!.suggested_fix}
                               </Typography>
-                            </Box>
-                          )}
-
-                          {analyses.get(job.id)!.claude_prompt &&
-                           analyses.get(job.id)!.claude_prompt !== 'No code change needed.' && (
-                            <Box>
-                              <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 0.5 }}>
-                                <Typography variant="caption" color="text.secondary" fontWeight={600}>
-                                  CLAUDE CODE PROMPT
-                                </Typography>
-                                <Tooltip title={copiedJobId === job.id ? 'Copied!' : 'Copy to clipboard'}>
-                                  <IconButton size="small" onClick={() => copyClaudePrompt(job.id, analyses.get(job.id)!.claude_prompt)}>
-                                    <ContentCopyIcon sx={{ fontSize: 14 }} />
-                                  </IconButton>
-                                </Tooltip>
-                              </Stack>
-                              <Box
-                                component="pre"
-                                sx={{
-                                  bgcolor: surfaces.sunken, color: text.secondary, border: `1px solid ${borders.subtle}`,
-                                  fontFamily: 'monospace', fontSize: '0.72rem',
-                                  p: 1.5, borderRadius: 1,
-                                  maxHeight: 200, overflowY: 'auto',
-                                  whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-                                  m: 0,
-                                }}
-                              >
-                                {analyses.get(job.id)!.claude_prompt}
-                              </Box>
                             </Box>
                           )}
                         </Box>

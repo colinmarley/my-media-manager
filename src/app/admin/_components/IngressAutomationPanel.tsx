@@ -102,7 +102,6 @@ const IngressAutomationPanel: React.FC = () => {
             onRetry={queueActions.handleRetry}
             onMarkDone={queueActions.handleMarkDone}
             onMarkFailed={queueActions.handleMarkFailed}
-            onResetToEncoded={queueActions.handleResetToEncoded}
             onToggleItemSelection={selection.toggleQueueItemSelection}
           />
         </Grid>

@@ -8,7 +8,7 @@ import { TapeIngestSettings } from '@/types/tape-ingest/TapeIngest.type';
 const FFMPEG_PRESETS = ['ultrafast','superfast','veryfast','faster','fast','medium','slow','slower','veryslow'];
 const CRF_MARKS = [{ value: 0, label: '0' }, { value: 18, label: '18' }, { value: 23, label: '23' }, { value: 28, label: '28' }, { value: 51, label: '51' }];
 
-/** Tape ingest paths and FFmpeg quality (formerly /admin/settings). */
+/** Tape ingest paths and FFmpeg quality. */
 export default function TapeSettingsTab() {
   const [settings, setSettings] = useState<TapeIngestSettings | null>(null);
   const [loading, setLoading] = useState(true);

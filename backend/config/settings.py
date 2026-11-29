@@ -39,7 +39,6 @@ class LibrarySettings(BaseSettings):
     scan_timeout_minutes: int = 60
     metadata_extraction_timeout: int = 30
     max_concurrent_scans: int = 2
-    scan_worker_threads: int = 4
 
     # Ingress watcher settings
     ingress_file_stability_wait_seconds: int = 10

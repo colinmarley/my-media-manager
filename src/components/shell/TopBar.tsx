@@ -7,7 +7,6 @@ import { alpha } from '@mui/material/styles';
 import { Menu as MenuIcon } from '@mui/icons-material';
 import ProfileAccess from '@/app/_components/ProfileAccess';
 import useAuthenticationStore from '@/store/useAuthenticationStore';
-import { BUTTON_LABELS } from '@/constants/global';
 import { borders, layout, surfaces, text } from '@/theme/tokens';
 
 export interface TopBarProps {
@@ -58,7 +57,7 @@ const TopBar: React.FC<TopBarProps> = ({ section, title, showMenuButton, onOpenM
         <ProfileAccess />
       ) : sessionChecked === false ? null : (
         <Button component={Link} href="/login" variant="outlined" size="small">
-          {BUTTON_LABELS.signIn}
+          Sign In
         </Button>
       )}
     </Box>

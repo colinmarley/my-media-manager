@@ -3,8 +3,6 @@ import {
   AlbumOutlined,
   BarChartOutlined,
   ChecklistOutlined,
-  CollectionsOutlined,
-  DriveFileRenameOutlineOutlined,
   FactCheckOutlined,
   FolderSpecialOutlined,
   HistoryOutlined,
@@ -13,7 +11,6 @@ import {
   LibraryBooksOutlined,
   MovieFilterOutlined,
   SettingsOutlined,
-  StorageOutlined,
   TableRowsOutlined,
   VideocamOutlined,
   BookmarkBorderOutlined,
@@ -27,19 +24,9 @@ import {
 
 /** `?view=` keys on /admin that have their own sidebar entry. */
 export const ADMIN_VIEWS = {
-  images: 'ImageManager',
   compliance: 'LibraryCompliance',
   extras: 'ExtrasReview',
 } as const;
-
-export interface NavFlags {
-  /** The To-Do page (/organize/todo). */
-  organizeTodo: boolean;
-}
-
-export const DEFAULT_NAV_FLAGS: NavFlags = {
-  organizeTodo: true,
-};
 
 export interface NavItem {
   id: string;
@@ -50,8 +37,6 @@ export interface NavItem {
   view?: string;
   /** Other path prefixes that should highlight this item (legacy URLs). */
   alsoMatch?: string[];
-  /** Hidden unless this flag is on. */
-  flag?: keyof NavFlags;
 }
 
 export interface NavGroup {
@@ -89,15 +74,8 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'organize',
     label: 'Organize',
     items: [
-      { id: 'todo', label: 'To-Do', href: '/organize/todo', icon: ChecklistOutlined, flag: 'organizeTodo' },
+      { id: 'todo', label: 'To-Do', href: '/organize/todo', icon: ChecklistOutlined },
       { id: 'activity', label: 'Activity', href: '/activity', icon: HistoryOutlined },
-      {
-        id: 'rename',
-        label: 'Rename & Organize',
-        href: '/organize/rename',
-        icon: DriveFileRenameOutlineOutlined,
-        alsoMatch: ['/dashboard/movie-organization', '/dashboard/show-organization'],
-      },
       { id: 'compliance', label: 'Compliance', href: `/admin?view=${ADMIN_VIEWS.compliance}`, view: ADMIN_VIEWS.compliance, icon: FactCheckOutlined },
       { id: 'extras', label: 'Extras Review', href: `/admin?view=${ADMIN_VIEWS.extras}`, view: ADMIN_VIEWS.extras, icon: FolderSpecialOutlined },
     ],
@@ -107,18 +85,14 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Manage',
     items: [
       { id: 'catalog', label: 'Catalog Records', href: '/admin', icon: TableRowsOutlined },
-      { id: 'images', label: 'Images', href: `/admin?view=${ADMIN_VIEWS.images}`, view: ADMIN_VIEWS.images, icon: CollectionsOutlined },
-      { id: 'library-paths', label: 'Library Paths', href: '/admin/library', icon: StorageOutlined },
-      { id: 'settings', label: 'Settings', href: '/settings', icon: SettingsOutlined, alsoMatch: ['/admin/settings'] },
+      { id: 'settings', label: 'Settings', href: '/settings', icon: SettingsOutlined },
     ],
   },
 ];
 
-/** The groups with flagged-off items (and then-empty groups) removed. */
-export function getNavGroups(flags: NavFlags = DEFAULT_NAV_FLAGS, groups: NavGroup[] = NAV_GROUPS): NavGroup[] {
-  return groups
-    .map((group) => ({ ...group, items: group.items.filter((item) => !item.flag || flags[item.flag]) }))
-    .filter((group) => group.items.length > 0);
+/** The sidebar groups, without any that are empty. */
+export function getNavGroups(groups: NavGroup[] = NAV_GROUPS): NavGroup[] {
+  return groups.filter((group) => group.items.length > 0);
 }
 
 function pathOf(href: string): string {
@@ -163,7 +137,7 @@ export function findNavLabel(groups: NavGroup[], id: string | null): string | nu
 }
 
 /** Routes that render full-screen, without the sidebar and top bar. */
-const SHELL_FREE_PATHS = new Set(['/', '/login', '/signup']);
+const SHELL_FREE_PATHS = new Set(['/', '/login']);
 
 export function isShellHidden(pathname: string | null): boolean {
   return pathname !== null && SHELL_FREE_PATHS.has(pathname);

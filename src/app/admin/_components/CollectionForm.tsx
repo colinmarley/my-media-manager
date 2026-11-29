@@ -3,7 +3,6 @@ import { TextField, Button, Typography } from '@mui/material';
 import CatalogService from '../../../service/catalog/CatalogService';
 import { CatalogCollection } from '../../../types/catalog/Collection.type';
 import { ImageFile } from '../../../types/catalog/Common.type';
-import ImageSearch from '../imageManager/_components/ImageSearch';
 import Grid from '@mui/material/Grid';
 import useCollectionValidation from '../../../utils/useCollectionValidation';
 import styles from '../_styles/Form.module.css';
@@ -239,10 +238,6 @@ const CollectionForm: React.FC = () => {
                   />
                 </Grid>
               </Grid>
-            </FormSection>
-
-            <FormSection title="Media Assets" description="Images associated with this collection." titleTooltip="Attach artwork used for collection cards, headers, and detail views.">
-              <ImageSearch />
             </FormSection>
           </FormSectionStack>
         </Grid>
