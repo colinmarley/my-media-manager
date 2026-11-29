@@ -36,7 +36,7 @@ describe('Settings page', () => {
     render(<SettingsPage />);
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Ingest' })).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByLabelText('Destination (Jellyfin) Folder')).toHaveValue('/ark/media/jellyfin');
+    expect(await screen.findByLabelText('Library folder')).toHaveValue('/ark/media/jellyfin');
     expect(getSettings).not.toHaveBeenCalled();
   });
 

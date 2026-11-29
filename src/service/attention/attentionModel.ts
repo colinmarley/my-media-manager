@@ -9,6 +9,7 @@ import {
   DriveFileRenameOutlineOutlined,
   LinkOffOutlined,
   ReportProblemOutlined,
+  SpellcheckOutlined,
   SearchOffOutlined,
   TroubleshootOutlined,
 } from '@mui/icons-material';
@@ -44,7 +45,7 @@ export const ATTENTION_KINDS: AttentionKindMeta[] = [
   {
     kind: 'needs_rename',
     label: 'Needs renaming',
-    description: 'Files or folders whose names do not match the library naming rules.',
+    description: 'Files and folders that do not have their standard name yet.',
     emptyText: 'Nothing needs renaming',
     icon: DriveFileRenameOutlineOutlined,
     tone: 'warning',
@@ -82,13 +83,23 @@ export const ATTENTION_KINDS: AttentionKindMeta[] = [
     inBadge: true,
   },
   {
+    kind: 'name_check',
+    label: 'Name check',
+    description: 'What the last name check found: wrong episode and folder names, and specials or extras in the wrong folder.',
+    emptyText: 'The last name check found nothing else',
+    icon: SpellcheckOutlined,
+    tone: 'neutral',
+    order: 5,
+    inBadge: false,
+  },
+  {
     kind: 'unprobed',
     label: 'No technical details',
-    description: 'Files that have not been scanned for resolution, codecs and duration yet.',
+    description: 'Files whose resolution, codecs and length have not been read yet.',
     emptyText: 'Every file has its technical details',
     icon: SearchOffOutlined,
     tone: 'neutral',
-    order: 5,
+    order: 6,
     inBadge: false,
   },
   {
@@ -98,7 +109,7 @@ export const ATTENTION_KINDS: AttentionKindMeta[] = [
     emptyText: 'Every disc has been ripped',
     icon: AlbumOutlined,
     tone: 'neutral',
-    order: 6,
+    order: 7,
     inBadge: false,
   },
 ];
@@ -141,11 +152,11 @@ export function kindsWithItems(counts: Partial<Record<AttentionKind, number>> | 
 // Links
 // ---------------------------------------------------------------------------
 
-export const TODO_PATH = '/organize/todo';
-export const COMPLIANCE_PATH = '/admin?view=LibraryCompliance';
-export const EXTRAS_REVIEW_PATH = '/admin?view=ExtrasReview';
-export const INGEST_QUEUE_PATH = '/ingress-automation';
-export const RIP_DISC_PATH = '/admin/disc-ripper';
+export const TODO_PATH = '/todo';
+export const INBOX_PATH = '/inbox';
+/** The Inbox, showing the extras that wait for their type to be confirmed. */
+export const INBOX_EXTRAS_PATH = '/inbox?view=extras';
+export const RIP_DISC_PATH = '/rip';
 
 export function todoHref(params: { kind?: string | null; mediaType?: string | null; mediaId?: string | null } = {}): string {
   const search = new URLSearchParams();
@@ -162,11 +173,11 @@ export function todoHref(params: { kind?: string | null; mediaType?: string | nu
 export function titleHref(item: Pick<AttentionItem, 'mediaType' | 'catalogType' | 'mediaId'>, tab: 'files' | 'discs' = 'files'): string | null {
   const type = item.mediaType || item.catalogType;
   if (!type || !item.mediaId) return null;
-  return `/dashboard/my-library/${encodeURIComponent(type)}/${encodeURIComponent(item.mediaId)}?tab=${tab}`;
+  return `/titles/${encodeURIComponent(type)}/${encodeURIComponent(item.mediaId)}?tab=${tab}`;
 }
 
 export function discHref(discId: string): string {
-  return `/dashboard/physical-media/discs/${encodeURIComponent(discId)}`;
+  return `/discs/discs/${encodeURIComponent(discId)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -179,6 +190,7 @@ export type AttentionAction =
   | { type: 'rename'; label: string; fileId: string }
   | { type: 'clear-flag'; label: string; fileId: string }
   | { type: 'rescan'; label: string }
+  | { type: 'fix-finding'; label: string; findingId: string }
   | { type: 'remove-record'; label: string; fileId: string }
   | { type: 'link-disc'; label: string; discId: string; discTitle: string; mediaType: string; mediaId: string }
   | { type: 'link'; label: string; href: string };
@@ -221,6 +233,11 @@ const openTitle = (item: AttentionItem, label = 'Open title', tab: 'files' | 'di
 
 const compact = (actions: Array<AttentionAction | null>): AttentionAction[] => actions.filter((a): a is AttentionAction => a !== null);
 
+/** A name-check finding with a rename or move the app can carry out (the backend says so in `reasons`). */
+export const hasFindingFix = (item: AttentionItem): boolean => item.subjectType === 'finding' && item.reasons.includes('has_fix');
+
+const fixFinding = (item: AttentionItem): AttentionAction => ({ type: 'fix-finding', label: 'Fix…', findingId: item.subjectId });
+
 /** The action that fixes an item, plus the other useful links. */
 export function itemActions(item: AttentionItem): ItemActions {
   switch (item.kind) {
@@ -228,7 +245,7 @@ export function itemActions(item: AttentionItem): ItemActions {
       if (item.subjectType === 'queue_item' && (item.queueItemId || item.subjectId)) {
         return {
           primary: { type: 'assign-queue', label: 'Assign…', queueItemId: item.queueItemId || item.subjectId, queueStatus: item.queue?.status ?? null },
-          secondary: [{ type: 'link', label: 'Open in Queue & Review', href: INGEST_QUEUE_PATH }],
+          secondary: [{ type: 'link', label: 'Open in the Inbox', href: INBOX_PATH }],
         };
       }
       if (item.subjectType === 'media_file' && item.filePath) {
@@ -237,37 +254,31 @@ export function itemActions(item: AttentionItem): ItemActions {
           secondary: compact([openTitle(item)]),
         };
       }
-      return { primary: { type: 'link', label: 'Open Queue & Review', href: INGEST_QUEUE_PATH }, secondary: [] };
+      return { primary: { type: 'link', label: 'Open the Inbox', href: INBOX_PATH }, secondary: [] };
     }
     case 'needs_rename': {
       if (item.subjectType === 'media_file') {
         return { primary: { type: 'rename', label: 'Rename…', fileId: item.subjectId }, secondary: compact([openTitle(item)]) };
       }
-      if (item.subjectType === 'finding') {
-        return {
-          primary: { type: 'link', label: 'Open Compliance', href: COMPLIANCE_PATH },
-          secondary: compact([openTitle(item)]),
-          note: 'There is no automatic fix for this one. Review it in Compliance.',
-        };
-      }
       return {
         primary: openTitle(item, 'Open title files'),
         secondary: [],
-        note: 'Only the title folder name differs. There is no automatic fix yet; rename the folder on disk, then rescan the library.',
+        note: 'Only the title folder name differs. There is no automatic fix yet; rename the folder on disk, then check the library again.',
       };
     }
     case 'needs_review': {
       const open = openTitle(item, 'Open title files');
+      if (hasFindingFix(item)) return { primary: fixFinding(item), secondary: compact([open]) };
       if (isHandFlagged(item) && item.subjectType === 'media_file') {
         return { primary: { type: 'clear-flag', label: 'Clear flag', fileId: item.subjectId }, secondary: compact([open]) };
       }
       if (item.reasons.includes('extra_unconfirmed')) {
-        return { primary: { type: 'link', label: 'Open Extras Review', href: EXTRAS_REVIEW_PATH }, secondary: compact([open]) };
+        return { primary: { type: 'link', label: 'Confirm in the Inbox', href: INBOX_EXTRAS_PATH }, secondary: compact([open]) };
       }
       return { primary: open, secondary: [] };
     }
     case 'missing_file': {
-      const secondary: AttentionAction[] = [{ type: 'rescan', label: 'Rescan library' }];
+      const secondary: AttentionAction[] = [{ type: 'rescan', label: 'Check library' }];
       if (item.subjectType === 'media_file') secondary.push({ type: 'remove-record', label: 'Remove record…', fileId: item.subjectId });
       return { primary: openTitle(item, 'Open title files'), secondary };
     }
@@ -282,13 +293,18 @@ export function itemActions(item: AttentionItem): ItemActions {
       }
       return { primary: discs, secondary: [] };
     }
+    case 'name_check': {
+      const open = openTitle(item, 'Open title files');
+      if (hasFindingFix(item)) return { primary: fixFinding(item), secondary: compact([open]) };
+      return { primary: open, secondary: [] };
+    }
     case 'unprobed':
-      return { primary: openTitle(item, 'Open title files'), secondary: [{ type: 'rescan', label: 'Rescan library' }] };
+      return { primary: openTitle(item, 'Open title files'), secondary: [{ type: 'rescan', label: 'Check library' }] };
     case 'unripped_disc': {
       const discId = item.discId || item.subjectId;
       return {
         primary: { type: 'link', label: 'Open disc', href: discHref(discId) },
-        secondary: [{ type: 'link', label: 'Rip Disc', href: RIP_DISC_PATH }],
+        secondary: [{ type: 'link', label: 'Rip a disc', href: RIP_DISC_PATH }],
       };
     }
     default:
@@ -365,6 +381,8 @@ function phrase(kind: AttentionKind, items: AttentionItem[]): string {
       return `${n} file${s(n)} missing`;
     case 'no_disc_link':
       return 'no files linked to its disc';
+    case 'name_check':
+      return `${n} found by the name check`;
     case 'unprobed':
       return `${n} file${s(n)} without technical details`;
     case 'unripped_disc':

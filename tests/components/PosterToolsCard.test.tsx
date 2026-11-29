@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 
-import PosterToolsCard from '../../src/app/dashboard/my-library/_components/detail/PosterToolsCard';
+import PosterToolsCard from '../../src/app/titles/_components/detail/PosterToolsCard';
 
 type CardProps = ComponentProps<typeof PosterToolsCard>;
 

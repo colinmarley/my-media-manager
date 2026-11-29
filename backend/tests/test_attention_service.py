@@ -8,6 +8,7 @@ import pytest
 from db.models import (
     AssignmentExtraFile,
     AttentionDismissal,
+    ComplianceAction,
     ComplianceFinding,
     ComplianceScan,
     Disc,
@@ -200,14 +201,52 @@ def test_naming_findings_deduplicated_against_file_and_folder_items():
     ]
     folder_file = lib_file("f2", "Movies/inception/inception.mkv", role="main", movie_id="m2")
     inputs = inputs_for([f, folder_file], [("movie", movie()), ("movie", movie("m2"))], findings=findings)
-    items = svc.build_needs_rename(inputs)
-    ids = sorted(i["id"] for i in items)
-    assert ids == [
-        "needs_rename:finding:n2", "needs_rename:finding:n3",
+    inputs.fixable_findings = {"n3"}
+    assert sorted(i["id"] for i in svc.build_needs_rename(inputs)) == [
         "needs_rename:media_file:f1", "needs_rename:media_file:f2",
     ]
+    items = svc.build_name_check(inputs)
+    assert sorted(i["id"] for i in items) == ["name_check:finding:n2", "name_check:finding:n3"]
     n2 = next(i for i in items if i["subjectId"] == "n2")
     assert n2["current"] == "x.mkv" and n2["expected"] == "X S01E01.mkv" and n2["severity"] == "medium"
+    assert n2["title"] == "Wrong episode name: x.mkv" and "no automatic fix" in n2["detail"]
+    assert n2["reasons"] == ["episode_naming_mismatch"]
+    n3 = next(i for i in items if i["subjectId"] == "n3")
+    assert n3["reasons"] == ["naming_mismatch", "has_fix"] and "fix button" in n3["detail"]
+
+
+def test_name_check_lists_specials_and_extras_in_the_wrong_folder():
+    findings = [
+        ComplianceFinding(id="s1", scan_id="s", issue_type="specials_misplaced", status="open", severity="high",
+                          file_path=f"{ROOT}/TV Shows/X/Season 00/X S00E01.mkv",
+                          current_state={"fileName": "X S00E01.mkv"},
+                          expected_state={"location": f"{ROOT}/TV Shows/X/Specials"}),
+        ComplianceFinding(id="s2", scan_id="s", issue_type="misplaced_special_feature", status="open",
+                          severity="medium", file_path=f"{ROOT}/Movies/Y/trailer.mkv"),
+        ComplianceFinding(id="s3", scan_id="s", issue_type="specials_misplaced", status="ignored", severity="high",
+                          file_path=f"{ROOT}/TV Shows/X/Season 00/X S00E02.mkv"),
+    ]
+    inputs = inputs_for(findings=findings, fixable_findings={"s1"})
+    items = svc.build_name_check(inputs)
+    assert [i["id"] for i in items] == ["name_check:finding:s1", "name_check:finding:s2"]
+    assert items[0]["title"] == "Special in the wrong folder: X S00E01.mkv"
+    assert items[0]["expected"] == "TV Shows/X/Specials" and "has_fix" in items[0]["reasons"]
+    assert items[1]["title"] == "Extra in the wrong folder: trailer.mkv"
+    assert svc.summarize(items)["total"] == 0  # listed, not in the badge
+
+
+def test_a_dismissed_finding_stays_dismissed_after_names_are_checked_again():
+    def finding(id_):
+        return ComplianceFinding(id=id_, scan_id="s", issue_type="specials_misplaced", status="open",
+                                 severity="high", file_path=f"{ROOT}/TV Shows/X/Season 00/X S00E01.mkv")
+
+    [first] = svc.build_name_check(inputs_for(findings=[finding("old")]))
+    dismissal = AttentionDismissal(id="d", kind="name_check", subject_type="finding", subject_id="old",
+                                   fingerprint=first["fingerprint"])
+    [again] = svc.build_name_check(inputs_for(findings=[finding("new")]))
+    assert svc.apply_dismissals([again], [dismissal]) == []
+    other = dict(again, fingerprint="specials_misplaced|/elsewhere")
+    assert svc.apply_dismissals([other], [dismissal]) == [other]
 
 
 def test_canonical_strict_target_and_refusals():
@@ -391,11 +430,11 @@ def test_non_dismissible_items_ignore_dismissals():
     assert svc.apply_dismissals(items, [d], T0) == items
 
 
-def test_summary_total_excludes_unripped_and_unprobed():
+def test_summary_total_excludes_unripped_unprobed_and_name_check():
     items = [{"kind": k} for k in ("needs_rename", "needs_rename", "unprobed", "unripped_disc", "missing_file")]
     summary = svc.summarize(items, T0)
     assert summary["counts"] == {"needs_assignment": 0, "needs_rename": 2, "needs_review": 0, "missing_file": 1,
-                                 "no_disc_link": 0, "unprobed": 1, "unripped_disc": 1}
+                                 "no_disc_link": 0, "name_check": 0, "unprobed": 1, "unripped_disc": 1}
     assert summary["total"] == 3 and summary["generatedAt"] == T0.isoformat()
 
 
@@ -421,11 +460,17 @@ async def test_summary_cache_ttl_and_invalidate():
 # Loader over the fake session
 # ---------------------------------------------------------------------------
 
-async def test_collect_items_reads_the_database_and_scopes_findings_to_the_latest_scan():
+async def test_collect_items_reads_the_database_and_scopes_findings_to_the_latest_scan_of_each_folder():
     old = ComplianceScan(id="old", library_path=ROOT, status="completed", started_at=T0)
     new = ComplianceScan(id="new", library_path=ROOT, status="completed", started_at=T0 + timedelta(days=1))
     running = ComplianceScan(id="run", library_path=ROOT, status="running", started_at=T0 + timedelta(days=2))
+    shows = ComplianceScan(id="tv", library_path=f"{ROOT}/TV Shows", status="completed", started_at=T0)
     findings = [
+        ComplianceFinding(id="ft", scan_id="tv", issue_type="specials_misplaced", status="open", severity="high",
+                          file_path=f"{ROOT}/TV Shows/Z/Season 00/z.mkv"),
+        ComplianceAction(id="at", finding_id="ft", action_type="move", selected=True,
+                         source_path=f"{ROOT}/TV Shows/Z/Season 00/z.mkv",
+                         target_path=f"{ROOT}/TV Shows/Z/Specials/z.mkv"),
         ComplianceFinding(id="fo", scan_id="old", issue_type="naming_mismatch", file_path=f"{ROOT}/Movies/Q/q.mkv",
                           status="open", severity="low"),
         ComplianceFinding(id="fn", scan_id="new", issue_type="naming_mismatch", file_path=f"{ROOT}/Movies/R/r.mkv",
@@ -434,7 +479,7 @@ async def test_collect_items_reads_the_database_and_scopes_findings_to_the_lates
                           status="resolved", severity="low"),
     ]
     session = FakeSession([
-        movie(), series(), old, new, running, *findings,
+        movie(), series(), old, new, running, shows, *findings,
         lib_file("f1", f"Movies/{INCEPTION}/bad.mkv", role="main", movie_id="m1"),
         Episode(id="ep", series_id="s1", season_id="x", series_title="The Show", season_number=1, episode_number=1,
                 title="Pilot"),
@@ -447,8 +492,10 @@ async def test_collect_items_reads_the_database_and_scopes_findings_to_the_lates
     ])
     items = await svc.collect_items(session)
     ids = {i["id"] for i in items}
-    assert "needs_rename:finding:fn" in ids and "needs_rename:finding:fo" not in ids
-    assert "needs_rename:finding:fr" not in ids
+    assert "name_check:finding:fn" in ids and "name_check:finding:fo" not in ids
+    assert "name_check:finding:fr" not in ids
+    moved = next(i for i in items if i["id"] == "name_check:finding:ft")  # the other folder's scan counts too
+    assert moved["reasons"] == ["specials_misplaced", "has_fix"]
     assert "needs_rename:media_file:f1" in ids
     assert "needs_assignment:queue_item:q1" not in ids  # dismissed
     episode = next(i for i in items if i["id"] == "needs_rename:media_file:e1")

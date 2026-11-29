@@ -2,8 +2,8 @@
  * QA probe for the app shell: renders the real root layout and checks that
  * the pages users look for are linked from the permanent sidebar.
  *
- * Issue #16 AC2 ("A `/dashboard/stats` page ... linked from the nav")
- *   -> app shell navigation (QA probe) > links to the stats page from the sidebar
+ * Issue #16 AC2 ("A `/stats` page ... linked from the nav")
+ *   -> Home page > links to the full stats page (tests/components/HomePage.test.tsx)
  * Issue #39 (wishlist linked from the nav)
  *   -> app shell navigation (QA probe) > links to the wishlist page from the sidebar
  *
@@ -70,16 +70,18 @@ describe('app shell navigation (QA probe)', () => {
     vi.restoreAllMocks();
   });
 
-  it('links to the stats page from the sidebar', () => {
+  // Stats is reached from Home ("All stats", see HomePage.test.tsx); on /stats the sidebar highlights Home.
+  it('keeps Home highlighted on the stats page', () => {
+    mockPathname = '/stats';
     render(<RootLayout>{null}</RootLayout>);
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(within(nav).getByRole('link', { name: /^Stats$/ })).toHaveAttribute('href', '/dashboard/stats');
+    expect(within(nav).getByRole('link', { name: /^Home$/ })).toHaveAttribute('aria-current', 'page');
   });
 
   it('links to the wishlist page from the sidebar (issue #39)', () => {
     render(<RootLayout>{null}</RootLayout>);
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(within(nav).getByRole('link', { name: /^Wishlist$/ })).toHaveAttribute('href', '/dashboard/wishlist');
+    expect(within(nav).getByRole('link', { name: /^Wishlist$/ })).toHaveAttribute('href', '/wishlist');
   });
 
   it('renders the page without the shell on the login page', () => {

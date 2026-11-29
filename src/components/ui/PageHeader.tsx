@@ -1,11 +1,23 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import { layout } from '@/theme/tokens';
 
+export const APP_NAME = 'Media Manager';
+
+/** Sets the browser tab title to "<page> · Media Manager" while the page is shown. */
+export function useDocumentTitle(title: string | null | undefined): void {
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.title = title ? `${title} · ${APP_NAME}` : APP_NAME;
+  }, [title]);
+}
+
 export interface PageHeaderProps {
   title: React.ReactNode;
+  /** Browser tab title; defaults to `title` when that is plain text. */
+  documentTitle?: string;
   subtitle?: React.ReactNode;
   /** Buttons / controls aligned to the right of the title. */
   actions?: React.ReactNode;
@@ -14,7 +26,9 @@ export interface PageHeaderProps {
 }
 
 /** Title row every top-level page starts with. */
-export const PageHeader: React.FC<PageHeaderProps> = ({ title, subtitle, actions, children }) => (
+export const PageHeader: React.FC<PageHeaderProps> = ({ title, documentTitle, subtitle, actions, children }) => {
+  useDocumentTitle(documentTitle ?? (typeof title === 'string' ? title : null));
+  return (
   <Box component="header" sx={{ mb: 3 }}>
     <Stack
       direction={{ xs: 'column', sm: 'row' }}
@@ -38,7 +52,8 @@ export const PageHeader: React.FC<PageHeaderProps> = ({ title, subtitle, actions
     </Stack>
     {children && <Box sx={{ mt: 2 }}>{children}</Box>}
   </Box>
-);
+  );
+};
 
 export interface PageContainerProps {
   children: React.ReactNode;

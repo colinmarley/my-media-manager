@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-import TapeEditDialog from '../../src/app/dashboard/physical-media/_components/TapeEditDialog';
+import TapeEditDialog from '../../src/app/discs/_components/TapeEditDialog';
 import { CatalogTape } from '../../src/types/catalog/Tape.type';
 import { currentLoan } from '../../src/utils/loanUtils';
 

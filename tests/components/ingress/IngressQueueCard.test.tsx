@@ -98,9 +98,9 @@ describe('IngressQueueCard', () => {
   it('sends the current selection to the classification presets', () => {
     const props = renderCard({ selectedQueueItemIds: ['review-1', 'auto-1'], selectedVisibleCount: 2 });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Set Main' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Set Special' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Set Version' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as main feature' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as extra' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as another version' }));
     fireEvent.click(screen.getByRole('button', { name: 'Auto' }));
 
     expect(props.onReclassify).toHaveBeenNthCalledWith(1, ['review-1', 'auto-1'], 'main_feature');
@@ -132,7 +132,7 @@ describe('IngressQueueCard', () => {
   it('shows an indeterminate select-all box for a partial selection', () => {
     const props = renderCard({ selectedQueueItemIds: ['review-1'], selectedVisibleCount: 1 });
 
-    const selectAll = screen.getByRole('checkbox', { name: 'Select all queue items' });
+    const selectAll = screen.getByRole('checkbox', { name: 'Select all files' });
     expect(selectAll).not.toBeChecked();
     expect(props.container.querySelector('.MuiCheckbox-indeterminate')).toBeInTheDocument();
 
@@ -143,7 +143,7 @@ describe('IngressQueueCard', () => {
   it('disables select-all when nothing on the page can be selected', () => {
     renderCard({ selectableVisibleItems: [], selectedVisibleCount: 0 });
 
-    expect(screen.getByRole('checkbox', { name: 'Select all queue items' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Select all files' })).toBeDisabled();
   });
 
   it('checks select-all when the whole page is selected', () => {
@@ -153,7 +153,7 @@ describe('IngressQueueCard', () => {
       selectedAcceptCount: 2,
     });
 
-    expect(screen.getByRole('checkbox', { name: 'Select all queue items' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select all files' })).toBeChecked();
   });
 
   it('renders one table row per visible queue item', () => {
@@ -166,7 +166,7 @@ describe('IngressQueueCard', () => {
   it('explains an empty queue instead of rendering an empty table body', () => {
     renderCard({ visibleQueueItems: [], selectableVisibleItems: [], filteredQueueItemsCount: 0 });
 
-    expect(screen.getByText('No active queue items.')).toBeInTheDocument();
+    expect(screen.getByText('No files are waiting. New files show up here when they land in the ingest folder.')).toBeInTheDocument();
   });
 
   it('paginates against the filtered total rather than the visible page', () => {

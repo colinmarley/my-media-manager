@@ -3,7 +3,7 @@ import {
   analyzeTitles, audioSummary, describeCatalogDisc, describeStoredRip, discNumberFromLabel,
   discRecordTitle, discTypeFromScan, ripTitleProblems, subtitleSummary, suggestReleaseTitle,
   syncStatus, titleHintLabel,
-} from '@/app/admin/disc-ripper/_components/discRipperUtils';
+} from '@/app/rip/_components/discRipperUtils';
 import type { DiscStream, RipTitleRecord, StoredRip } from '@/types/disc-ripper/DiscRipper.type';
 
 const stream = (over: Partial<DiscStream>): DiscStream => ({

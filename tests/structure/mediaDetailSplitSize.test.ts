@@ -15,13 +15,13 @@ const REPO_ROOT = process.cwd();
 const LINE_BUDGET = 400;
 
 const SPLIT_FILES = [
-  'src/app/dashboard/my-library/[mediaType]/[mediaId]/page.tsx',
+  'src/app/titles/[mediaType]/[mediaId]/page.tsx',
   'src/service/library/mediaDetailModel.ts',
   'src/service/library/mediaFolderFiles.ts',
 ];
 
 const SPLIT_DIRECTORIES = [
-  'src/app/dashboard/my-library/_components/detail',
+  'src/app/titles/_components/detail',
   'src/hooks/library',
 ];
 
@@ -45,9 +45,9 @@ describe('media details split size budget (#13 AC1)', () => {
   it('covers the composition root, every section component and every library hook', () => {
     expect(splitFiles).toEqual(
       expect.arrayContaining([
-        'src/app/dashboard/my-library/[mediaType]/[mediaId]/page.tsx',
-        'src/app/dashboard/my-library/_components/detail/MediaOverviewCard.tsx',
-        'src/app/dashboard/my-library/_components/detail/EpisodeAssignDialog.tsx',
+        'src/app/titles/[mediaType]/[mediaId]/page.tsx',
+        'src/app/titles/_components/detail/MediaOverviewCard.tsx',
+        'src/app/titles/_components/detail/EpisodeAssignDialog.tsx',
         'src/hooks/library/useMediaDetailRecord.ts',
         'src/hooks/library/useEpisodeAssignment.ts',
       ]),

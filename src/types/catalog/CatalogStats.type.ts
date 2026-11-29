@@ -1,12 +1,12 @@
 /**
  * Shape of GET /api/catalog/stats (backend/services/catalog_stats.py) — the
- * payload behind /dashboard/stats.
+ * payload behind /stats.
  *
  * Two rules worth knowing before rendering these numbers:
  *
  *   `count` is always the whole total, while `items` is capped at twelve
  *   (ITEM_LIST_LIMIT server-side). A list can therefore be shorter than the
- *   count next to it — /dashboard/stats spells out "Showing 12 of 21" rather
+ *   count next to it — /stats spells out "Showing 12 of 21" rather
  *   than inventing a flag for it.
  *
  *   `lentOut` is derived, not stored: there is no loans table, so the server

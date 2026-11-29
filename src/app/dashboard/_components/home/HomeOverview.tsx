@@ -5,10 +5,8 @@ import Link from 'next/link';
 import { Alert, Box, Button, CircularProgress, Grid, Stack, Typography } from '@mui/material';
 import { PlayArrow, Stop, PlaylistPlay } from '@mui/icons-material';
 import IngressAutomationService from '@/service/ingress/IngressAutomationService';
-import LibraryComplianceService from '@/service/library/LibraryComplianceService';
 import { getCatalogStats } from '@/service/catalog/CatalogStatsService';
 import {
-  buildComplianceTile,
   buildLibraryTiles,
   buildPipelineStages,
   summarizeQueue,
@@ -18,12 +16,13 @@ import {
 import useAsyncResource from '@/hooks/home/useAsyncResource';
 import { useNotify } from '@/context/NotificationContext';
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
+import { PAGE_PURPOSE } from '@/components/shell/navConfig';
 import StatTile from '@/components/ui/StatTile';
 import StatusChip from '@/components/ui/StatusChip';
 import PipelineStrip from './PipelineStrip';
 import SectionError from './SectionError';
 
-export const REVIEW_QUEUE_HREF = '/ingress-automation';
+export const REVIEW_QUEUE_HREF = '/inbox';
 const PIPELINE_POLL_MS = 15_000;
 
 export interface HomeOverviewProps {
@@ -68,13 +67,11 @@ const HomeOverview: React.FC<HomeOverviewProps> = ({ todoSlot }) => {
   const queue = useAsyncResource(() => IngressAutomationService.getQueueStatus(), PIPELINE_POLL_MS);
   const watcher = useAsyncResource(() => IngressAutomationService.getWatcherStatus(), PIPELINE_POLL_MS);
   const stats = useAsyncResource(() => getCatalogStats());
-  const compliance = useAsyncResource(() => LibraryComplianceService.getSummary());
   const [busy, setBusy] = useState<'watcher' | 'process' | null>(null);
 
   const stages = buildPipelineStages(queue.data, stats.data);
   const queueSummary = summarizeQueue(queue.data);
   const watcherSummary = summarizeWatcher(watcher.data);
-  const complianceTile = buildComplianceTile(compliance.data);
 
   const toggleWatcher = async () => {
     if (!watcherSummary) return;
@@ -100,10 +97,10 @@ const HomeOverview: React.FC<HomeOverviewProps> = ({ todoSlot }) => {
     setBusy('process');
     try {
       const processed = await IngressAutomationService.processPending();
-      notify(processed ? `Processed ${processed} pending file${processed === 1 ? '' : 's'}.` : 'Nothing was waiting to be processed.', 'success');
+      notify(processed ? `Matched ${processed} new file${processed === 1 ? '' : 's'}.` : 'No new files were waiting.', 'success');
       await queue.reload();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not process pending files.', 'error');
+      notify(err instanceof Error ? err.message : 'Could not match the new files.', 'error');
     } finally {
       setBusy(null);
     }
@@ -116,7 +113,10 @@ const HomeOverview: React.FC<HomeOverviewProps> = ({ todoSlot }) => {
         {watcherSummary.initialScan
           ?? (watcherSummary.watchedPaths.length
             ? `Watching ${watcherSummary.watchedPaths.length} folder${watcherSummary.watchedPaths.length === 1 ? '' : 's'}`
-            : 'No folders watched')}
+            : 'No folders watched.')}
+        {!watcherSummary.initialScan && watcherSummary.watchedPaths.length === 0 && (
+          <> <Link href="/settings?tab=ingest">Choose the ingest folder</Link></>
+        )}
       </Typography>
     </Stack>
   ) : (
@@ -139,26 +139,26 @@ const HomeOverview: React.FC<HomeOverviewProps> = ({ todoSlot }) => {
         disabled={busy !== null || !queueSummary?.pendingToProcess}
         startIcon={busy === 'process' ? <CircularProgress size={14} color="inherit" /> : <PlaylistPlay />}
       >
-        Process pending
+        Match new files
       </Button>
       <Button variant="contained" component={Link} href={REVIEW_QUEUE_HREF}>
-        Open review queue
+        Open the Inbox
       </Button>
     </>
   );
 
   return (
     <PageContainer>
-      <PageHeader title="Home" subtitle="Files moving through ingest, and what is already in your library." />
+      <PageHeader title="Home" subtitle={PAGE_PURPOSE.home} />
 
       <Box component="section" aria-labelledby="home-pipeline" sx={{ mb: 4 }}>
         <SectionTitle id="home-pipeline" aside={<Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>{actions}</Stack>}>
-          Ingest
+          New files
         </SectionTitle>
         <Box sx={{ mb: 1.5 }}>{watcherStatus}</Box>
         {watcher.error && <SectionError what="Watcher status" message={watcher.error} onRetry={() => void watcher.reload()} />}
-        {watcherSummary?.lastError && <Alert severity="warning" sx={{ mb: 2 }}>Last scan error: {watcherSummary.lastError}</Alert>}
-        {queue.error && <SectionError what="Queue counts" message={queue.error} onRetry={() => void queue.reload()} />}
+        {watcherSummary?.lastError && <Alert severity="warning" sx={{ mb: 2 }}>The watcher could not read the ingest folder: {watcherSummary.lastError}</Alert>}
+        {queue.error && <SectionError what="Inbox counts" message={queue.error} onRetry={() => void queue.reload()} />}
         {queueSummary && queueSummary.failed > 0 && (
           <Alert
             severity="error"
@@ -179,12 +179,12 @@ const HomeOverview: React.FC<HomeOverviewProps> = ({ todoSlot }) => {
       )}
 
       <Box component="section" aria-labelledby="home-library">
-        <SectionTitle id="home-library">Library</SectionTitle>
-        {stats.error && <SectionError what="Library totals" message={stats.error} onRetry={() => void stats.reload()} />}
-        {compliance.error && <SectionError what="Compliance summary" message={compliance.error} onRetry={() => void compliance.reload()} />}
+        <SectionTitle id="home-library" aside={<Button component={Link} href="/stats" size="small">All stats</Button>}>
+          Collection at a glance
+        </SectionTitle>
+        {stats.error && <SectionError what="Collection totals" message={stats.error} onRetry={() => void stats.reload()} />}
         <Grid container spacing={2}>
           {!stats.error && <TileGrid tiles={buildLibraryTiles(stats.data)} loading={stats.loading} count={5} />}
-          {!compliance.error && <TileGrid tiles={complianceTile ? [complianceTile] : []} loading={compliance.loading} count={1} />}
         </Grid>
       </Box>
     </PageContainer>

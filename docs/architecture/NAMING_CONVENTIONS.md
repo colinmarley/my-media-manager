@@ -126,5 +126,5 @@ the filename at all. disc-ripper-service pushes the link via
 after delivery, since that's the only point it has both the file paths and
 the `catalog_disc_id` at the same time. If that call fails (service
 unreachable), the rip still completes and ingests normally — it just won't
-show up under the disc's "Files" list in `/dashboard/physical-media` until
+show up under the disc's "Files" list in `/discs` until
 manually linked.

@@ -98,6 +98,13 @@ class LibraryComplianceService:
         self.scan_tasks[scan_id] = task
         return scan_id
 
+    @staticmethod
+    def _todo_changed() -> None:
+        """The To-Do list reads these findings and caches its counts: make it count again."""
+        from services import attention_service
+
+        attention_service.invalidate_summary()
+
     async def _run_scan(self, scan_id: str, library_path: str, media_type: str) -> None:
         progress = self.running_scans[scan_id]
         claimed_targets_global: set = set()
@@ -136,6 +143,7 @@ class LibraryComplianceService:
                 progress.status = "completed"
             progress.completed_at = datetime.now(timezone.utc).isoformat()
             await self._update_scan_summary(scan_id, progress, final=True)
+            self._todo_changed()
 
         except Exception as exc:
             progress.status = "failed"
@@ -429,7 +437,9 @@ class LibraryComplianceService:
 
                 results.append(result)
 
-            finding.status = "needs_manual_review" if had_failure else "resolved"
+            # A finding whose fix failed stays open, so it stays on the To-Do list.
+            if not had_failure:
+                finding.status = "resolved"
             db.add(
                 ComplianceReviewEvent(
                     id=str(uuid.uuid4()),
@@ -441,6 +451,7 @@ class LibraryComplianceService:
             )
             await db.commit()
             await db.refresh(finding)
+            self._todo_changed()
 
             return {
                 "finding": await self._finding_to_dict(db, finding),

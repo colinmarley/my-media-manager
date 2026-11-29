@@ -37,7 +37,7 @@ const IngressWatcherControlCard: React.FC<Props> = ({
       <TextField
         multiline
         minRows={2}
-        label="Ingress Paths (one per line)"
+        label="Ingest folders (one per line)"
         fullWidth
         value={pathsInput}
         onChange={(e) => onPathsInputChange(e.target.value)}
@@ -59,7 +59,7 @@ const IngressWatcherControlCard: React.FC<Props> = ({
             onChange={(e) => onProcessExistingOnStartChange(e.target.checked)}
           />
         }
-        label="Queue existing files in these paths before starting watcher"
+        label="Add the files already in these folders to the Inbox before starting the watcher"
         sx={{ mb: 2 }}
       />
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>

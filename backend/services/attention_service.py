@@ -6,14 +6,17 @@ Kinds, in display order:
 - ``needs_assignment`` — ingest queue items held for review or failed, and
   library files linked to no title;
 - ``needs_rename`` — linked main / version / episode files whose path is not
-  the canonical one (tolerant comparison, :mod:`services.canonical_path`),
-  title folders that are not canonical, and open naming findings of the latest
-  compliance scan not already covered by a file or folder item;
+  the canonical one (tolerant comparison, :mod:`services.canonical_path`) and
+  title folders that are not canonical;
 - ``needs_review`` — files a person flagged, low-confidence automatic
   assignments, duplicate main features (latest scan), unconfirmed extras, and
   files an ingest step put somewhere other than planned;
 - ``missing_file`` — rows whose file is gone (``is_available`` false);
 - ``no_disc_link`` — titles with linked discs whose main files name no disc;
+- ``name_check`` — what the last "Check names" run (the compliance scan) found
+  in each library folder and a rename item does not already cover: folder and
+  episode names, specials and extras in the wrong folder (listed, not in the
+  badge total);
 - ``unprobed`` — library files without technical metadata (or whose probe failed);
 - ``unripped_disc`` — discs no file came from (listed, not in the badge total).
 
@@ -43,12 +46,15 @@ NEEDS_RENAME = "needs_rename"
 NEEDS_REVIEW = "needs_review"
 MISSING_FILE = "missing_file"
 NO_DISC_LINK = "no_disc_link"
+NAME_CHECK = "name_check"
 UNPROBED = "unprobed"
 UNRIPPED_DISC = "unripped_disc"
 
-KINDS = (NEEDS_ASSIGNMENT, NEEDS_RENAME, NEEDS_REVIEW, MISSING_FILE, NO_DISC_LINK, UNPROBED, UNRIPPED_DISC)
+KINDS = (
+    NEEDS_ASSIGNMENT, NEEDS_RENAME, NEEDS_REVIEW, MISSING_FILE, NO_DISC_LINK, NAME_CHECK, UNPROBED, UNRIPPED_DISC,
+)
 # Listed, but left out of the badge total.
-EXCLUDED_FROM_TOTAL = (UNRIPPED_DISC, UNPROBED)
+EXCLUDED_FROM_TOTAL = (UNRIPPED_DISC, UNPROBED, NAME_CHECK)
 
 SUBJECT_FILE = "media_file"
 SUBJECT_QUEUE = "queue_item"
@@ -61,7 +67,11 @@ SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
 
 QUEUE_STATUSES = ("needs_review", "failed")
 NAMING_FINDING_TYPES = ("naming_mismatch", "season_folder_naming_mismatch", "episode_naming_mismatch")
+WRONG_FOLDER_FINDING_TYPES = ("specials_misplaced", "misplaced_special_feature")
+NAME_CHECK_FINDING_TYPES = NAMING_FINDING_TYPES + WRONG_FOLDER_FINDING_TYPES + ("unknown_episode_pattern",)
 DUPLICATE_FINDING_TYPE = "duplicate_main_feature"
+# In an item's ``reasons`` when its finding has a rename or move the app can carry out.
+REASON_HAS_FIX = "has_fix"
 
 ITEM_KEYS = (
     "id", "kind", "subjectType", "subjectId", "title", "detail", "severity",
@@ -127,7 +137,8 @@ class AttentionInputs:
     assignments: List[Any] = field(default_factory=list)  # media_assignments rows (non-manual)
     extra_files: List[Any] = field(default_factory=list)  # assignment_extra_files rows (unconfirmed)
     operations: List[Any] = field(default_factory=list)  # ingest_operations moves (done, not undone)
-    findings: List[Any] = field(default_factory=list)  # open findings of the latest compliance scan
+    findings: List[Any] = field(default_factory=list)  # open findings of the latest scan of each library folder
+    fixable_findings: set = field(default_factory=set)  # ids of findings with a selected rename or move
     discs: List[Any] = field(default_factory=list)
     disc_links: List[Any] = field(default_factory=list)  # disc_media_links rows
     release_contents: List[Any] = field(default_factory=list)  # release_contents rows
@@ -137,6 +148,7 @@ class AttentionInputs:
     # Lookups, built on first use.
     _by_id: Optional[Dict[str, Any]] = None
     _by_path: Optional[Dict[str, Any]] = None
+    _rename: Optional[Tuple[List[Dict[str, Any]], set, set]] = None
 
     def file_by_id(self, file_id: Any) -> Optional[Any]:
         if self._by_id is None:
@@ -261,8 +273,8 @@ def build_needs_assignment(inputs: AttentionInputs) -> List[Dict[str, Any]]:
         else:
             what = "Held for review."
         fix = (
-            f" Confirm '{match_label}' or pick the right title in the ingest queue."
-            if match_label else " Pick the right title in the ingest queue."
+            f" Confirm '{match_label}' or pick the right title in the Inbox."
+            if match_label else " Pick the right title in the Inbox."
         )
         items.append(make_item(
             NEEDS_ASSIGNMENT, SUBJECT_QUEUE, q.id,
@@ -297,7 +309,7 @@ def build_needs_assignment(inputs: AttentionInputs) -> List[Dict[str, Any]]:
             detail=(
                 "This library file is linked to no catalog title"
                 + (" (only a legacy assignment names one)" if legacy else "")
-                + ". Assign it to its movie or show, or run the inventory scan if its folder matches one."
+                + ". Assign it to its movie or show, or check the library again if its folder matches one."
             ),
             severity="low" if legacy else "medium",
             fingerprint=f.relative_path or _norm(f.file_path),
@@ -319,6 +331,13 @@ def canonical_for(inputs: AttentionInputs, row: Any) -> canonical_path.Canonical
 
 
 def build_needs_rename(inputs: AttentionInputs) -> List[Dict[str, Any]]:
+    return list(_rename_items(inputs)[0])
+
+
+def _rename_items(inputs: AttentionInputs) -> Tuple[List[Dict[str, Any]], set, set]:
+    """The rename items, plus the file paths and title folders they cover (computed once per inputs)."""
+    if inputs._rename is not None:
+        return inputs._rename
     items: List[Dict[str, Any]] = []
     file_paths: set = set()
     folder_paths: set = set()
@@ -336,7 +355,7 @@ def build_needs_rename(inputs: AttentionInputs) -> List[Dict[str, Any]]:
         title_folder_rel = "/".join(rel_parts[:2])
         if not result.file_matches:
             target_name = result.target_relative.rsplit("/", 1)[-1]
-            detail = f"The file name is not the library's canonical name. Rename it to '{target_name}'."
+            detail = f"The file name is not the library's standard name. Rename it to '{target_name}'."
             if not result.folder_matches:
                 detail += (
                     f" Its title folder '{result.current_folder}' also differs from "
@@ -364,7 +383,7 @@ def build_needs_rename(inputs: AttentionInputs) -> List[Dict[str, Any]]:
                 NEEDS_RENAME, SUBJECT_TITLE, info.id,
                 title=f"Rename folder {result.current_folder}",
                 detail=(
-                    f"The title folder is not the canonical '{result.canonical_folder}'. "
+                    f"The title folder is not the standard '{result.canonical_folder}'. "
                     "Rename the folder (the files inside already follow its name)."
                 ),
                 severity="low",
@@ -376,8 +395,8 @@ def build_needs_rename(inputs: AttentionInputs) -> List[Dict[str, Any]]:
                 created_at=getattr(f, "created_at", None),
                 reasons=["title_folder"],
             ))
-    items.extend(_naming_finding_items(inputs, file_paths, folder_paths))
-    return items
+    inputs._rename = (items, file_paths, folder_paths)
+    return inputs._rename
 
 
 def _state_text(state: Any, *keys: str) -> Optional[str]:
@@ -390,6 +409,15 @@ def _state_text(state: Any, *keys: str) -> Optional[str]:
     return None
 
 
+def _library_relative(path: Optional[str]) -> Optional[str]:
+    """``path`` from the library folder down; unchanged when it is not inside the library."""
+    if not path:
+        return None
+    from services import storage_paths
+
+    return storage_paths.to_library_relative(path) or path
+
+
 def _folder_rel(path: Any) -> Optional[str]:
     from services import storage_paths
 
@@ -400,35 +428,69 @@ def _folder_rel(path: Any) -> Optional[str]:
     return "/".join(parts[:2]).lower() if len(parts) >= 2 else None
 
 
-def _naming_finding_items(inputs: AttentionInputs, file_paths: set, folder_paths: set) -> List[Dict[str, Any]]:
+# -- name_check ---------------------------------------------------------------
+
+def _finding_wording(finding: Any, label: str) -> Tuple[str, str]:
+    """Title and one-sentence detail for a Check names finding."""
+    issue = finding.issue_type
+    if issue in ("episode_naming_mismatch", "unknown_episode_pattern"):
+        return (
+            f"Wrong episode name: {label}",
+            "The file name has no season and episode number (like S01E02), so it cannot be matched to an episode.",
+        )
+    if issue == "season_folder_naming_mismatch":
+        return f"Wrong season folder name: {label}", "Season folders are named like 'Season 01'."
+    if issue == "specials_misplaced":
+        return f"Special in the wrong folder: {label}", "Specials (season 0) belong in a folder called 'Specials'."
+    if issue == "misplaced_special_feature":
+        return (
+            f"Extra in the wrong folder: {label}",
+            "This looks like an extra. Extras belong in their own folder inside the title folder.",
+        )
+    rationale = (finding.rationale or "The name does not follow the standard naming.").rstrip(".") + "."
+    return (f"Wrong name: {label}" if label else "Wrong name"), rationale
+
+
+def build_name_check(inputs: AttentionInputs) -> List[Dict[str, Any]]:
+    """Open Check names findings that no rename item already covers."""
+    _, file_paths, folder_paths = _rename_items(inputs)
     items: List[Dict[str, Any]] = []
     for finding in inputs.findings:
-        if finding.issue_type not in NAMING_FINDING_TYPES or (finding.status or "open") != "open":
+        if finding.issue_type not in NAME_CHECK_FINDING_TYPES or (finding.status or "open") != "open":
             continue
-        if finding.file_path:
-            if _norm(finding.file_path) in file_paths:
-                continue
-        elif finding.folder_path and finding.issue_type == "naming_mismatch":
-            if _folder_rel(finding.folder_path) in folder_paths:
-                continue
+        if finding.issue_type in NAMING_FINDING_TYPES:
+            if finding.file_path:
+                if _norm(finding.file_path) in file_paths:
+                    continue
+            elif finding.folder_path and finding.issue_type == "naming_mismatch":
+                if _folder_rel(finding.folder_path) in folder_paths:
+                    continue
         row = inputs.file_by_path(finding.file_path) if finding.file_path else None
         info = inputs.title_of_file(row) if row is not None else None
         path = finding.file_path or finding.folder_path
-        label = _basename(path)
+        has_fix = finding.id in inputs.fixable_findings
+        title, detail = _finding_wording(finding, _basename(path))
+        detail += (
+            " The fix button shows the change before it is made."
+            if has_fix else " There is no automatic fix: change it on disk, then check names again."
+        )
         items.append(make_item(
-            NEEDS_RENAME, SUBJECT_FINDING, finding.id,
-            title=f"Rename {label}" if label else "Naming finding",
-            detail=(finding.rationale or "The compliance scan found a naming problem.").rstrip(".")
-            + ". Review it in Library compliance.",
+            NAME_CHECK, SUBJECT_FINDING, finding.id,
+            title=title,
+            detail=detail,
             severity=finding.severity if finding.severity in SEVERITY_RANK else "low",
             fingerprint=f"{finding.issue_type}|{_norm(path)}",
             title_info=info,
             file_row=row,
             file_path=finding.file_path or finding.folder_path,
             current=_state_text(finding.current_state, "fileName", "seasonFolder", "folderName"),
-            expected=_state_text(finding.expected_state, "suggestedFileName", "suggestedFolder", "pattern"),
+            expected=(
+                _state_text(finding.expected_state, "suggestedFileName", "suggestedFolder")
+                or _library_relative(_state_text(finding.expected_state, "location"))
+                or _state_text(finding.expected_state, "pattern")
+            ),
             created_at=finding.created_at,
-            reasons=[finding.issue_type],
+            reasons=[finding.issue_type] + ([REASON_HAS_FIX] if has_fix else []),
         ))
     return items
 
@@ -511,7 +573,7 @@ def build_needs_review(inputs: AttentionInputs) -> List[Dict[str, Any]]:
                 title=reason.title, detail=reason.detail, severity=reason.severity,
                 fingerprint=reason.fingerprint, file_path=finding.file_path or finding.folder_path,
                 current=reason.current, expected=reason.expected, created_at=finding.created_at,
-                reasons=[reason.code],
+                reasons=[reason.code] + ([REASON_HAS_FIX] if finding.id in inputs.fixable_findings else []),
             ))
     for extra in inputs.extra_files:
         if extra.confirmed:
@@ -613,7 +675,7 @@ def build_unprobed(inputs: AttentionInputs) -> List[Dict[str, Any]]:
             detail=(
                 f"Reading the file's technical details failed: {error}. Check the file is a playable video."
                 if error else
-                "The file's technical details (codec, resolution, length) have not been read yet. The next inventory scan reads them."
+                "The file's technical details (codec, resolution, length) have not been read yet. The next library check reads them."
             ),
             severity="low",
             fingerprint=f"error|{error}" if error else "unprobed",
@@ -746,6 +808,7 @@ BUILDERS: Dict[str, Callable[[AttentionInputs], List[Dict[str, Any]]]] = {
     NEEDS_REVIEW: build_needs_review,
     MISSING_FILE: build_missing_file,
     NO_DISC_LINK: build_no_disc_link,
+    NAME_CHECK: build_name_check,
     UNPROBED: build_unprobed,
     UNRIPPED_DISC: build_unripped_disc,
 }
@@ -781,9 +844,10 @@ def _aware(value: Any) -> Optional[datetime]:
 
 def dismissal_applies(dismissal: Any, item: Dict[str, Any], now: datetime) -> bool:
     """Whether a dismissal hides an item: same subject, same fact, not expired."""
-    if (dismissal.kind, dismissal.subject_type, dismissal.subject_id) != (
-        item["kind"], item["subjectType"], item["subjectId"]
-    ):
+    if (dismissal.kind, dismissal.subject_type) != (item["kind"], item["subjectType"]):
+        return False
+    # A finding gets a new id each time names are checked; the fact it reports (its fingerprint) stays.
+    if dismissal.subject_id != item["subjectId"] and item["subjectType"] != SUBJECT_FINDING:
         return False
     if not item.get("dismissible", True):
         return False
@@ -795,10 +859,14 @@ def dismissal_applies(dismissal: Any, item: Dict[str, Any], now: datetime) -> bo
 
 def apply_dismissals(items: List[Dict[str, Any]], dismissals: Iterable[Any], now: Optional[datetime] = None) -> List[Dict[str, Any]]:
     moment = now or _now()
+    dismissals = list(dismissals)
     by_key = {(d.kind, d.subject_type, d.subject_id): d for d in dismissals}
+    by_fact = {(d.kind, d.fingerprint): d for d in dismissals if d.subject_type == SUBJECT_FINDING and d.fingerprint}
     kept = []
     for item in items:
         d = by_key.get((item["kind"], item["subjectType"], item["subjectId"]))
+        if d is None and item["subjectType"] == SUBJECT_FINDING:
+            d = by_fact.get((item["kind"], item.get("fingerprint")))
         if d is not None and dismissal_applies(d, item, moment):
             continue
         kept.append(item)
@@ -825,18 +893,23 @@ async def _all(session: Any, stmt: Any) -> List[Any]:
     return list((await session.execute(stmt)).scalars().all())
 
 
-async def latest_scan_id(session: Any) -> Optional[str]:
+async def latest_scan_ids(session: Any) -> List[str]:
+    """The newest completed scan of each library folder (Movies, TV Shows, ...).
+
+    Each folder is checked by its own scan, so "the latest scan" alone would
+    hide every folder but the one checked last.
+    """
     from sqlalchemy import select
     from db.models import ComplianceScan
 
-    for condition in (ComplianceScan.status == "completed", None):
-        stmt = select(ComplianceScan)
-        if condition is not None:
-            stmt = stmt.where(condition)
-        rows = await _all(session, stmt.order_by(ComplianceScan.started_at.desc()).limit(1))
-        if rows:
-            return rows[0].id
-    return None
+    rows = await _all(
+        session,
+        select(ComplianceScan).where(ComplianceScan.status == "completed").order_by(ComplianceScan.started_at.desc()),
+    )
+    newest: Dict[str, str] = {}
+    for row in rows:
+        newest.setdefault(_norm(row.library_path).rstrip("/").lower(), row.id)
+    return list(newest.values())
 
 
 async def load_inputs(session: Any, *, threshold: Optional[int] = None) -> AttentionInputs:
@@ -845,6 +918,7 @@ async def load_inputs(session: Any, *, threshold: Optional[int] = None) -> Atten
     from config.settings import settings
     from db.models import (
         AssignmentExtraFile,
+        ComplianceAction,
         ComplianceFinding,
         Disc,
         DiscMediaLink,
@@ -887,16 +961,29 @@ async def load_inputs(session: Any, *, threshold: Optional[int] = None) -> Atten
             IngestOperation.undone_at.is_(None),
         ),
     )
-    scan_id = await latest_scan_id(session)
-    if scan_id is not None:
+    scan_ids = await latest_scan_ids(session)
+    if scan_ids:
         inputs.findings = await _all(
             session,
             select(ComplianceFinding).where(
-                ComplianceFinding.scan_id == scan_id,
+                ComplianceFinding.scan_id.in_(scan_ids),
                 ComplianceFinding.status == "open",
-                ComplianceFinding.issue_type.in_(NAMING_FINDING_TYPES + (DUPLICATE_FINDING_TYPE,)),
+                ComplianceFinding.issue_type.in_(NAME_CHECK_FINDING_TYPES + (DUPLICATE_FINDING_TYPE,)),
             ),
         )
+        finding_ids = {f.id for f in inputs.findings}
+        actions = await _all(
+            session,
+            select(ComplianceAction).where(
+                ComplianceAction.selected.is_(True),
+                ComplianceAction.action_type.in_(("rename", "move")),
+            ),
+        ) if finding_ids else []
+        inputs.fixable_findings = {
+            a.finding_id for a in actions
+            if a.finding_id in finding_ids and a.source_path and a.target_path
+            and _norm(a.source_path) != _norm(a.target_path)
+        }
     inputs.discs = await _all(session, select(Disc))
     inputs.disc_links = await _all(session, select(DiscMediaLink))
     inputs.release_contents = await _all(session, select(ReleaseContent))

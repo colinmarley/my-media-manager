@@ -39,7 +39,7 @@ in a file named under it.
       regression: an empty catalog still answers 200 with empty buckets
                                     -> test_stats_on_an_empty_catalog
 
-  AC2 "A `/dashboard/stats` page with summary tiles and simple charts (MUI or
+  AC2 "A `/stats` page with summary tiles and simple charts (MUI or
       a light chart library already in use), linked from the nav."
       Traced in the frontend suite (`npx vitest run`), file::describe > test:
       summary tiles and charts

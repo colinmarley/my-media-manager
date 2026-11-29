@@ -3,7 +3,7 @@ import { login } from '../support/auth';
 
 /**
  * Creates a real disc catalog record and verifies it shows up in the
- * /dashboard/physical-media UI, then deletes it. Self-cleaning, but still
+ * /discs UI, then deletes it. Self-cleaning, but still
  * writes to whatever database BASE_URL points at — do NOT run this against
  * a shared/production instance without knowing that. Setup/teardown go
  * through the API directly (not the multi-field AddDiscForm) since the goal
@@ -25,19 +25,19 @@ test('a created disc appears in the physical media list, and is gone after delet
   expect(created.id).toBeTruthy();
 
   try {
-    await page.goto('/dashboard/physical-media');
+    await page.goto('/discs');
     await page.getByRole('tab', { name: /Discs/ }).click();
     await expect(page.getByRole('link', { name: uniqueTitle })).toBeVisible();
 
     await page.getByRole('link', { name: uniqueTitle }).click();
-    await expect(page).toHaveURL(new RegExp(`/dashboard/physical-media/discs/${created.id}`));
+    await expect(page).toHaveURL(new RegExp(`/discs/discs/${created.id}`));
     await expect(page.getByRole('heading', { name: uniqueTitle })).toBeVisible();
   } finally {
     const deleteResponse = await page.request.delete(`${baseURL}/api/backend/api/catalog/discs/${created.id}`);
     expect(deleteResponse.ok()).toBeTruthy();
   }
 
-  await page.goto('/dashboard/physical-media');
+  await page.goto('/discs');
   await page.getByRole('tab', { name: /Discs/ }).click();
   await expect(page.getByRole('link', { name: uniqueTitle })).not.toBeVisible();
 });

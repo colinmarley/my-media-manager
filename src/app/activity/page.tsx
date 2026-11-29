@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
@@ -22,6 +23,7 @@ import { HistoryOutlined, RefreshOutlined } from '@mui/icons-material';
 
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import EmptyState from '@/components/ui/EmptyState';
+import { PAGE_PURPOSE } from '@/components/shell/navConfig';
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
 import { useNotify } from '@/context/NotificationContext';
 import ActivityService, {
@@ -147,6 +149,7 @@ export default function ActivityRoute() {
         icon={<HistoryOutlined />}
         title="Nothing here yet"
         description="Files the app moves, renames or sets aside show up here, with a way to take each one back."
+        action={<Button variant="outlined" component={Link} href="/inbox">Open the Inbox</Button>}
       />
     );
   } else {
@@ -193,7 +196,7 @@ export default function ActivityRoute() {
     <PageContainer>
       <PageHeader
         title="Activity"
-        subtitle="Every file the app filed, renamed or set aside, newest first. Undo puts a file back where it was."
+        subtitle={PAGE_PURPOSE.activity}
         actions={(
           <Button
             variant="outlined"

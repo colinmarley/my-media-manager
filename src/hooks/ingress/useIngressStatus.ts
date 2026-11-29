@@ -106,7 +106,7 @@ export default function useIngressStatus() {
       setEditAutoOrganize((prev) => (loading ? configData.autoOrganizeEnabled : prev));
       setEditAutoProcess((prev) => (loading ? configData.autoProcessEnabled : prev));
     } catch (err: any) {
-      setError(err?.message || 'Failed to load ingress status');
+      setError(err?.message || 'Could not load the Inbox status');
     } finally {
       refreshInFlightRef.current = false;
       setLoading(false);

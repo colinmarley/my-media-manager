@@ -62,7 +62,7 @@ describe('IngressWatcherControlCard', () => {
   it('sends the edited paths and the start-up switches back to the hook', () => {
     const props = renderCard();
 
-    fireEvent.change(screen.getByLabelText('Ingress Paths (one per line)'), {
+    fireEvent.change(screen.getByLabelText('Ingest folders (one per line)'), {
       target: { value: '/data/ingress\n/data/series' },
     });
     expect(props.onPathsInputChange).toHaveBeenCalledWith('/data/ingress\n/data/series');

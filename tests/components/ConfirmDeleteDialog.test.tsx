@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi, describe, it, expect } from 'vitest';
 
-import ConfirmDeleteDialog from '../../src/app/dashboard/physical-media/_components/ConfirmDeleteDialog';
+import ConfirmDeleteDialog from '../../src/app/discs/_components/ConfirmDeleteDialog';
 
 describe('ConfirmDeleteDialog', () => {
   it('renders the title and description', () => {

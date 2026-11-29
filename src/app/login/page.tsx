@@ -6,8 +6,10 @@ import { Box, Button, Stack, TextField, Typography, Alert, CircularProgress } fr
 import { VideoLibraryOutlined } from '@mui/icons-material';
 import { accent, borders, radii, shadows, surfaces } from '@/theme/tokens';
 import useAuthenticationStore from '@/store/useAuthenticationStore';
+import { useDocumentTitle } from '@/components/ui/PageHeader';
 
 export default function LoginPage() {
+  useDocumentTitle('Sign in');
   const [password, setPassword] = useState('');
   const [backendReady, setBackendReady] = useState<boolean | null>(null);
   const [checkingBackend, setCheckingBackend] = useState(false);

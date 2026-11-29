@@ -48,7 +48,7 @@ Issue #16 acceptance criteria -> the tests here (issue #16):
         -> every test here drives the route through an AsyncMock session
            injected with the `get_db` override; no database is contacted.
 
-AC2 (the /dashboard/stats page and its nav link) is traced in the frontend:
+AC2 (the /stats page and its nav link) is traced in the frontend:
 tests/components/CatalogStatsPage.test.tsx, tests/components/CatalogStatsPageRound2.test.tsx,
 tests/components/AppShellNav.test.tsx.
 """

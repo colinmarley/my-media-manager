@@ -73,11 +73,11 @@ PostgreSQL  (movies / series tables)
 | Metadata import service | `src/service/library/LibraryMetadataImportService.ts` |
 | Catalog hooks (frontend) | `src/hooks/catalog/` |
 | Catalog type definitions | `src/types/catalog/` |
-| My Library page | `src/app/dashboard/my-library/page.tsx` |
-| Media detail page | `src/app/dashboard/my-library/[mediaType]/[mediaId]/page.tsx` |
-| Conflict resolution dialog | `src/app/dashboard/my-library/_components/MetadataConflictDialog.tsx` |
-| Destination browser | `src/app/dashboard/my-library/_components/DestFolderBrowser.tsx` |
-| Disk reassignment dialog | `src/app/dashboard/my-library/_components/DiskReassignDialog.tsx` |
+| My Library page | `src/app/titles/page.tsx` |
+| Media detail page | `src/app/titles/[mediaType]/[mediaId]/page.tsx` |
+| Conflict resolution dialog | `src/app/titles/_components/MetadataConflictDialog.tsx` |
+| Destination browser | `src/app/titles/_components/DestFolderBrowser.tsx` |
+| Disk reassignment dialog | `src/app/titles/_components/DiskReassignDialog.tsx` |
 
 ---
 
@@ -99,7 +99,7 @@ Search for a title from the **My Library** page using OMDB or TMDB as the source
 
 ### File Reassignment
 
-From any media detail page (`/dashboard/my-library/{type}/{id}`), individual disc/file records can be moved to a different catalog entry:
+From any media detail page (`/titles/{type}/{id}`), individual disc/file records can be moved to a different catalog entry:
 
 1. Check one or more disc records in the *Associated Discs and Files* section.
 2. Click **Reassign N selected**.
@@ -141,8 +141,8 @@ alembic revision --autogenerate -m "description"   # after changing db/models.py
 | Page | URL |
 |---|---|
 | Home | http://localhost:3000 |
-| My Library | http://localhost:3000/dashboard/my-library |
-| Inbox | http://localhost:3000/ingress-automation |
+| My Library | http://localhost:3000/titles |
+| Inbox | http://localhost:3000/inbox |
 | Activity | http://localhost:3000/activity |
 | API Docs (Swagger) | http://localhost:8082/docs |
 

@@ -33,7 +33,7 @@ describe('TitleAttentionBanner', () => {
     render(<TitleAttentionBanner catalogType="movie" mediaId="m1" />);
 
     expect(await screen.findByText('2 files need renaming · 1 flagged for a second look')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open To-Do' })).toHaveAttribute('href', '/organize/todo?mediaType=movie&mediaId=m1');
+    expect(screen.getByRole('link', { name: 'Open To-Do' })).toHaveAttribute('href', '/todo?mediaType=movie&mediaId=m1');
     expect(String(fetchMock.mock.calls[0][0])).toBe('/api/backend/api/attention/items?mediaType=movie&mediaId=m1&limit=500&offset=0');
   });
 

@@ -31,7 +31,7 @@ const useMediaRemoval = ({ mediaTypeFromRoute, mediaIdFromRoute }: { mediaTypeFr
         const data = await res.json().catch(() => ({}));
         throw new Error(data.detail ?? `Server error ${res.status}`);
       }
-      router.push('/dashboard/my-library');
+      router.push('/titles');
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Remove failed.');
       setDeleting(false);

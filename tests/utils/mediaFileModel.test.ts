@@ -85,9 +85,9 @@ describe('mediaFileModel', () => {
 
   it('links a file to its source disc or tape page', () => {
     expect(fileSource(file({ discId: 'd1', disc: { id: 'd1', title: 'Disc One', format: 'Blu-ray' } }))).toMatchObject({
-      kind: 'disc', title: 'Disc One', format: 'Blu-ray', href: '/dashboard/physical-media/discs/d1',
+      kind: 'disc', title: 'Disc One', format: 'Blu-ray', href: '/discs/discs/d1',
     });
-    expect(fileSource(file({ tapeId: 't1' }))).toMatchObject({ kind: 'tape', title: 'Tape', href: '/dashboard/physical-media/tapes/t1' });
+    expect(fileSource(file({ tapeId: 't1' }))).toMatchObject({ kind: 'tape', title: 'Tape', href: '/discs/tapes/t1' });
     expect(fileSource(file())).toBeNull();
   });
 

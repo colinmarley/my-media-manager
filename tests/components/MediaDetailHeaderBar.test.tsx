@@ -2,15 +2,15 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import MediaDetailHeaderBar from '../../src/app/dashboard/my-library/_components/detail/MediaDetailHeaderBar';
+import MediaDetailHeaderBar from '../../src/app/titles/_components/detail/MediaDetailHeaderBar';
 
 describe('MediaDetailHeaderBar', () => {
   it('links back to the library and exposes the remove action', () => {
     render(<MediaDetailHeaderBar hasMedia onRemoveFromLibrary={() => {}} />);
 
-    expect(screen.getByRole('link', { name: 'Back to My Library' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Back to Titles' })).toHaveAttribute(
       'href',
-      '/dashboard/my-library'
+      '/titles'
     );
     expect(screen.getByRole('button', { name: 'Remove from Library' })).toBeInTheDocument();
   });
@@ -21,20 +21,20 @@ describe('MediaDetailHeaderBar', () => {
     expect(screen.queryByRole('button', { name: 'Remove from Library' })).not.toBeInTheDocument();
   });
 
-  it('offers "Rescan files" when a rescan handler is given, and shows the running scan', () => {
+  it('offers "Check library" when a rescan handler is given, and shows the running scan', () => {
     const onRescan = vi.fn();
     const { rerender } = render(<MediaDetailHeaderBar hasMedia onRemoveFromLibrary={() => {}} onRescan={onRescan} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rescan files' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check library' }));
     expect(onRescan).toHaveBeenCalled();
 
     rerender(<MediaDetailHeaderBar hasMedia onRemoveFromLibrary={() => {}} onRescan={onRescan} scanning />);
-    expect(screen.getByRole('button', { name: 'Scanning…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled();
   });
 
-  it('hides "Rescan files" without a rescan handler', () => {
+  it('hides "Check library" without a rescan handler', () => {
     render(<MediaDetailHeaderBar hasMedia onRemoveFromLibrary={() => {}} />);
 
-    expect(screen.queryByRole('button', { name: 'Rescan files' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check library' })).not.toBeInTheDocument();
   });
 });

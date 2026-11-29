@@ -415,7 +415,7 @@ export const IngressTriageGroups: React.FC = () => {
                 setPage(0);
               }
             }}
-            aria-label="Group queue by"
+            aria-label="Group files by"
           >
             {QUEUE_GROUP_BY_OPTIONS.map((option) => (
               <ToggleButton key={option.value} value={option.value}>
@@ -442,16 +442,16 @@ export const IngressTriageGroups: React.FC = () => {
             </Select>
           </FormControl>
           <FormControl size="small" sx={{ minWidth: 168 }}>
-            <InputLabel id="triage-ai-floor-label">Jev accept floor</InputLabel>
+            <InputLabel id="triage-ai-floor-label">AI confidence at least</InputLabel>
             <Select
               labelId="triage-ai-floor-label"
-              label="Jev accept floor"
+              label="AI confidence at least"
               value={minConfidence === null ? 'none' : String(minConfidence)}
               onChange={(event) =>
                 setMinConfidence(event.target.value === 'none' ? null : Number(event.target.value))
               }
             >
-              <MenuItem value="none">No floor</MenuItem>
+              <MenuItem value="none">Any</MenuItem>
               {/* Choices under the configured MEDIA_LIBRARY_INGEST_AI_MIN_CONFIDENCE are not offered: a
                   request cannot lower that floor, so offering them would only be a lie. */}
               {aiFloorChoices(ai.min_confidence).map((choice) => (
@@ -462,7 +462,7 @@ export const IngressTriageGroups: React.FC = () => {
             </Select>
           </FormControl>
           <Typography variant="caption" color="text.secondary" data-testid="triage-ai-mode">
-            {`Jev ${ai.mode} · floor ${formatAiConfidence(ai.min_confidence)}`}
+            {`AI matching: ${ai.mode} · accepts from ${formatAiConfidence(ai.min_confidence)}`}
           </Typography>
           <TextField
             size="small"
@@ -488,7 +488,7 @@ export const IngressTriageGroups: React.FC = () => {
               setReloadToken((token) => token + 1);
             }}
             disabled={loading}
-            aria-label="Reload queue groups"
+            aria-label="Reload the list"
           >
             <RefreshIcon />
           </IconButton>
@@ -555,7 +555,7 @@ export const IngressTriageGroups: React.FC = () => {
             </Box>
           ) : null}
           {!loading && groups.length === 0 ? (
-            <Alert severity="info">No queue groups match the current filter.</Alert>
+            <Alert severity="info">No files match this filter.</Alert>
           ) : null}
 
           {window.padTop > 0 ? <Box data-testid="triage-pad-top" sx={{ height: `${window.padTop}px` }} /> : null}
@@ -618,7 +618,7 @@ export const IngressTriageGroups: React.FC = () => {
         />
 
         <Dialog open={pending !== null} onClose={() => setPending(null)}>
-          <DialogTitle>{pending?.action === 'ignore' ? 'Ignore queue group?' : 'Accept queue group?'}</DialogTitle>
+          <DialogTitle>{pending?.action === 'ignore' ? 'Ignore these files?' : 'Accept these files?'}</DialogTitle>
           <DialogContent>
             <DialogContentText>
               {pending

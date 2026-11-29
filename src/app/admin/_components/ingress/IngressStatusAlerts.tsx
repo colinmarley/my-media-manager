@@ -39,7 +39,7 @@ const IngressStatusAlerts: React.FC<Props> = ({ error, statusMessage, watcher, q
       {(!ingressPathsHealthy || !destHealthy) && (
         <Alert severity="warning" icon={<HealthAndSafety />} sx={{ mb: 2 }}>
           {!ingressPathsHealthy && 'One or more ingress paths are not accessible. '}
-          {!destHealthy && 'Destination mount is not accessible — file organization will fail.'}
+          {!destHealthy && 'The library folder cannot be reached, so files cannot be filed.'}
         </Alert>
       )}
 

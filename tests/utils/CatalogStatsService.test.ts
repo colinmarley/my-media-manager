@@ -17,7 +17,7 @@
  *        (figures, not zeros, come from the endpoint itself —
  *         backend/tests/test_catalog_stats.py::test_ac1_endpoint_returns_every_breakdown_the_criterion_names)
  *
- *   AC2 "A `/dashboard/stats` page ..." — the request the page is built on.
+ *   AC2 "A `/stats` page ..." — the request the page is built on.
  *     -> the first test above; the page itself is rendered in
  *        tests/components/CatalogStatsPage.test.tsx
  *

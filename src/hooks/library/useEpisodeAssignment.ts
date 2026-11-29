@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 
-import { LibraryMedia } from '@/app/dashboard/my-library/_components/libraryHelpers';
+import { LibraryMedia } from '@/app/titles/_components/libraryHelpers';
 import {
   getEpisodeHintFromFileName,
   getSeasonNumberFromFolderPath,

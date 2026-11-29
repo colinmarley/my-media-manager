@@ -6,11 +6,9 @@
  *   GET /api/ingress/queue/status       -> IngressQueueStatus (counts by backend status)
  *   GET /api/ingress/watcher/status     -> IngressWatcherStatus
  *   GET /api/catalog/stats              -> CatalogStats
- *   GET /api/library/compliance/summary -> ComplianceSummary
  */
 import type { IngressQueueStatus, IngressWatcherStatus } from '@/service/ingress/IngressAutomationService';
 import type { CatalogStats } from '@/types/catalog/CatalogStats.type';
-import type { ComplianceSummary } from '@/types/library/LibraryCompliance';
 import type { StatusTone } from '@/theme/tokens';
 
 export type StageId = 'detected' | 'matched' | 'needsReview' | 'organized' | 'inLibrary';
@@ -51,16 +49,16 @@ export function buildPipelineStages(queue: IngressQueueStatus | null, stats: Cat
   const count = (id: Exclude<StageId, 'inLibrary'>) => (queue ? sumStatuses(queue.counts, STAGE_STATUSES[id]) : null);
   const needsReview = count('needsReview');
   return [
-    { id: 'detected', label: 'Detected', count: count('detected'), tone: 'neutral', description: 'New files waiting to be matched' },
-    { id: 'matched', label: 'Matched', count: count('matched'), tone: 'neutral', description: 'Matched automatically, about to be organized' },
+    { id: 'detected', label: 'New', count: count('detected'), tone: 'neutral', description: 'New files waiting to be matched' },
+    { id: 'matched', label: 'Matched', count: count('matched'), tone: 'neutral', description: 'Matched automatically, about to be filed' },
     {
       id: 'needsReview',
-      label: 'Needs review',
+      label: 'Waiting for you',
       count: needsReview,
       tone: needsReview ? 'warning' : 'neutral',
-      description: 'Low-confidence matches waiting for you',
+      description: 'Files the app was not sure about',
     },
-    { id: 'organized', label: 'Organized', count: count('organized'), tone: 'neutral', description: 'Moved into the Jellyfin library' },
+    { id: 'organized', label: 'Filed', count: count('organized'), tone: 'neutral', description: 'Moved into the library' },
     { id: 'inLibrary', label: 'In library', count: libraryTitleCount(stats), tone: 'neutral', description: 'Movies and shows in your catalog' },
   ];
 }
@@ -100,14 +98,14 @@ export function summarizeWatcher(watcher: IngressWatcherStatus | null): WatcherS
     status: watcher.is_running ? 'running' : 'stopped',
     watchedPaths: watcher.watched_paths ?? [],
     initialScan: scan?.in_progress
-      ? `Scanning existing files: ${scan.scanned_files} found, ${scan.queued_files} queued`
+      ? `Reading the ingest folder: ${scan.scanned_files} files found, ${scan.queued_files} added to the Inbox`
       : null,
     lastError: scan?.last_error ?? null,
   };
 }
 
 export interface LibraryTile {
-  id: 'titles' | 'discs' | 'tapes' | 'shelved' | 'lent' | 'compliance';
+  id: 'titles' | 'discs' | 'tapes' | 'shelved' | 'lent';
   label: string;
   value: number | null;
   detail?: string;
@@ -126,9 +124,9 @@ export function buildLibraryTiles(stats: CatalogStats | null): LibraryTile[] {
   const shows = stats.byType?.series ?? 0;
   const storage = stats.storage ?? { total: 0, withLocation: 0, withoutLocation: 0, byType: [] };
   return [
-    { id: 'titles', label: 'Titles', value: movies + shows, detail: `${plural(movies, 'movie')}, ${plural(shows, 'show')}`, href: '/dashboard/my-library' },
-    { id: 'discs', label: 'Discs', value: stats.byType?.disc ?? 0, href: '/dashboard/physical-media' },
-    { id: 'tapes', label: 'Tapes', value: stats.byType?.tape ?? 0, href: '/dashboard/physical-media' },
+    { id: 'titles', label: 'Titles', value: movies + shows, detail: `${plural(movies, 'movie')}, ${plural(shows, 'show')}`, href: '/titles' },
+    { id: 'discs', label: 'Discs', value: stats.byType?.disc ?? 0, href: '/discs' },
+    { id: 'tapes', label: 'Tapes', value: stats.byType?.tape ?? 0, href: '/discs' },
     {
       id: 'shelved',
       label: 'Shelved',
@@ -136,20 +134,6 @@ export function buildLibraryTiles(stats: CatalogStats | null): LibraryTile[] {
       detail: storage.withoutLocation ? `${plural(storage.withoutLocation, 'item')} without a location` : 'Every disc and tape has a location',
       tone: storage.withoutLocation ? undefined : 'success',
     },
-    { id: 'lent', label: 'Lent out', value: stats.lentOut?.count ?? 0, href: '/dashboard/stats' },
+    { id: 'lent', label: 'Lent out', value: stats.lentOut?.count ?? 0, href: '/stats' },
   ];
-}
-
-/** The compliance tile, fed by /api/library/compliance/summary. */
-export function buildComplianceTile(summary: ComplianceSummary | null): LibraryTile | null {
-  if (!summary) return null;
-  const urgent = (summary.critical ?? 0) + (summary.high ?? 0);
-  return {
-    id: 'compliance',
-    label: 'Compliance issues',
-    value: summary.open ?? 0,
-    detail: summary.open ? (urgent ? `${urgent.toLocaleString()} critical or high` : 'None critical') : 'Library folders follow the naming rules',
-    tone: urgent ? 'error' : summary.open ? 'warning' : 'success',
-    href: '/admin?view=LibraryCompliance',
-  };
 }

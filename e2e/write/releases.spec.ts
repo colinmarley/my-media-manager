@@ -62,13 +62,13 @@ test('a combo-pack release: one request, two discs, both usable in the UI', asyn
     expect(byBarcode.map((d: { id: string }) => d.id).sort()).toEqual([bluRay.id, dvd.id].sort());
 
     // Both discs are in the physical media list and open normally.
-    await page.goto('/dashboard/physical-media');
+    await page.goto('/discs');
     await page.getByRole('tab', { name: /Discs/ }).click();
     await expect(page.getByRole('link', { name: `${title} - Disc 1`, exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: `${title} - Disc 2`, exact: true })).toBeVisible();
 
     await page.getByRole('link', { name: `${title} - Disc 1`, exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/dashboard/physical-media/discs/${bluRay.id}`));
+    await expect(page).toHaveURL(new RegExp(`/discs/discs/${bluRay.id}`));
     await expect(page.getByRole('heading', { name: `${title} - Disc 1` })).toBeVisible();
     await expect(page.getByText('Part of a set', { exact: true })).toBeVisible();
 
@@ -105,7 +105,7 @@ test('a loose disc made in the UI gets an automatic release and is not shown as 
 
   const title = `E2E Loose Disc ${Date.now()}`;
 
-  await page.goto('/dashboard/physical-media');
+  await page.goto('/discs');
   await page.getByRole('tab', { name: /Discs/ }).click();
   await page.getByRole('button', { name: /New Disc/i }).click();
   await page.getByLabel('Title', { exact: false }).fill(title);

@@ -68,7 +68,7 @@ const useExtrasReviewStore = create<ExtrasReviewState>((set, get) => ({
         set((state) => ({
           items: state.items.filter((i) => i.id !== id),
           savingIds: without(state.savingIds, id),
-          error: `${item.fileName} could not be filed: ${saved.error || 'see Queue & Review'}`,
+          error: `${item.fileName} could not be filed: ${saved.error || 'see the Inbox'}`,
         }));
         return;
       }

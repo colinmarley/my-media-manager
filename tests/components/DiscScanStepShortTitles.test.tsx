@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-import DiscScanStep from '../../src/app/admin/disc-ripper/_components/DiscScanStep';
+import DiscScanStep from '../../src/app/rip/_components/DiscScanStep';
 import type { DiscScanInfo, DiscTitle } from '../../src/types/disc-ripper/DiscRipper.type';
 
 const getDiscInfoMock = vi.fn();
@@ -56,7 +56,7 @@ describe('DiscScanStep: short titles', () => {
   it('scans with the ripper\'s own minimum by default', async () => {
     getDiscInfoMock.mockResolvedValue({ titles: [TITLE], error: null, disc: SCAN });
     renderStep(null);
-    fireEvent.click(screen.getByRole('button', { name: 'Scan Disc' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Read disc' }));
     await waitFor(() => expect(getDiscInfoMock).toHaveBeenCalledTimes(1));
     expect(getDiscInfoMock).toHaveBeenCalledWith(undefined);
   });
@@ -74,7 +74,7 @@ describe('DiscScanStep: short titles', () => {
     await waitFor(() => expect(setTitles).toHaveBeenCalledWith(withShort));
     expect(getDiscInfoMock).toHaveBeenCalledWith({ minLengthSeconds: 0 });
     expect(onScanned).toHaveBeenLastCalledWith(rescanned);
-    expect(screen.queryByText(/cannot include short titles/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/cannot list short titles/)).not.toBeInTheDocument();
   });
 
   it('does not offer it when nothing was skipped or the short titles are already listed', () => {
@@ -93,7 +93,7 @@ describe('DiscScanStep: short titles', () => {
     getDiscInfoMock.mockResolvedValue({ titles: [TITLE], error: null, disc: SCAN });
     renderStep(SCAN);
     fireEvent.click(screen.getByRole('button', { name: 'Show short titles' }));
-    await screen.findByText(/cannot include short titles/);
+    await screen.findByText(/cannot list short titles/);
     expect(screen.queryByRole('button', { name: 'Show short titles' })).not.toBeInTheDocument();
   });
 });

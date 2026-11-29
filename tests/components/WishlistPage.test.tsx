@@ -2,8 +2,8 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-import WishlistPage from '../../src/app/dashboard/wishlist/page';
-import WishlistAddDialog from '../../src/app/dashboard/wishlist/_components/WishlistAddDialog';
+import WishlistPage from '../../src/app/wishlist/page';
+import WishlistAddDialog from '../../src/app/wishlist/_components/WishlistAddDialog';
 import { NotificationProvider } from '../../src/context/NotificationContext';
 
 const listWishlistMock = vi.fn();

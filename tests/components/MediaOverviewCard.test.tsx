@@ -3,8 +3,8 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { ComponentProps } from 'react';
 
-import MediaOverviewCard from '../../src/app/dashboard/my-library/_components/detail/MediaOverviewCard';
-import type { LibraryMedia } from '../../src/app/dashboard/my-library/_components/libraryHelpers';
+import MediaOverviewCard from '../../src/app/titles/_components/detail/MediaOverviewCard';
+import type { LibraryMedia } from '../../src/app/titles/_components/libraryHelpers';
 
 type CardProps = ComponentProps<typeof MediaOverviewCard>;
 

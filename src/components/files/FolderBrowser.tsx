@@ -156,7 +156,7 @@ export default function FolderBrowser({
       <DialogTitle>
         Select Folder
         <Typography variant="body2" color="text.secondary">
-          Browse and select a folder to scan
+          Browse and select a folder
         </Typography>
       </DialogTitle>
 

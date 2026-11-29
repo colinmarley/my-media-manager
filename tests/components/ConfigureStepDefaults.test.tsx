@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-import ConfigureStep from '../../src/app/admin/disc-ripper/_components/ConfigureStep';
+import ConfigureStep from '../../src/app/rip/_components/ConfigureStep';
 import type { DiscScanInfo, DiscTitle } from '../../src/types/disc-ripper/DiscRipper.type';
 
 const findSeasonRipsMock = vi.fn();
@@ -32,7 +32,7 @@ vi.mock('../../src/service/library/MediaFilesService', () => ({
   getMediaFiles: (...args: unknown[]) => getMediaFilesMock(...args),
 }));
 
-vi.mock('../../src/app/admin/disc-ripper/_components/DiscCatalogLinkPanel', () => ({
+vi.mock('../../src/app/rip/_components/DiscCatalogLinkPanel', () => ({
   default: () => <div data-testid="link-panel" />,
 }));
 
@@ -55,7 +55,7 @@ const SCAN: DiscScanInfo = {
 };
 
 async function pickTheShow() {
-  fireEvent.change(screen.getByLabelText('Search TV show on TMDB'), { target: { value: 'the office' } });
+  fireEvent.change(screen.getByLabelText('Search show on TMDB'), { target: { value: 'the office' } });
   fireEvent.click(await screen.findByRole('option', { name: /The Office/ }, { timeout: 3000 }));
   await screen.findByText('12 episodes loaded');
 }

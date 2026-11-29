@@ -122,7 +122,7 @@ export default function useIngressQueueActions({
     );
 
     if (eligibleItems.length === 0) {
-      setError('No selected queue items can be reclassified.');
+      setError('None of the selected files can be changed.');
       return;
     }
 

@@ -71,7 +71,7 @@ export default function useIngressWatcherControl({
       await IngressAutomationService.processPending(50);
       await refreshAll();
     } catch (err: any) {
-      setError(err?.message || 'Failed to process pending queue items');
+      setError(err?.message || 'Could not match the new files');
     } finally {
       setWorking(false);
     }

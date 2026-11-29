@@ -1,5 +1,5 @@
 /**
- * Fetch for the /dashboard/stats page. The numbers are aggregated
+ * Fetch for the /stats page. The numbers are aggregated
  * server-side (backend/api/catalog.py -> services/catalog_stats.py) so the
  * web page and the mobile app's stats screen report the same totals.
  *

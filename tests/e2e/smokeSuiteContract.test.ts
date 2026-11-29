@@ -41,9 +41,9 @@ const testingGuide = readFileSync(path.join(REPO_ROOT, 'docs/guides/TESTING.md')
 // open the disc edit dialog and cancel".
 const REQUIRED_STEPS: Array<[string, RegExp]> = [
   ['login through the shared helper', /\blogin\(page\)/],
-  ['open my library', /goto\(\s*['"]\/dashboard\/my-library['"]/],
-  ['open one detail page', /a\[href\^="\/dashboard\/my-library\/"\]/],
-  ['open physical media', /goto\(\s*['"]\/dashboard\/physical-media['"]/],
+  ['open my library', /goto\(\s*['"]\/titles['"]/],
+  ['open one detail page', /a\[href\^="\/titles\/"\]/],
+  ['open physical media', /goto\(\s*['"]\/discs['"]/],
   ['open the disc edit dialog', /['"]Edit Disc['"]/],
   ['cancel it', /getByRole\(\s*['"]button['"]\s*,\s*\{\s*name:\s*\/[Cc]ancel/],
 ];

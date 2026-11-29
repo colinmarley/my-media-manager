@@ -1,32 +1,22 @@
 import type { SvgIconComponent } from '@mui/icons-material';
 import {
   AlbumOutlined,
-  BarChartOutlined,
   ChecklistOutlined,
-  FactCheckOutlined,
-  FolderSpecialOutlined,
   HistoryOutlined,
   HomeOutlined,
   InboxOutlined,
   LibraryBooksOutlined,
   MovieFilterOutlined,
   SettingsOutlined,
-  TableRowsOutlined,
   VideocamOutlined,
   BookmarkBorderOutlined,
 } from '@mui/icons-material';
 
 /**
- * The sidebar's information architecture. Every entry points at a route that
- * already exists; `/admin?view=…` entries use the view keys that
- * src/app/admin/layout.tsx accepts (see ADMIN_VIEWS).
+ * The sidebar: Home, then three groups named after what you do there (bring
+ * files in, look at the collection, fix it up), then Settings. `purpose` is
+ * the one line shown under the page title (see PAGE_PURPOSE).
  */
-
-/** `?view=` keys on /admin that have their own sidebar entry. */
-export const ADMIN_VIEWS = {
-  compliance: 'LibraryCompliance',
-  extras: 'ExtrasReview',
-} as const;
 
 export interface NavItem {
   id: string;
@@ -35,58 +25,69 @@ export interface NavItem {
   icon: SvgIconComponent;
   /** Required `?view=` value for this item to be active. */
   view?: string;
-  /** Other path prefixes that should highlight this item (legacy URLs). */
+  /** Other path prefixes that should highlight this item (pages without their own entry). */
   alsoMatch?: string[];
 }
 
 export interface NavGroup {
   id: string;
-  /** Omitted for the ungrouped top entry (Home). */
+  /** Omitted for the ungrouped entries (Home, Settings). */
   label?: string;
   items: NavItem[];
 }
 
+/** One sentence per page, shown under its title. */
+export const PAGE_PURPOSE = {
+  home: 'What needs you today, and what the app did on its own.',
+  inbox: 'New files that need a decision before they are filed.',
+  rip: 'Copy a DVD or Blu-ray into the library.',
+  tape: 'Digitize a VHS or Mini DV tape.',
+  titles: 'Every movie and show, and the files you have for each.',
+  discs: 'What you own physically and where it is stored.',
+  wishlist: 'Titles you want but do not own yet.',
+  stats: 'Your collection in numbers: what you own, where it is stored and what is lent out.',
+  todo: 'Problems in the library, one list, each with a fix button.',
+  activity: 'Everything the app moved, renamed or deleted, with undo.',
+  settings: 'Folders, automation, connections, passphrase.',
+  catalog: 'Add records for movies, shows, discs and collections by hand.',
+} as const;
+
 export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'home',
-    items: [{ id: 'home', label: 'Home', href: '/dashboard', icon: HomeOutlined }],
+    // Stats has no entry of its own: Home links to it.
+    items: [{ id: 'home', label: 'Home', href: '/dashboard', icon: HomeOutlined, alsoMatch: ['/stats'] }],
   },
   {
-    id: 'ingest',
-    label: 'Ingest',
+    id: 'bring-in',
+    label: 'Bring in',
     items: [
-      { id: 'ingest-queue', label: 'Queue & Review', href: '/ingress-automation', icon: InboxOutlined },
-      { id: 'rip-disc', label: 'Rip Disc', href: '/admin/disc-ripper', icon: AlbumOutlined },
-      { id: 'tape-capture', label: 'Tape Capture', href: '/admin/tape-ingest', icon: VideocamOutlined },
+      { id: 'inbox', label: 'Inbox', href: '/inbox', icon: InboxOutlined },
+      { id: 'rip-disc', label: 'Rip a disc', href: '/rip', icon: AlbumOutlined },
+      { id: 'tape-capture', label: 'Capture a tape', href: '/tape', icon: VideocamOutlined },
     ],
   },
   {
-    id: 'library',
-    label: 'Library',
+    id: 'collection',
+    label: 'Collection',
     items: [
-      { id: 'titles', label: 'Titles', href: '/dashboard/my-library', icon: MovieFilterOutlined },
-      { id: 'physical-media', label: 'Discs & Tapes', href: '/dashboard/physical-media', icon: LibraryBooksOutlined },
-      { id: 'wishlist', label: 'Wishlist', href: '/dashboard/wishlist', icon: BookmarkBorderOutlined },
-      { id: 'stats', label: 'Stats', href: '/dashboard/stats', icon: BarChartOutlined },
+      { id: 'titles', label: 'Titles', href: '/titles', icon: MovieFilterOutlined },
+      { id: 'physical-media', label: 'Discs & Tapes', href: '/discs', icon: LibraryBooksOutlined },
+      { id: 'wishlist', label: 'Wishlist', href: '/wishlist', icon: BookmarkBorderOutlined },
     ],
   },
   {
-    id: 'organize',
-    label: 'Organize',
+    id: 'fix-up',
+    label: 'Fix up',
     items: [
-      { id: 'todo', label: 'To-Do', href: '/organize/todo', icon: ChecklistOutlined },
+      { id: 'todo', label: 'To-Do', href: '/todo', icon: ChecklistOutlined },
       { id: 'activity', label: 'Activity', href: '/activity', icon: HistoryOutlined },
-      { id: 'compliance', label: 'Compliance', href: `/admin?view=${ADMIN_VIEWS.compliance}`, view: ADMIN_VIEWS.compliance, icon: FactCheckOutlined },
-      { id: 'extras', label: 'Extras Review', href: `/admin?view=${ADMIN_VIEWS.extras}`, view: ADMIN_VIEWS.extras, icon: FolderSpecialOutlined },
     ],
   },
   {
-    id: 'manage',
-    label: 'Manage',
-    items: [
-      { id: 'catalog', label: 'Catalog Records', href: '/admin', icon: TableRowsOutlined },
-      { id: 'settings', label: 'Settings', href: '/settings', icon: SettingsOutlined },
-    ],
+    id: 'settings',
+    // Catalog Records is reached from Settings until title editing replaces it.
+    items: [{ id: 'settings', label: 'Settings', href: '/settings', icon: SettingsOutlined, alsoMatch: ['/admin'] }],
   },
 ];
 
@@ -104,10 +105,9 @@ function pathMatches(pathname: string, prefix: string): boolean {
 }
 
 /**
- * The id of the item to highlight: the longest matching path wins (so
- * /dashboard/stats beats Home), a `view` item only matches its own `?view=`,
- * and a view-less item steps aside when a sibling on the same path claims the
- * current view (Catalog Records vs. Compliance on /admin).
+ * The id of the item to highlight: the longest matching path wins, a `view`
+ * item only matches its own `?view=`, and a view-less item steps aside when a
+ * sibling on the same path claims the current view.
  */
 export function findActiveNavItem(groups: NavGroup[], pathname: string | null, view: string | null): string | null {
   if (!pathname) return null;

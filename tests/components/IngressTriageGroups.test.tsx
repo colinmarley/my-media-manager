@@ -127,7 +127,7 @@ describe('IngressTriageGroups', () => {
     await waitFor(() => expect(groupRows()).toHaveLength(2));
 
     fireEvent.click(within(groupRows()[1]).getByRole('button', { name: /^Accept/ }));
-    const dialog = await screen.findByText('Accept queue group?');
+    const dialog = await screen.findByText('Accept these files?');
     expect(dialog).toBeTruthy();
     expect(within(screen.getByRole('dialog')).getByText('Accept 1,940 items in /movies/incoming/Blade Runner 1942?')).toBeTruthy();
     expect(bulkQueueAction).not.toHaveBeenCalled();
@@ -142,7 +142,7 @@ describe('IngressTriageGroups', () => {
     await waitFor(() => expect(groupRows()).toHaveLength(2));
 
     fireEvent.click(within(groupRows()[0]).getByRole('button', { name: /^Ignore/ }));
-    await screen.findByText('Ignore queue group?');
+    await screen.findByText('Ignore these files?');
     // The dialog has to say what cannot be undone from the queue itself.
     expect(within(screen.getByRole('dialog')).getByText(/put them back from Activity/)).toBeTruthy();
     expect(bulkQueueAction).not.toHaveBeenCalled();
@@ -173,7 +173,7 @@ describe('IngressTriageGroups', () => {
       expect(getQueueGroups.mock.calls.some((call: any[]) => call[0].q === 'Dune')).toBe(true)
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reload queue groups' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload the list' }));
     await waitFor(() => expect(getQueueGroups).toHaveBeenCalledTimes(3));
     // Both rows stay rendered: the server decides which groups match.
     expect(groupRows()).toHaveLength(2);
@@ -348,7 +348,7 @@ describe('IngressTriageGroups', () => {
     render(<IngressTriageGroups />);
     await waitFor(() => expect(screen.getByText('Failed to load queue groups')).toBeTruthy());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reload queue groups' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload the list' }));
     await waitFor(() => expect(groupRows()).toHaveLength(2));
     expect(screen.queryByText('Failed to load queue groups')).toBeNull();
   });
@@ -362,7 +362,7 @@ describe('IngressTriageGroups', () => {
     fireEvent.click(within(groupRows()[0]).getByRole('button', { name: /^Accept/ }));
     await waitFor(() => expect(screen.getByText('queue is busy')).toBeTruthy());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reload queue groups' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload the list' }));
     await waitFor(() => expect(getQueueGroups).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByText('queue is busy')).toBeNull());
   });
@@ -422,7 +422,7 @@ describe('IngressTriageGroups', () => {
     await waitFor(() => expect(getQueueGroups).toHaveBeenCalledTimes(2));
 
     // A second request goes out while page 2 is still in flight, and answers first.
-    fireEvent.click(screen.getByRole('button', { name: 'Reload queue groups' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload the list' }));
     await waitFor(() => expect(screen.getByText('/movies/incoming/Alien (1979)')).toBeTruthy());
 
     resolveStale(makeResult([smallGroup, hugeGroup], 40));

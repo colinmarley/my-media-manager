@@ -7,9 +7,9 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import DiscsTapesTab from '../../src/app/dashboard/my-library/_components/detail/DiscsTapesTab';
-import LinkFileToDiscDialog from '../../src/app/dashboard/my-library/_components/detail/LinkFileToDiscDialog';
-import type { FileActionHandlers } from '../../src/app/dashboard/my-library/_components/detail/fileActionTypes';
+import DiscsTapesTab from '../../src/app/titles/_components/detail/DiscsTapesTab';
+import LinkFileToDiscDialog from '../../src/app/titles/_components/detail/LinkFileToDiscDialog';
+import type { FileActionHandlers } from '../../src/app/titles/_components/detail/fileActionTypes';
 import { titleSources } from '../../src/service/library/mediaFileModel';
 import type { MediaFile } from '../../src/types/library/MediaFile.type';
 
@@ -55,14 +55,14 @@ describe('DiscsTapesTab', () => {
     render(<DiscsTapesTab sources={sources} allFiles={files} actions={handlers()} onLinkFilesTo={vi.fn()} />);
 
     const disc = screen.getByRole('article', { name: 'Disc One' });
-    expect(within(disc).getByRole('link', { name: 'Disc One' })).toHaveAttribute('href', '/dashboard/physical-media/discs/disc-1');
+    expect(within(disc).getByRole('link', { name: 'Disc One' })).toHaveAttribute('href', '/discs/discs/disc-1');
     expect(within(disc).getByText(/Disc · Blu-ray · Kept in/)).toBeInTheDocument();
     expect(within(disc).getByText('Ripped · 1 file')).toBeInTheDocument();
     expect(within(disc).getByText('Big Movie.mkv')).toBeInTheDocument();
     expect(within(disc).getByText('1080p')).toBeInTheDocument();
 
     const tape = screen.getByRole('article', { name: 'Home Tape' });
-    expect(within(tape).getByRole('link', { name: 'Home Tape' })).toHaveAttribute('href', '/dashboard/physical-media/tapes/tape-1');
+    expect(within(tape).getByRole('link', { name: 'Home Tape' })).toHaveAttribute('href', '/discs/tapes/tape-1');
     expect(within(tape).getByText(/Tape · VHS · No storage location/)).toBeInTheDocument();
     expect(within(tape).getByText('Not digitized')).toBeInTheDocument();
   });
@@ -97,7 +97,7 @@ describe('DiscsTapesTab', () => {
     render(<DiscsTapesTab sources={[]} allFiles={[LOOSE]} actions={handlers()} onLinkFilesTo={vi.fn()} />);
 
     expect(screen.getByText('No discs or tapes linked')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Go to Discs & Tapes' })).toHaveAttribute('href', '/dashboard/physical-media');
+    expect(screen.getByRole('link', { name: 'Go to Discs & Tapes' })).toHaveAttribute('href', '/discs');
   });
 });
 

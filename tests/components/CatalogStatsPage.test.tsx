@@ -1,5 +1,5 @@
 /**
- * Render tests for /dashboard/stats (issue #16).
+ * Render tests for /stats (issue #16).
  *
  * The page's only data source is GET /api/catalog/stats, reached through
  * CatalogStatsService — mocking that module keeps this a pure render test
@@ -8,7 +8,7 @@
  *
  * Issue #16 acceptance criteria -> the test that pins them here:
  *
- *   AC2 "A `/dashboard/stats` page with summary tiles and simple charts (MUI
+ *   AC2 "A `/stats` page with summary tiles and simple charts (MUI
  *       or a light chart library already in use), linked from the nav."
  *       tiles and charts in one page -> 'AC2 the page renders the summary tiles and
  *                                       the simple charts the criterion asks for',
@@ -38,7 +38,7 @@ import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import StatsPage from '@/app/dashboard/stats/page';
+import StatsPage from '@/app/stats/page';
 import { CatalogStats } from '@/types/catalog/CatalogStats.type';
 
 const { getCatalogStats } = vi.hoisted(() => ({ getCatalogStats: vi.fn() }));
@@ -99,7 +99,7 @@ describe('StatsPage', () => {
     expect(await screen.findByText('Total items')).toBeInTheDocument();
     expect(tileValue('Total items')).toBe('21');
     expect(tileValue('Movies')).toBe('10');
-    expect(tileValue('Series')).toBe('3');
+    expect(tileValue('Shows')).toBe('3');
     expect(tileValue('Discs')).toBe('7');
     expect(tileValue('Tapes')).toBe('1');
     expect(tileValue('Lent out')).toBe('1');

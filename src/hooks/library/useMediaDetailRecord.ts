@@ -8,7 +8,7 @@ import {
   LibraryMedia,
   LibraryProcessingSummary,
   toComputedMedia,
-} from '@/app/dashboard/my-library/_components/libraryHelpers';
+} from '@/app/titles/_components/libraryHelpers';
 import {
   getEffectiveFolderPath,
   getLegacyOmdbData,

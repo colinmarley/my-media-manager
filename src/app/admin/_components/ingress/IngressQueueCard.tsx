@@ -107,7 +107,7 @@ const IngressQueueCard: React.FC<Props> = ({
             onClick={() => onReclassify(selectedQueueItemIds, 'main_feature')}
             disabled={working || selectedQueueItemIds.length === 0}
           >
-            Set Main
+            Mark as main feature
           </Button>
           <Button
             size="small"
@@ -116,7 +116,7 @@ const IngressQueueCard: React.FC<Props> = ({
             onClick={() => onReclassify(selectedQueueItemIds, 'special_feature')}
             disabled={working || selectedQueueItemIds.length === 0}
           >
-            Set Special
+            Mark as extra
           </Button>
           <Button
             size="small"
@@ -124,7 +124,7 @@ const IngressQueueCard: React.FC<Props> = ({
             onClick={() => onReclassify(selectedQueueItemIds, 'alternate_version')}
             disabled={working || selectedQueueItemIds.length === 0}
           >
-            Set Version
+            Mark as another version
           </Button>
           <Button
             size="small"
@@ -163,7 +163,7 @@ const IngressQueueCard: React.FC<Props> = ({
                   checked={selectableVisibleItems.length > 0 && selectedVisibleCount === selectableVisibleItems.length}
                   disabled={selectableVisibleItems.length === 0}
                   onChange={onToggleSelectAllVisible}
-                  inputProps={{ 'aria-label': 'Select all queue items' }}
+                  inputProps={{ 'aria-label': 'Select all files' }}
                 />
               </TableCell>
               <TableCell>File</TableCell>
@@ -171,7 +171,7 @@ const IngressQueueCard: React.FC<Props> = ({
               <TableCell>Status</TableCell>
               <TableCell>Classification</TableCell>
               <TableCell>Match / Proposed Path</TableCell>
-              <TableCell>Conf.</TableCell>
+              <TableCell>Confidence</TableCell>
               <TableCell>Actions</TableCell>
             </TableRow>
           </TableHead>
@@ -179,7 +179,7 @@ const IngressQueueCard: React.FC<Props> = ({
             {visibleQueueItems.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={8} sx={{ color: 'text.secondary' }}>
-                  No active queue items.
+                  No files are waiting. New files show up here when they land in the ingest folder.
                 </TableCell>
               </TableRow>
             ) : (

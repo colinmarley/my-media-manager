@@ -62,7 +62,7 @@ export default function useIngressAssignDialog({
     );
     const targets = queueItems.filter((item) => assignableItemIds.includes(item.id));
     if (targets.length === 0) {
-      setError('Select one or more current queue items to assign.');
+      setError('Select one or more files to assign.');
       return;
     }
 
@@ -187,7 +187,7 @@ export default function useIngressAssignDialog({
     }
 
     if (assignTargetItemIds.length === 0) {
-      setError('No queue items selected for assignment.');
+      setError('No files are selected.');
       return;
     }
 
@@ -197,7 +197,7 @@ export default function useIngressAssignDialog({
         return !isEpisodeMappingValid(mapping);
       });
       if (missingMapping) {
-        setError('Each selected queue item needs season/episode values (and a Through episode, if set, at or after the episode) or must be marked as Unknown.');
+        setError('Each selected file needs season/episode values (and a Through episode, if set, at or after the episode) or must be marked as Unknown.');
         return;
       }
     }

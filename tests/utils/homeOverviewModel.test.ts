@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildComplianceTile,
   buildLibraryTiles,
   buildPipelineStages,
   libraryTitleCount,
@@ -81,7 +80,7 @@ describe('summarizeQueue / summarizeWatcher', () => {
       running: true,
       status: 'running',
       watchedPaths: ['/data/a', '/data/b'],
-      initialScan: 'Scanning existing files: 120 found, 40 queued',
+      initialScan: 'Reading the ingest folder: 120 files found, 40 added to the Inbox',
       lastError: null,
     });
     expect(summarizeWatcher({ ...watcher, is_running: false, initial_queue: undefined })?.status).toBe('stopped');
@@ -99,12 +98,5 @@ describe('library tiles', () => {
     expect(libraryTitleCount(null)).toBeNull();
   });
 
-  it('colours compliance by urgency and links to the compliance view', () => {
-    const base = { open: 0, critical: 0, high: 0, duplicateMain: 0, misplacedSpecial: 0, namingMismatch: 0 };
-    expect(buildComplianceTile({ ...base })?.tone).toBe('success');
-    expect(buildComplianceTile({ ...base, open: 3 })?.tone).toBe('warning');
-    const urgent = buildComplianceTile({ ...base, open: 3, critical: 1, high: 1 });
-    expect(urgent).toMatchObject({ value: 3, tone: 'error', detail: '2 critical or high', href: '/admin?view=LibraryCompliance' });
-    expect(buildComplianceTile(null)).toBeNull();
-  });
+
 });

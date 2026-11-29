@@ -2,7 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import RenameCanonicalDialog from '../../src/app/dashboard/my-library/_components/detail/RenameCanonicalDialog';
+import RenameCanonicalDialog from '../../src/app/titles/_components/detail/RenameCanonicalDialog';
 import type { MediaFile } from '../../src/types/library/MediaFile.type';
 
 const json = (body: unknown, status = 200) =>
@@ -70,7 +70,7 @@ describe('RenameCanonicalDialog', () => {
     const first = screen.getByLabelText('Rename preview for big.movie.1995.mkv');
     expect(within(first).getByText('Movies/big.movie.1995.mkv')).toBeInTheDocument();
     expect(within(first).getByText('Movies/Big Movie (1995)/Big Movie (1995).mkv')).toBeInTheDocument();
-    expect(screen.getByText('Already canonical')).toBeInTheDocument();
+    expect(screen.getByText('Already standard')).toBeInTheDocument();
     expect(screen.getByText('Target exists')).toBeInTheDocument();
 
     await act(async () => {
@@ -88,7 +88,7 @@ describe('RenameCanonicalDialog', () => {
     const onUnavailable = vi.fn();
     render(<RenameCanonicalDialog open files={FILES} onClose={vi.fn()} onApplied={vi.fn()} onUnavailable={onUnavailable} />);
 
-    expect(await screen.findByText('Renaming to the canonical name is not available on this server yet.')).toBeInTheDocument();
+    expect(await screen.findByText('Renaming to the standard name is not available on this server yet.')).toBeInTheDocument();
     expect(onUnavailable).toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /Apply/ })).not.toBeInTheDocument();
   });

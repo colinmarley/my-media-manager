@@ -20,7 +20,7 @@ test('create, edit, connect a file, disconnect, and delete a disc via the UI', a
   const fileName = `e2e-crud-file-${uniqueSuffix}.mkv`;
 
   // --- Create (via the "New Disc" dialog) ---
-  await page.goto('/dashboard/physical-media');
+  await page.goto('/discs');
   await page.getByRole('tab', { name: /Discs/ }).click();
   await page.getByRole('button', { name: /New Disc/i }).click();
   await page.getByLabel('Title', { exact: false }).fill(createdTitle);
@@ -90,7 +90,7 @@ test('create, edit, connect a file, disconnect, and delete a disc via the UI', a
     expect([200, 404]).toContain(cleanupResponse.status());
   }
 
-  await page.goto('/dashboard/physical-media');
+  await page.goto('/discs');
   await page.getByRole('tab', { name: /Discs/ }).click();
   await expect(page.getByRole('link', { name: editedTitle })).not.toBeVisible();
 });

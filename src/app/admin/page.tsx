@@ -8,8 +8,6 @@ import MovieForm from './_components/MovieForm';
 import ReleaseForm from './_components/ReleaseForm';
 import SeasonForm from './_components/SeasonForm';
 import SeriesForm from './_components/SeriesForm';
-import LibraryCompliancePanel from './_components/LibraryCompliancePanel';
-import ExtrasReviewPanel from './_components/ExtrasReviewPanel';
 import { Box } from '@mui/material';
 import useAdminStore from '../../store/useAdminStore';
 
@@ -44,10 +42,6 @@ const AdminFormComponent: React.FC<AdminFormComponentProps> = ({ type }) => {
       return <SeasonForm />;
     case 'Episode':
       return <EpisodeForm />;
-    case 'LibraryCompliance':
-      return <LibraryCompliancePanel />;
-    case 'ExtrasReview':
-      return <ExtrasReviewPanel />;
     default:
       return null;
   }

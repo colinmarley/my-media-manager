@@ -72,7 +72,7 @@ Episode-level metadata and file linkage.
 There is no `loans` table. The mobile app records lending **inside the lent
 record's own `raw_data` JSONB document** (movies, series, discs and tapes can
 all be lent), and `backend/services/catalog_stats.py` reads it back to produce
-the "lent out" figure on `/dashboard/stats`. That service module states the
+the "lent out" figure on `/stats`. That service module states the
 contract next to the code; this is the data-model view of it.
 
 Two shapes occur, and a record counts as out while its **newest unreturned

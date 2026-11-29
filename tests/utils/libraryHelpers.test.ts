@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getFileCount, getMediaType } from '@/app/dashboard/my-library/_components/libraryHelpers';
+import { getFileCount, getMediaType } from '@/app/titles/_components/libraryHelpers';
 import { CatalogDisc } from '@/types/catalog/Disc.type';
 
 describe('libraryHelpers.getMediaType', () => {

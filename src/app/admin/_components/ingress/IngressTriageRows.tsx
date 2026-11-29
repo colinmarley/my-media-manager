@@ -367,7 +367,7 @@ export const IngressTriagePreviewRow: React.FC<PreviewRowProps> = ({
             disabled={working}
             onClick={() => onAssign(item)}
             aria-label={`Assign ${item.file_name} manually`}
-            title="Pick the title by hand — the same dialog the flat queue list uses"
+            title="Pick the title by hand — the same dialog the one-list view uses"
           >
             <EditIcon fontSize="small" />
           </IconButton>

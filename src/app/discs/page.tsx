@@ -1,0 +1,304 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import {
+  Box, Button, Chip, CircularProgress, FormControl, FormControlLabel, IconButton, InputLabel, MenuItem,
+  Paper, Select, Stack, Switch, Tab, Tabs,
+  Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography,
+} from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import EditIcon from '@mui/icons-material/Edit';
+import DeleteIcon from '@mui/icons-material/Delete';
+import useDiscs from '@/hooks/catalog/useDiscs';
+import useTapes from '@/hooks/catalog/useTapes';
+import { deleteDisc } from '@/service/catalog/DiscCatalogService';
+import { deleteTape } from '@/service/catalog/TapeCatalogService';
+import { CatalogDisc } from '@/types/catalog/Disc.type';
+import { CatalogTape } from '@/types/catalog/Tape.type';
+import DiscEditDialog from './_components/DiscEditDialog';
+import TapeEditDialog from './_components/TapeEditDialog';
+import ConfirmDeleteDialog from './_components/ConfirmDeleteDialog';
+import { currentLoan, filterCurrentlyLent } from '@/utils/loanUtils';
+
+function LoanChip({ item }: { item: CatalogDisc | CatalogTape }) {
+  const loan = currentLoan(item);
+  if (!loan) return null;
+  const label = `Lent to ${loan.lentTo}${loan.since ? ` since ${loan.since}` : ''}`;
+  return <Chip label={label} size="small" color="secondary" variant="outlined" />;
+}
+import {
+  filterByStorageLocation, formatStorageLocation, listStorageLocations, NO_LOCATION,
+} from '@/utils/storageLocation';
+import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
+import EmptyState from '@/components/ui/EmptyState';
+import { PAGE_PURPOSE } from '@/components/shell/navConfig';
+
+export default function PhysicalMediaPage() {
+  const [tab, setTab] = useState<'discs' | 'tapes'>('discs');
+  const [needsRippingOnly, setNeedsRippingOnly] = useState(false);
+  const { discs: allDiscs, loading: discsLoading, error: discsError, refetch: refetchDiscs } = useDiscs();
+  const { tapes: allTapes, loading: tapesLoading, error: tapesError, refetch: refetchTapes } = useTapes();
+
+  const [lentOnly, setLentOnly] = useState(false);
+  const [locationFilter, setLocationFilter] = useState('');
+  const locations = listStorageLocations([...allDiscs, ...allTapes]);
+
+  const rippingDiscs = needsRippingOnly ? allDiscs.filter((d) => !d.linkedFileCount) : allDiscs;
+  const rippingTapes = needsRippingOnly ? allTapes.filter((t) => !t.linkedFileCount) : allTapes;
+  const locatedDiscs = filterByStorageLocation(rippingDiscs, locationFilter);
+  const locatedTapes = filterByStorageLocation(rippingTapes, locationFilter);
+  const discs = lentOnly ? filterCurrentlyLent(locatedDiscs) : locatedDiscs;
+  const tapes = lentOnly ? filterCurrentlyLent(locatedTapes) : locatedTapes;
+  const emptyNote = (kind: string, total: number, otherwise: string) => {
+    if (lentOnly) return `No ${kind} are lent out right now${needsRippingOnly ? ' that need ripping' : ''}.`;
+    if (locationFilter && total > 0) return `No ${kind} match these filters.`;
+    return needsRippingOnly
+      ? `Every catalogued ${kind.slice(0, -1)} has at least one linked file — nothing needs ripping.`
+      : otherwise;
+  };
+
+  const [discDialogOpen, setDiscDialogOpen] = useState(false);
+  const [editingDisc, setEditingDisc] = useState<CatalogDisc | null>(null);
+  const [deletingDisc, setDeletingDisc] = useState<CatalogDisc | null>(null);
+
+  const [tapeDialogOpen, setTapeDialogOpen] = useState(false);
+  const [editingTape, setEditingTape] = useState<CatalogTape | null>(null);
+  const [deletingTape, setDeletingTape] = useState<CatalogTape | null>(null);
+
+  return (
+    <PageContainer>
+      <PageHeader
+        title="Discs & Tapes"
+        subtitle={PAGE_PURPOSE.discs}
+      />
+
+      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+        <Tabs value={tab} onChange={(_, v) => setTab(v)}>
+          <Tab label={`Discs (${allDiscs.length})`} value="discs" />
+          <Tab label={`Tapes (${allTapes.length})`} value="tapes" />
+        </Tabs>
+        <Stack direction="row" spacing={2} alignItems="center">
+          <FormControl size="small" sx={{ minWidth: 180 }}>
+            <InputLabel id="location-filter-label">Location</InputLabel>
+            <Select
+              labelId="location-filter-label" label="Location" value={locationFilter}
+              onChange={(e) => setLocationFilter(e.target.value)}
+            >
+              <MenuItem value="">All locations</MenuItem>
+              <MenuItem value={NO_LOCATION}>No location</MenuItem>
+              {locations.map((l) => <MenuItem key={l.key} value={l.key}>{l.label}</MenuItem>)}
+            </Select>
+          </FormControl>
+          <FormControlLabel
+            control={<Switch size="small" checked={needsRippingOnly} onChange={(e) => setNeedsRippingOnly(e.target.checked)} />}
+            label="Needs ripping only"
+          />
+          <FormControlLabel
+            control={<Switch size="small" checked={lentOnly} onChange={(e) => setLentOnly(e.target.checked)} />}
+            label="Currently lent"
+          />
+          {tab === 'discs' ? (
+            <Button startIcon={<AddIcon />} onClick={() => { setEditingDisc(null); setDiscDialogOpen(true); }}>
+              New Disc
+            </Button>
+          ) : (
+            <Button startIcon={<AddIcon />} onClick={() => { setEditingTape(null); setTapeDialogOpen(true); }}>
+              New Tape
+            </Button>
+          )}
+        </Stack>
+      </Stack>
+
+      {tab === 'discs' && (
+        <Box>
+          {discsLoading && <CircularProgress size={20} />}
+          {discsError && <Typography color="error">{discsError}</Typography>}
+          {!discsLoading && !discsError && discs.length === 0 && (allDiscs.length === 0 ? (
+            <EmptyState
+              title="No discs yet"
+              description="Add the discs you own so you can see what is ripped and where each one is stored. A disc is also added when you rip it."
+              action={<Button variant="contained" onClick={() => { setEditingDisc(null); setDiscDialogOpen(true); }}>Add a disc</Button>}
+            />
+          ) : (
+            <Typography color="text.secondary">
+              {emptyNote('discs', allDiscs.length, 'No discs match these filters.')}
+            </Typography>
+          ))}
+          {discs.length > 0 && (
+            <TableContainer component={Paper} variant="outlined">
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Title</TableCell>
+                    <TableCell>Format</TableCell>
+                    <TableCell>Condition</TableCell>
+                    <TableCell>Region</TableCell>
+                    <TableCell>Location</TableCell>
+                    <TableCell />
+                    <TableCell align="right">Actions</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {discs.map((disc) => (
+                    <TableRow key={disc.id} hover>
+                      <TableCell>
+                        <Link href={`/discs/discs/${disc.id}`}>{disc.title}</Link>
+                      </TableCell>
+                      <TableCell>{disc.format ?? '—'}</TableCell>
+                      <TableCell>
+                        {disc.condition
+                          ? <Chip label={disc.condition} size="small" variant="outlined" />
+                          : '—'}
+                      </TableCell>
+                      <TableCell>{disc.regionCode ?? '—'}</TableCell>
+                      <TableCell>{formatStorageLocation(disc) || '—'}</TableCell>
+                      <TableCell>
+                        <Stack direction="row" spacing={0.5}>
+                          {!disc.linkedFileCount && (
+                            <Chip label="Unripped" size="small" color="warning" variant="outlined" />
+                          )}
+                          {disc.containsSpecialFeatures && (
+                            <Chip label="has extras" size="small" color="info" variant="outlined" />
+                          )}
+                          <LoanChip item={disc} />
+                        </Stack>
+                      </TableCell>
+                      <TableCell align="right">
+                        <Tooltip title="Edit">
+                          <IconButton size="small" onClick={() => { setEditingDisc(disc); setDiscDialogOpen(true); }}>
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title="Delete">
+                          <IconButton size="small" color="error" onClick={() => setDeletingDisc(disc)}>
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </Box>
+      )}
+
+      {tab === 'tapes' && (
+        <Box>
+          {tapesLoading && <CircularProgress size={20} />}
+          {tapesError && <Typography color="error">{tapesError}</Typography>}
+          {!tapesLoading && !tapesError && tapes.length === 0 && (allTapes.length === 0 ? (
+            <EmptyState
+              title="No tapes yet"
+              description="Add the VHS and Mini DV tapes you own so you can see which ones are digitized."
+              action={<Button variant="contained" onClick={() => { setEditingTape(null); setTapeDialogOpen(true); }}>Add a tape</Button>}
+            />
+          ) : (
+            <Typography color="text.secondary">
+              {emptyNote('tapes', allTapes.length, 'No tapes match these filters.')}
+            </Typography>
+          ))}
+          {tapes.length > 0 && (
+            <TableContainer component={Paper} variant="outlined">
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Title</TableCell>
+                    <TableCell>Type</TableCell>
+                    <TableCell>Label</TableCell>
+                    <TableCell>Brand</TableCell>
+                    <TableCell>Condition</TableCell>
+                    <TableCell>Location</TableCell>
+                    <TableCell />
+                    <TableCell align="right">Actions</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {tapes.map((tape) => (
+                    <TableRow key={tape.id} hover>
+                      <TableCell>
+                        <Link href={`/discs/tapes/${tape.id}`}>{tape.title}</Link>
+                      </TableCell>
+                      <TableCell>
+                        <Stack direction="row" spacing={0.5}>
+                          {tape.tapeType && <Chip label={tape.tapeType.toUpperCase()} size="small" />}
+                        </Stack>
+                      </TableCell>
+                      <TableCell sx={{ fontFamily: 'monospace' }}>{tape.tapeLabel ?? '—'}</TableCell>
+                      <TableCell>{tape.brand ?? '—'}</TableCell>
+                      <TableCell>
+                        {tape.condition
+                          ? <Chip label={tape.condition} size="small" variant="outlined" />
+                          : '—'}
+                      </TableCell>
+                      <TableCell>{formatStorageLocation(tape) || '—'}</TableCell>
+                      <TableCell>
+                        <Stack direction="row" spacing={0.5}>
+                          {!tape.linkedFileCount && (
+                            <Chip label="Unripped" size="small" color="warning" variant="outlined" />
+                          )}
+                          <LoanChip item={tape} />
+                        </Stack>
+                      </TableCell>
+                      <TableCell align="right">
+                        <Tooltip title="Edit">
+                          <IconButton size="small" onClick={() => { setEditingTape(tape); setTapeDialogOpen(true); }}>
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title="Delete">
+                          <IconButton size="small" color="error" onClick={() => setDeletingTape(tape)}>
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </Box>
+      )}
+
+      <DiscEditDialog
+        open={discDialogOpen}
+        disc={editingDisc}
+        onClose={() => setDiscDialogOpen(false)}
+        onSaved={() => refetchDiscs()}
+      />
+      <TapeEditDialog
+        open={tapeDialogOpen}
+        tape={editingTape}
+        onClose={() => setTapeDialogOpen(false)}
+        onSaved={() => refetchTapes()}
+      />
+      <ConfirmDeleteDialog
+        open={!!deletingDisc}
+        title="Delete disc?"
+        description={`"${deletingDisc?.title}" will be permanently removed from your catalog. Files linked to it are not deleted, just unlinked.`}
+        onClose={() => setDeletingDisc(null)}
+        onConfirm={async () => {
+          if (deletingDisc) {
+            await deleteDisc(deletingDisc.id);
+            await refetchDiscs();
+          }
+        }}
+      />
+      <ConfirmDeleteDialog
+        open={!!deletingTape}
+        title="Delete tape?"
+        description={`"${deletingTape?.title}" will be permanently removed from your catalog. Files linked to it are not deleted, just unlinked.`}
+        onClose={() => setDeletingTape(null)}
+        onConfirm={async () => {
+          if (deletingTape) {
+            await deleteTape(deletingTape.id);
+            await refetchTapes();
+          }
+        }}
+      />
+    </PageContainer>
+  );
+}

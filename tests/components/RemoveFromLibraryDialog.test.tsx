@@ -2,7 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import RemoveFromLibraryDialog from '../../src/app/dashboard/my-library/_components/detail/RemoveFromLibraryDialog';
+import RemoveFromLibraryDialog from '../../src/app/titles/_components/detail/RemoveFromLibraryDialog';
 
 describe('RemoveFromLibraryDialog', () => {
   it('does not render when closed', () => {

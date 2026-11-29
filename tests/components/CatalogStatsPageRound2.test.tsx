@@ -1,5 +1,5 @@
 /**
- * Round-2 QA probes for /dashboard/stats (issue #16, AC2).
+ * Round-2 QA probes for /stats (issue #16, AC2).
  *
  * CatalogStatsPage.test.tsx pins the happy path, the capped-list note and the
  * error panel. Still unproven after the rework:
@@ -15,7 +15,7 @@
  *
  * Issue #16 acceptance criteria -> the tests here:
  *
- *   AC2 "A `/dashboard/stats` page with summary tiles and simple charts (MUI
+ *   AC2 "A `/stats` page with summary tiles and simple charts (MUI
  *       or a light chart library already in use), linked from the nav."
  *       the page keeps its tiles when the catalog is empty
  *         -> tests/components/CatalogStatsPageRound2.test.tsx::StatsPage round-2 probes > labels every panel as empty instead of drawing empty charts
@@ -39,7 +39,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import StatsPage from '@/app/dashboard/stats/page';
+import StatsPage from '@/app/stats/page';
 import { CatalogStats } from '@/types/catalog/CatalogStats.type';
 
 const { getCatalogStats } = vi.hoisted(() => ({ getCatalogStats: vi.fn() }));

@@ -5,7 +5,7 @@ proposal against the file itself: it samples frames, has a local vision model re
 for episodes matches about ten minutes of dialogue against the season's TMDB synopses.
 
 It is advisory. The result is stored on the queue item (`parsed_info["content_verification"]`) and shown in
-Queue & Review; it never changes a status, a match or a path.
+Inbox; it never changes a status, a match or a path.
 
 ## What it checks
 

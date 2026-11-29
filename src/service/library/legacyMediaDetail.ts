@@ -11,7 +11,7 @@ import {
   getMediaId,
   getMediaType,
   LibraryMedia,
-} from '@/app/dashboard/my-library/_components/libraryHelpers';
+} from '@/app/titles/_components/libraryHelpers';
 import { CatalogDisc } from '@/types/catalog/Disc.type';
 import { CatalogMovie } from '@/types/catalog/Movie.type';
 import { CatalogSeries } from '@/types/catalog/Series.type';

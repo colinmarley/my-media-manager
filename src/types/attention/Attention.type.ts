@@ -10,6 +10,7 @@ export type AttentionKind =
   | 'needs_review'
   | 'missing_file'
   | 'no_disc_link'
+  | 'name_check'
   | 'unprobed'
   | 'unripped_disc';
 
@@ -17,7 +18,7 @@ export type AttentionSubjectType = 'media_file' | 'queue_item' | 'disc' | 'title
 
 export type AttentionSeverity = 'high' | 'medium' | 'low';
 
-/** GET /api/attention/summary. `total` leaves out `unprobed` and `unripped_disc`. */
+/** GET /api/attention/summary. `total` leaves out `name_check`, `unprobed` and `unripped_disc`. */
 export interface AttentionSummary {
   counts: Record<AttentionKind, number>;
   total: number;

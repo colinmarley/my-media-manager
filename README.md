@@ -31,8 +31,8 @@ the open internet.
   database with the files on disk (new, moved, missing), probes codecs and
   resolution, and flags naming or layout problems. A mount guard stops an
   unmounted share from being read as an empty library.
-- **Disc ripping and tape ingest** screens (`/admin/disc-ripper`,
-  `/admin/tape-ingest`). Ripping is done by the companion disc-ripper-service.
+- **Disc ripping and tape ingest** screens (`/rip`,
+  `/tape`). Ripping is done by the companion disc-ripper-service.
 - **Poster cache** on a persistent volume, so artwork keeps working offline.
 - **Stats and an "attention" list** of things that need a decision.
 - **Mobile API** (bearer tokens) for the companion phone app, including a
