@@ -1,9 +1,4 @@
-/**
- * CRUD helpers for the physical tape catalog — mirrors DiscCatalogService.ts.
- * 'tapes' isn't in CatalogService's CATALOG_COLLECTIONS set, so that
- * generic class would route tape requests to /api/data/tapes instead of
- * /api/catalog/tapes; this dedicated service avoids that trap entirely.
- */
+/** CRUD helpers for the physical tape catalog; mirrors DiscCatalogService.ts. */
 import { api } from '../api/apiClient';
 import { CatalogTape } from '../../types/catalog/Tape.type';
 
@@ -30,4 +25,9 @@ export async function updateTape(id: string, data: Partial<CatalogTape>): Promis
 
 export async function deleteTape(id: string): Promise<void> {
   await api.delete(`/api/catalog/tapes/${id}`);
+}
+
+/** Change only the fields given; everything else on the record is kept. */
+export async function mergeTape(id: string, data: Partial<CatalogTape>): Promise<CatalogTape> {
+  return api.put<CatalogTape>(`/api/catalog/tapes/${encodeURIComponent(id)}?merge=true`, data);
 }
