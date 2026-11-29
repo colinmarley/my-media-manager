@@ -464,3 +464,44 @@ def suggestion_counts(index: CoverageIndex, release: Any) -> Dict[str, int]:
     groups = suggest_files(index, release)
     files = [entry for group in groups for entry in group["files"]]
     return {"candidates": len(files), "preselected": sum(1 for entry in files if entry["preselected"])}
+
+
+def release_rows(index: CoverageIndex) -> List[Dict[str, Any]]:
+    """One entry per release for ``GET /coverage?per_release=true``: what it
+    holds, how much of each title is linked, and what is missing.
+
+    ``missing`` adds up the gaps that can be counted (a movie with no linked
+    file is one; a season is its expected episodes minus those linked). A
+    series target whose episode count is not known adds nothing and is
+    counted in ``unknownTargets`` instead. Each entry carries ``Target``
+    objects under ``targets``; the caller resolves their titles.
+    """
+    rows: List[Dict[str, Any]] = []
+    for release in index.releases:
+        targets = []
+        missing = unknown = 0
+        for target in index.release_targets.get(release.id, []):
+            progress = index.target_progress(release.id, target)
+            gap = None
+            if progress["expected"]:
+                gap = max(progress["expected"] - progress["have"], 0)
+                missing += gap
+            else:
+                unknown += 1
+            targets.append({"target": target, **progress, "missing": gap})
+        discs = index.discs_by_release.get(release.id, [])
+        disc_states = [index.disc_state(d) for d in discs]
+        rows.append({
+            "release": release,
+            "state": index.release_state(release),
+            "discCount": len(discs),
+            "unrippedDiscCount": disc_states.count(DISC_UNRIPPED),
+            "skippedDiscCount": disc_states.count(DISC_SKIPPED),
+            "incompleteSet": index.is_incomplete_set(release),
+            "linkedFileCount": len(index.files_by_release.get(release.id, [])),
+            "missing": missing,
+            "unknownTargets": unknown,
+            "targets": targets,
+            **suggestion_counts(index, release),
+        })
+    return rows

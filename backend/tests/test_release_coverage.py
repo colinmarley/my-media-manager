@@ -385,3 +385,52 @@ def test_a_file_is_offered_once_when_two_targets_overlap():
     groups = rc.suggest_files(index, index.releases[0])
     assert [[e["row"].id for e in g["files"]] for g in groups] == [["e1"], ["e2"]]
     assert rc.suggestion_counts(index, index.releases[0]) == {"candidates": 2, "preselected": 2}
+
+
+# ---------------------------------------------------------------------------
+# Per-release rows (GET /coverage?per_release=true)
+# ---------------------------------------------------------------------------
+
+def test_release_rows_count_what_is_missing_per_title():
+    index = CoverageIndex(
+        discs=[disc("d1", "box", format="DVD"), disc("d2", "box", format="DVD"), disc("bd", "combo"),
+               disc("dvd", "combo", format="DVD", rip_intent="skip")],
+        releases=[release("box", packaging="box_set", expected_disc_count=4), release("combo"), release("empty")],
+        contents=[content("box", "series", "s1", season=1), content("box", "series", "s2"),
+                  content("combo", "movie", "m1")],
+        series=[series("s1", seasons={1: 22}), series("s2")],
+        files=[
+            *[episode_file(f"e{n}", "s1", 1, n, release_id="box") for n in range(1, 19)],
+            episode_file("e19", "s1", 1, 19),            # unlinked: a candidate
+            movie_file("m1-hd", "m1"),                    # unlinked: a candidate
+        ],
+    )
+    rows = {row["release"].id: row for row in rc.release_rows(index)}
+
+    box = rows["box"]
+    assert box["state"] == "partial"
+    assert (box["missing"], box["unknownTargets"]) == (4, 1)   # 22 - 18; s2 has no episode count
+    season, whole = box["targets"]
+    assert (season["target"], season["have"], season["expected"], season["missing"]) == (Target("series", "s1", 1), 18, 22, 4)
+    assert (whole["expected"], whole["missing"]) == (None, None)
+    assert (box["discCount"], box["incompleteSet"], box["unrippedDiscCount"]) == (2, True, 0)
+    assert box["linkedFileCount"] == 18
+    assert (box["candidates"], box["preselected"]) == (1, 1)
+
+    combo = rows["combo"]
+    assert (combo["state"], combo["missing"], combo["unknownTargets"]) == ("none", 1, 0)
+    assert (combo["unrippedDiscCount"], combo["skippedDiscCount"]) == (1, 1)
+    assert (combo["candidates"], combo["preselected"]) == (1, 1)
+
+    empty = rows["empty"]
+    assert (empty["state"], empty["missing"], empty["targets"], empty["discCount"]) == ("none", 0, [], 0)
+
+
+def test_release_rows_a_complete_release_misses_nothing():
+    index = CoverageIndex(
+        discs=[disc("d1", "r1")], releases=[release("r1")], contents=[content("r1", "movie", "m1")],
+        files=[movie_file("f", "m1", disc_id="d1", release_id="r1")],
+    )
+    (row,) = rc.release_rows(index)
+    assert (row["state"], row["missing"], row["candidates"]) == ("complete", 0, 0)
+    assert row["targets"][0]["satisfied"] is True

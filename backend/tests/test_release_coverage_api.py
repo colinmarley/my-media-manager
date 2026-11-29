@@ -252,6 +252,37 @@ class TestCoverageEndpoint:
         await ac.post("/api/catalog/releases", json={**SEASON, "expectedDiscCount": 4})
         assert (await ac.get("/api/catalog/coverage")).json()["releases"]["incompleteSets"] == 1
 
+    @pytest.mark.asyncio
+    async def test_per_release_rows_say_what_each_release_is_missing(self, stack):
+        ac, _ = stack
+        combo = (await ac.post("/api/catalog/releases", json=COMBO)).json()
+        season = (await ac.post("/api/catalog/releases", json={**SEASON, "expectedDiscCount": 3})).json()
+        await ac.post(f"/api/catalog/releases/{season['id']}/link-files", json={"fileIds": ["s3e1", "s3e2"]})
+
+        plain = (await ac.get("/api/catalog/coverage")).json()
+        assert "perRelease" not in plain  # unchanged without the parameter
+
+        body = (await ac.get("/api/catalog/coverage", params={"per_release": "true"})).json()
+        assert body["releases"] == plain["releases"]
+        rows = {row["id"]: row for row in body["perRelease"]}
+        assert set(rows) == {combo["id"], season["id"]}
+
+        box = rows[season["id"]]
+        assert (box["title"], box["packaging"], box["state"]) == ("Seinfeld: Season 3", "box_set", "partial")
+        assert (box["missing"], box["unknownTargets"], box["linkedFileCount"]) == (1, 0, 2)
+        assert (box["discCount"], box["expectedDiscCount"], box["incompleteSet"]) == (2, 3, True)
+        assert (box["candidates"], box["preselected"]) == (1, 1)  # s3e3
+        assert box["contents"] == [{
+            "mediaType": "series", "mediaId": SEINFELD, "title": "Seinfeld", "seasonNumber": 3,
+            "episodeStart": None, "episodeEnd": None, "have": 2, "expected": 3, "satisfied": False, "missing": 1,
+        }]
+
+        alien = rows[combo["id"]]
+        assert (alien["state"], alien["missing"], alien["unrippedDiscCount"], alien["skippedDiscCount"]) == ("none", 1, 1, 1)
+        assert (alien["candidates"], alien["preselected"]) == (2, 1)
+        assert alien["contents"][0]["title"] == "Alien"
+        assert "imageFiles" not in alien
+
 
 @integration
 class TestFileSuggestions:
