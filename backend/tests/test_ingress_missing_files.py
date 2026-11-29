@@ -249,6 +249,67 @@ async def test_clear_closes_gone_rows_and_keeps_a_file_that_came_back(tmp_path):
         await engine.dispose()
 
 
+def _watcher_file(path, ingest):
+    from services.file_watcher_service import QueuedIngressFile
+
+    return QueuedIngressFile(
+        file_path=os.fspath(path), file_name=path.name, ingress_path=os.fspath(ingest),
+        detected_at=1.0, queued_at=2.0, file_size=1, last_event_type="created",
+    )
+
+
+@integration
+@pytest.mark.integration
+async def test_a_file_that_returns_after_being_cleared_is_queued_again(tmp_path):
+    ingest = tmp_path / "ingest"
+    ingest.mkdir()
+    (ingest / "here.mkv").write_bytes(b"x")
+    wanderer = ingest / "wanderer.mkv"
+    ignored = ingest / "ignored.mkv"
+    ignored.write_bytes(b"x")
+    engine, sessions = await _database()
+    try:
+        async with sessions() as session:
+            session.add_all([
+                _row("wanderer", wanderer, ingest),
+                _row("ignored", ignored, ingest, status=QUEUE_IGNORED),
+            ])
+            await session.commit()
+        service = IngressQueueService(db_session_factory=sessions)
+        await service.load_persisted_paths()
+        assert await service.clear_missing_items() == {"cleared": 1}
+        wanderer.write_bytes(b"x")
+
+        # Same process: the cleared path is queued again under its row's id.
+        again = service.add_from_watcher(_watcher_file(wanderer, ingest))
+        assert again is not None and again.id == "wanderer" and again.status == QUEUE_PENDING
+        # A file a person chose to ignore stays ignored.
+        assert service.add_from_watcher(_watcher_file(ignored, ingest)) is None
+
+        # After a restart the index is rebuilt from the table and says the same.
+        restarted = IngressQueueService(db_session_factory=sessions)
+        await restarted.load_persisted_paths()
+        after_restart = restarted.add_from_watcher(_watcher_file(wanderer, ingest))
+        assert after_restart is not None and after_restart.id == "wanderer"
+        assert restarted.add_from_watcher(_watcher_file(ignored, ingest)) is None
+
+        # The same holds when a list view has loaded the closed rows back into memory.
+        async with sessions() as session:
+            session.add(_row("wanderer-2", ingest / "wanderer2.mkv", ingest))
+            await session.commit()
+        viewed = IngressQueueService(db_session_factory=sessions)
+        await viewed.load_persisted_paths()
+        await viewed.clear_missing_items()
+        (ingest / "wanderer2.mkv").write_bytes(b"x")
+        assert await viewed.hydrate_item("wanderer-2") is not None
+        assert await viewed.hydrate_item("ignored") is not None
+        back = viewed.add_from_watcher(_watcher_file(ingest / "wanderer2.mkv", ingest))
+        assert back is not None and back.status == QUEUE_PENDING and back.last_error is None
+        assert viewed.add_from_watcher(_watcher_file(ignored, ingest)).status == QUEUE_IGNORED
+    finally:
+        await engine.dispose()
+
+
 @integration
 @pytest.mark.integration
 async def test_gone_rows_are_left_out_of_the_grouped_listing(tmp_path):

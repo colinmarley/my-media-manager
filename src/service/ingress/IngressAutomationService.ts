@@ -25,6 +25,12 @@ export interface StartWatcherOptions {
   processExistingFiles?: boolean;
 }
 
+/** Open rows whose file is no longer in the ingest folder. `items` is capped; `total` is not. */
+export interface MissingQueueFiles {
+  total: number;
+  items: Array<{ id: string; file_path: string; file_name: string; status: string; missing_since: string | null }>;
+}
+
 export interface IngressQueueStatus {
   total: number;
   counts: Record<string, number>;
@@ -499,6 +505,38 @@ class IngressAutomationService {
       method: 'POST',
       body: JSON.stringify({ itemId, classification }),
     });
+    return result.data;
+  }
+
+  /** Set a file aside (status `dismissed`). Retry brings it back. */
+  async dismissItem(itemId: string): Promise<IngressQueueItem> {
+    const result = await this.request('/queue/dismiss', {
+      method: 'POST',
+      body: JSON.stringify({ itemId }),
+    });
+    return result.data;
+  }
+
+  /** Open rows whose file is no longer in the ingest folder. */
+  async getMissingFiles(limit = 200): Promise<MissingQueueFiles> {
+    const result = await this.request(`/queue/missing?limit=${limit}`);
+    return result.data;
+  }
+
+  /**
+   * Check every open row against the disk now. `quick` skips closing the rows whose file is
+   * already in the library, which needs a walk of the whole library.
+   */
+  async checkMissingFiles(quick = false): Promise<Record<string, number>> {
+    const result = await this.request(
+      `/queue/missing/check${quick ? '?closeMoved=false' : ''}`, { method: 'POST' }, 120000,
+    );
+    return result.data;
+  }
+
+  /** Close every open row whose file is gone. No file is touched. */
+  async clearMissingFiles(): Promise<{ cleared: number }> {
+    const result = await this.request('/queue/missing/clear', { method: 'POST' }, 120000);
     return result.data;
   }
 

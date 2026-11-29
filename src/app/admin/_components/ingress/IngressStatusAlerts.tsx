@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { Alert } from '@mui/material';
 import { HealthAndSafety } from '@mui/icons-material';
 import type {
@@ -47,8 +48,8 @@ const IngressStatusAlerts: React.FC<Props> = ({ error, statusMessage, watcher, q
           return (
             <Alert severity="warning" sx={{ mb: 2 }}>
               <strong>{backlog} file{backlog !== 1 ? 's' : ''} waiting</strong>
-              {needsReview > 0 && ` (${needsReview} need manual review)`} — watcher is stopped.
-              Start the watcher below to resume processing.
+              {needsReview > 0 && ` (${needsReview} need your review)`}, and the watcher is stopped.{' '}
+              <Link href="/settings?tab=ingest">Start it in Settings</Link> to resume processing.
             </Alert>
           );
         }
@@ -63,10 +64,6 @@ const IngressStatusAlerts: React.FC<Props> = ({ error, statusMessage, watcher, q
         return null;
       })()}
 
-      <Alert severity="info" sx={{ mb: 3 }}>
-        High-confidence matches are auto-assigned and organized. Items below threshold appear as
-        &ldquo;needs_review&rdquo; for manual action here.
-      </Alert>
     </>
   );
 };

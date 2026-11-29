@@ -70,6 +70,10 @@ QUEUE_IGNORED = "ignored"
 # A person said "not now" to this file. Unlike `failed` nothing went wrong, and
 # unlike `ignored` it is not final: Retry puts it back in the queue.
 QUEUE_DISMISSED = "dismissed"
+# Path-index marker only, never a row status: the row was closed because its file left
+# the ingest folder. Nobody chose to ignore that file, so if one turns up at the path
+# again it is queued as new (an `ignored` path stays ignored).
+PATH_INDEX_GONE = "gone"
 QUEUE_ACTIVE_STATUSES = {QUEUE_PENDING, QUEUE_PROCESSING, QUEUE_AUTO_ASSIGNED}
 QUEUE_TERMINAL_STATUSES = {QUEUE_COMPLETED, QUEUE_IGNORED}
 QUEUE_ALL_STATUSES = (
@@ -342,8 +346,15 @@ class IngressQueueService:
             existing_id = self.path_to_item_id.get(queued_file.file_path)
             if existing_id is not None:
                 existing_item = self.items_by_id[existing_id]
-                if existing_item.status == QUEUE_IGNORED and queued_file.file_path not in self.rip_expected_paths:
+                closed_as_gone = existing_item.last_error == self.MISSING_CLEARED_NOTE
+                if (
+                    existing_item.status == QUEUE_IGNORED
+                    and not closed_as_gone
+                    and queued_file.file_path not in self.rip_expected_paths
+                ):
                     # A reviewer decided to ignore this file; seeing it again doesn't undo that.
+                    # (A row closed because its file had left the folder is different: nobody
+                    # ignored that file, so it is queued again below.)
                     logger.info("Ignored ingress file re-detected; leaving it ignored", item_id=existing_id,
                                 file_path=queued_file.file_path)
                     return existing_item
@@ -922,11 +933,22 @@ class IngressQueueService:
         async with self.db_session_factory() as session:
             rows = (
                 await session.execute(
-                    select(DBIngressQueueItem.file_path, DBIngressQueueItem.id, DBIngressQueueItem.status)
+                    select(
+                        DBIngressQueueItem.file_path, DBIngressQueueItem.id, DBIngressQueueItem.status,
+                        DBIngressQueueItem.last_error,
+                    )
                     .order_by(DBIngressQueueItem.queued_at, DBIngressQueueItem.id)
                 )
             ).all()
-        index = {str(path): (str(row_id), str(status)) for path, row_id, status in rows}  # later rows win
+        index = {  # later rows win
+            str(path): (
+                str(row_id),
+                PATH_INDEX_GONE
+                if status == QUEUE_IGNORED and last_error == self.MISSING_CLEARED_NOTE
+                else str(status),
+            )
+            for path, row_id, status, last_error in rows
+        }
         with self.lock:
             for path, entry in index.items():
                 self.persisted_paths.setdefault(path, entry)  # a live save since startup is newer
@@ -3394,14 +3416,14 @@ class IngressQueueService:
                         last_error=self.MISSING_CLEARED_NOTE,
                         proposed_path=None,
                         processed_at=now,
+                        file_missing_since=None,
                     )
                 )
             await session.commit()
         with self.lock:
             for row_id, file_path in rows:
                 self._forget_item(str(row_id))
-                if file_path in self.persisted_paths:
-                    self.persisted_paths[file_path] = (str(row_id), QUEUE_IGNORED)
+                self.persisted_paths[file_path] = (str(row_id), PATH_INDEX_GONE)
         logger.info("Ingress rows for missing files cleared", cleared=len(ids))
         return {"cleared": len(ids)}
 

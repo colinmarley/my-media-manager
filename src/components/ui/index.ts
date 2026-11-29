@@ -8,5 +8,7 @@ export { default as DataTable } from './DataTable';
 export type { DataTableProps } from './DataTable';
 export { default as FileTechChips, fileTechLabels, formatAudioChannels } from './FileTechChips';
 export type { FileTech, FileTechChipsProps } from './FileTechChips';
+export { default as ConfirmDialog } from './ConfirmDialog';
+export type { ConfirmDialogProps } from './ConfirmDialog';
 export { default as EmptyState } from './EmptyState';
 export type { EmptyStateProps } from './EmptyState';

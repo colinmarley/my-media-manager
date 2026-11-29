@@ -5,11 +5,22 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Box, Tab, Tabs } from '@mui/material';
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
 import IngestSettingsTab from './_components/IngestSettingsTab';
+import IngestWatcherSection from './_components/IngestWatcherSection';
 import TapeSettingsTab from './_components/TapeSettingsTab';
 import LibraryNamingTab from './_components/LibraryNamingTab';
 
+/** The watcher's on/off switch, then the settings it runs with. */
+function IngestPanel() {
+  return (
+    <>
+      <IngestWatcherSection />
+      <IngestSettingsTab />
+    </>
+  );
+}
+
 const SETTINGS_TABS = [
-  { value: 'ingest', label: 'Ingest', Panel: IngestSettingsTab },
+  { value: 'ingest', label: 'Ingest', Panel: IngestPanel },
   { value: 'tape', label: 'Tape', Panel: TapeSettingsTab },
   { value: 'library', label: 'Library & Naming', Panel: LibraryNamingTab },
 ] as const;

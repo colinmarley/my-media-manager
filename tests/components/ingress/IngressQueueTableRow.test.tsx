@@ -91,7 +91,7 @@ describe('IngressQueueTableRow', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Assign manually' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark done' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Dismiss / mark failed' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Reset files back to encoded for retest' })
     ).not.toBeInTheDocument();
@@ -139,7 +139,7 @@ describe('IngressQueueTableRow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     fireEvent.click(screen.getByRole('button', { name: 'Assign manually' }));
     fireEvent.click(screen.getByRole('button', { name: 'Mark done' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss / mark failed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 
     expect(props.onRetry).toHaveBeenCalledWith('row-1');
     expect(props.onAssign).toHaveBeenCalledWith(['row-1']);

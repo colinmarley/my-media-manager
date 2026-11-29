@@ -80,7 +80,7 @@ const IngressQueueCard: React.FC<Props> = ({
   <Card>
     <CardContent>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 2 }}>
-        <Typography variant="h6">Queue Items</Typography>
+        <Typography variant="h6">Files</Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
           <Typography variant="caption" color="text.secondary">
             {selectedQueueItemIds.length > 0
@@ -135,7 +135,7 @@ const IngressQueueCard: React.FC<Props> = ({
             onClick={onBulkReject}
             disabled={working || selectedRejectCount === 0}
           >
-            Reject Selected
+            Dismiss Selected
           </Button>
           <Button
             size="small"

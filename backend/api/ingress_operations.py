@@ -704,12 +704,21 @@ async def list_missing_ingress_items(req: Request, limit: int = Query(default=20
 
 
 @router.post("/queue/missing/check")
-async def check_missing_ingress_items(req: Request):
-    """Check every open row against the disk now, and close the ones already in the library."""
+async def check_missing_ingress_items(
+    req: Request,
+    close_moved: bool = Query(default=True, alias="closeMoved"),
+):
+    """Check every open row against the disk now.
+
+    With ``closeMoved`` (the default) rows whose file is already in the library are closed
+    too; that walks the library, so the quick check a page runs on opening turns it off.
+    """
     queue_service = req.app.state.ingress_queue_service
     summary = await queue_service.sweep_missing_files()
-    moved = await queue_service.close_moved_items()
-    summary["closed_in_library"] = moved.get("closed", 0)
+    summary["closed_in_library"] = 0
+    if close_moved:
+        moved = await queue_service.close_moved_items()
+        summary["closed_in_library"] = moved.get("closed", 0)
     summary["missing"] = (await queue_service.list_missing_items(limit=0))["total"]
     return {
         "success": True,

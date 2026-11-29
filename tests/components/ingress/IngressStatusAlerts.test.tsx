@@ -75,7 +75,8 @@ describe('IngressStatusAlerts', () => {
 
     expect(backlogAlerts).toHaveLength(1);
     expect(backlogAlerts[0]).toHaveTextContent('3 files waiting');
-    expect(backlogAlerts[0]).toHaveTextContent('(1 need manual review)');
+    expect(backlogAlerts[0]).toHaveTextContent('(1 need your review)');
+    expect(screen.getByRole('link', { name: 'Start it in Settings' })).toHaveAttribute('href', '/settings?tab=ingest');
   });
 
   it('switches to an informational backlog summary while the watcher is running', () => {
@@ -97,7 +98,7 @@ describe('IngressStatusAlerts', () => {
     expect(screen.queryByText(/watcher is stopped/i)).not.toBeInTheDocument();
   });
 
-  it('keeps the auto-assignment explanation visible when the queue is empty', () => {
+  it('shows nothing when the queue is empty and nothing is wrong', () => {
     render(
       <IngressStatusAlerts
         error={null}
@@ -108,7 +109,6 @@ describe('IngressStatusAlerts', () => {
       />
     );
 
-    expect(screen.getByText(/high-confidence matches are auto-assigned/i)).toBeInTheDocument();
-    expect(screen.queryByText(/waiting/i)).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
   });
 });
