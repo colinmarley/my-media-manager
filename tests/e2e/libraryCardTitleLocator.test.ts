@@ -15,8 +15,8 @@ import { describe, expect, it } from 'vitest';
  */
 
 const ROOT = path.resolve(__dirname, '../..');
-const TITLE_CARD = path.join(ROOT, 'src/app/dashboard/my-library/_components/TitleCard.tsx');
-const LIBRARY_PAGE = path.join(ROOT, 'src/app/dashboard/my-library/page.tsx');
+const TITLE_CARD = path.join(ROOT, 'src/app/titles/_components/TitleCard.tsx');
+const LIBRARY_PAGE = path.join(ROOT, 'src/app/titles/page.tsx');
 // The app shell's nav hrefs live in its config, not in the root layout.
 const SHELL = path.join(ROOT, 'src/components/shell/navConfig.ts');
 const TITLE_TEST_ID = 'data-testid="library-card-title"';
@@ -35,7 +35,7 @@ describe('the library card title lookup the smoke walkthrough depends on (issue 
     expect(cardSource).toMatch(/component=\{Link\}\s+href=\{href\}/);
     const pageSource = readFileSync(LIBRARY_PAGE, 'utf-8');
     expect(pageSource).toContain('<TitleCard');
-    expect(pageSource).toMatch(/href=\{`\/dashboard\/my-library\/\$\{item\.mediaType\}\//);
+    expect(pageSource).toMatch(/href=\{`\/titles\/\$\{item\.mediaType\}\//);
   });
 
   it('marks exactly one element in the card as the title', () => {
@@ -49,11 +49,11 @@ describe('the library card title lookup the smoke walkthrough depends on (issue 
   });
 
   it('does not let the app shell nav match the smoke card locator', () => {
-    // The locator is a[href^="/dashboard/my-library/"]; a trailing slash in the nav href
+    // The locator is a[href^="/titles/"]; a trailing slash in the nav href
     // would put the shell link first in DOM order on every dashboard page.
     const shellSource = readFileSync(SHELL, 'utf-8');
-    expect(shellSource).toMatch(/href: '\/dashboard\/my-library'/);
-    expect(shellSource).not.toMatch(/href: '\/dashboard\/my-library\/'/);
+    expect(shellSource).toMatch(/href: '\/titles'/);
+    expect(shellSource).not.toMatch(/href: '\/titles\/'/);
   });
 });
 
@@ -78,9 +78,9 @@ describe('the library card guards fail when the card structure changes', () => {
 
   it('catches a trailing slash on the shell nav href', () => {
     const mutated = readFileSync(SHELL, 'utf-8').replace(
-      "href: '/dashboard/my-library'",
-      "href: '/dashboard/my-library/'",
+      "href: '/titles'",
+      "href: '/titles/'",
     );
-    expect(mutated).toMatch(/href: '\/dashboard\/my-library\/'/);
+    expect(mutated).toMatch(/href: '\/titles\/'/);
   });
 });

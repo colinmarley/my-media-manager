@@ -1,5 +1,5 @@
 /**
- * The To-Do page (/organize/todo) against a stubbed `fetch`: kind tabs with counts, search,
+ * The To-Do page (/todo) against a stubbed `fetch`: kind tabs with counts, search,
  * the rename flow (single and bulk), dismiss + undo, clearing a flag, and the empty and
  * unsupported states.
  */
@@ -12,7 +12,7 @@ const nav = vi.hoisted(() => ({ search: '', replace: vi.fn() }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: nav.replace, refresh: vi.fn(), prefetch: vi.fn() }),
   useSearchParams: () => new URLSearchParams(nav.search),
-  usePathname: () => '/organize/todo',
+  usePathname: () => '/todo',
 }));
 
 vi.mock('next/link', () => ({
@@ -21,7 +21,7 @@ vi.mock('next/link', () => ({
   )),
 }));
 
-import TodoRoute from '@/app/organize/todo/page';
+import TodoRoute from '@/app/todo/page';
 import { NotificationProvider } from '@/context/NotificationContext';
 import { resetAttentionSummaryStore } from '@/hooks/attention/useAttentionSummary';
 import type { AttentionItem, AttentionSummary } from '@/types/attention/Attention.type';
@@ -118,14 +118,14 @@ describe('To-Do page', () => {
 
     const table = await screen.findByRole('table', { name: 'Needs renaming' });
     expect(within(table).getByRole('rowheader', { name: /Rename inception.mkv/ })).toBeInTheDocument();
-    expect(within(table).getByRole('link', { name: 'Inception' })).toHaveAttribute('href', '/dashboard/my-library/movie/m1?tab=files');
+    expect(within(table).getByRole('link', { name: 'Inception' })).toHaveAttribute('href', '/titles/movie/m1?tab=files');
     expect(within(table).getByText('Movies/Heat (1995)/Heat (1995).mkv')).toBeInTheDocument();
     expect(within(table).getByText('4.0 GB')).toBeInTheDocument();
     expect(calls().some((c) => c.url.includes('kind=needs_rename'))).toBe(true);
     expect(screen.getByText(/Last checked/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Needs a second look/ }));
-    expect(nav.replace).toHaveBeenCalledWith('/organize/todo?kind=needs_review', { scroll: false });
+    expect(nav.replace).toHaveBeenCalledWith('/todo?kind=needs_review', { scroll: false });
   });
 
   it('filters the list by title or file name', async () => {
@@ -146,7 +146,7 @@ describe('To-Do page', () => {
     const before = { items: itemLoads(), summary: summaryLoads() };
 
     fireEvent.click(screen.getByRole('button', { name: 'Rename: Rename inception.mkv' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Rename to canonical name' });
+    const dialog = await screen.findByRole('dialog', { name: 'Rename to standard name' });
     expect(await within(dialog).findByText('f1-new.mkv')).toBeInTheDocument();
     expect(calls().some((c) => c.url.includes('/media-files/f1/rename-canonical?dryRun=true'))).toBe(true);
     expect(calls().some((c) => c.url.includes('dryRun=false'))).toBe(false);
@@ -167,7 +167,7 @@ describe('To-Do page', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all files' }));
     fireEvent.click(screen.getByRole('button', { name: 'Rename selected (2)' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Rename to canonical name' });
+    const dialog = await screen.findByRole('dialog', { name: 'Rename to standard name' });
     expect(await within(dialog).findByText('Target exists')).toBeInTheDocument();
     expect(within(dialog).getByText('Will rename')).toBeInTheDocument();
 
@@ -292,6 +292,6 @@ describe('To-Do page', () => {
 
     const chip = screen.getByRole('button', { name: /Showing only Inception/ });
     fireEvent.click(within(chip).getByTestId('CancelIcon'));
-    expect(nav.replace).toHaveBeenCalledWith('/organize/todo', { scroll: false });
+    expect(nav.replace).toHaveBeenCalledWith('/todo', { scroll: false });
   });
 });

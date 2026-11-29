@@ -23,6 +23,7 @@ export const ATTENTION_KIND_KEYS: AttentionKind[] = [
   'needs_review',
   'missing_file',
   'no_disc_link',
+  'name_check',
   'unprobed',
   'unripped_disc',
 ];

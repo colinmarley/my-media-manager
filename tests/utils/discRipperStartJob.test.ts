@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   assignedEpisodeNumbers, buildStartJobRequest, episodeRangeName, episodeValue, previewFilenames, rangeEnd,
   startJobBlocker, suggestedRangeEnd, type StartJobInput,
-} from '@/app/admin/disc-ripper/_components/discRipperUtils';
-import { discSavePlan, nextDiscNumber } from '@/app/admin/disc-ripper/_components/DiscCatalogLinkPanel';
+} from '@/app/rip/_components/discRipperUtils';
+import { discSavePlan, nextDiscNumber } from '@/app/rip/_components/DiscCatalogLinkPanel';
 
 const base: StartJobInput = {
   discType: 'dvd',

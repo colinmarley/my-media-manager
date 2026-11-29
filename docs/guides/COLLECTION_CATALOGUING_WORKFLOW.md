@@ -36,8 +36,8 @@ item to have been ripped yet, and it works from anywhere on your tailnet.
 
 ### 2. Rip it later, at the machine with the drive
 
-Ripping only happens from this web app, at `/admin/disc-ripper` (discs) or
-`/admin/tape-ingest` (tapes), and only on the machine physically hosting the
+Ripping only happens from this web app, at `/rip` (discs) or
+`/tape` (tapes), and only on the machine physically hosting the
 optical drive / capture hardware (see `disc-ripper-service`'s own setup
 docs — it's not portable to another machine).
 

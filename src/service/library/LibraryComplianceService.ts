@@ -37,10 +37,11 @@ class LibraryComplianceService {
     return payload.data;
   }
 
-  async startScan(libraryPath: string, mediaType: 'movie' | 'series' = 'movie'): Promise<{ scanId: string }> {
+  /** Checks the library folder of one media type (the server knows where it is). */
+  async startScan(mediaType: string): Promise<{ scanId: string }> {
     return this.request<{ scanId: string; libraryPath: string; status: string }>('/scan', {
       method: 'POST',
-      body: JSON.stringify({ libraryPath, mediaType }),
+      body: JSON.stringify({ mediaType }),
     });
   }
 
@@ -132,8 +133,8 @@ class LibraryComplianceService {
     });
   }
 
-  async bulkApply(findingIds: string[]): Promise<void> {
-    await this.request('/bulk/apply', {
+  async bulkApply(findingIds: string[]): Promise<{ total: number; successful: number; failed: number }> {
+    return this.request<{ total: number; successful: number; failed: number }>('/bulk/apply', {
       method: 'POST',
       body: JSON.stringify({ findingIds }),
     });
@@ -141,15 +142,6 @@ class LibraryComplianceService {
 
   async getSummary(): Promise<ComplianceSummary> {
     return this.request<ComplianceSummary>('/summary');
-  }
-
-  async dismissAllFindings(): Promise<void> {
-    const findings = await this.getFindings({ status: 'open' });
-    const findingIds = findings.map((finding) => finding.id);
-
-    if (findingIds.length > 0) {
-      await this.bulkStatus(findingIds, 'ignored');
-    }
   }
 }
 

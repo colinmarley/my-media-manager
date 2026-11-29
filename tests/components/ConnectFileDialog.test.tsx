@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-import ConnectFileDialog from '../../src/app/dashboard/physical-media/_components/ConnectFileDialog';
+import ConnectFileDialog from '../../src/app/discs/_components/ConnectFileDialog';
 
 const searchMediaFilesMock = vi.fn();
 const connectFileToDiscMock = vi.fn();

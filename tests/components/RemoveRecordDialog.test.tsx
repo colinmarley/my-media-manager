@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi, describe, it, expect } from 'vitest';
 
-import RemoveRecordDialog from '../../src/app/dashboard/my-library/_components/detail/RemoveRecordDialog';
+import RemoveRecordDialog from '../../src/app/titles/_components/detail/RemoveRecordDialog';
 import { MediaFile } from '../../src/types/library/MediaFile.type';
 
 const FILE = { id: 'gone', fileName: 'Old Cut.mkv', isAvailable: false } as MediaFile;

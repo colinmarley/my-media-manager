@@ -99,7 +99,7 @@ const groupRows = () => screen.getAllByTestId(/^triage-group-/);
 
 // MUI keeps the value on a hidden native select, so a floor is picked the way a reviewer picks it.
 const pickAcceptFloor = async (label: string) => {
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Jev accept floor' }));
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'AI confidence at least' }));
   fireEvent.click(await screen.findByRole('option', { name: label }));
 };
 
@@ -165,7 +165,7 @@ describe('triage shows the Jev answer per file (#36)', () => {
 
     expect(within(groupRows()[0]).getByText('Jev: no answers in 3 files — AI is off, so there is no answer to show')).toBeInTheDocument();
     // The toolbar states the mode, so "no answers" is never mistaken for a classifier that ran and lost.
-    expect(screen.getByTestId('triage-ai-mode').textContent).toBe('Jev off · floor 70%');
+    expect(screen.getByTestId('triage-ai-mode').textContent).toBe('AI matching: off · accepts from 70%');
   });
 });
 
@@ -233,10 +233,10 @@ describe('triage accepts a folder at a Jev confidence floor (#36)', () => {
     render(<IngressTriageGroups />);
     await waitFor(() => expect(groupRows()).toHaveLength(1));
 
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Jev accept floor' }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'AI confidence at least' }));
     const offered = await screen.findAllByRole('option');
-    expect(offered.map((option) => option.textContent)).toEqual(['No floor', '≥ 80%', '≥ 90%']);
-    expect(screen.getByTestId('triage-ai-mode').textContent).toBe('Jev assist · floor 80%');
+    expect(offered.map((option) => option.textContent)).toEqual(['Any', '≥ 80%', '≥ 90%']);
+    expect(screen.getByTestId('triage-ai-mode').textContent).toBe('AI matching: assist · accepts from 80%');
   });
 });
 

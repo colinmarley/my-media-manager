@@ -10,7 +10,7 @@ describe('LibraryComplianceService.startScan', () => {
     vi.restoreAllMocks();
   });
 
-  it('sends movie mediaType by default', async () => {
+  it('asks for the movie folder without naming a path', async () => {
     const fetchMock = vi.spyOn(global, 'fetch').mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -19,15 +19,15 @@ describe('LibraryComplianceService.startScan', () => {
       }),
     } as Response);
 
-    await LibraryComplianceService.startScan('/movies');
+    await LibraryComplianceService.startScan('movie');
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const init = fetchMock.mock.calls[0][1] as RequestInit;
     expect(init.method).toBe('POST');
-    expect(init.body).toBe(JSON.stringify({ libraryPath: '/movies', mediaType: 'movie' }));
+    expect(init.body).toBe(JSON.stringify({ mediaType: 'movie' }));
   });
 
-  it('sends series mediaType when selected', async () => {
+  it('asks for the show folder without naming a path', async () => {
     const fetchMock = vi.spyOn(global, 'fetch').mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -36,11 +36,11 @@ describe('LibraryComplianceService.startScan', () => {
       }),
     } as Response);
 
-    await LibraryComplianceService.startScan('/shows', 'series');
+    await LibraryComplianceService.startScan('series');
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const init = fetchMock.mock.calls[0][1] as RequestInit;
-    expect(init.body).toBe(JSON.stringify({ libraryPath: '/shows', mediaType: 'series' }));
+    expect(init.body).toBe(JSON.stringify({ mediaType: 'series' }));
   });
 
   it('updates action target path and selection', async () => {

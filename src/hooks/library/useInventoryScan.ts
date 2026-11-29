@@ -41,12 +41,12 @@ const useInventoryScan = ({ onFinished, pollMs = 2000 }: Params) => {
         return;
       }
       setScanning(false);
-      notify('Library scan finished.', 'success');
+      notify('Library check finished.', 'success');
       await onFinishedRef.current();
     } catch (err) {
       if (!mountedRef.current) return;
       setScanning(false);
-      notify(`Could not read the scan status: ${err instanceof Error ? err.message : 'unknown error'}`, 'error');
+      notify(`Could not read the status of the library check: ${err instanceof Error ? err.message : 'unknown error'}`, 'error');
     }
   }, [notify, pollMs]);
 
@@ -56,11 +56,11 @@ const useInventoryScan = ({ onFinished, pollMs = 2000 }: Params) => {
     setPhase(null);
     try {
       const result = await triggerInventoryScan();
-      notify(result === 'already-running' ? 'A library scan is already running; waiting for it.' : 'Library scan started.', 'info');
+      notify(result === 'already-running' ? 'A library check is already running; waiting for it.' : 'Library check started.', 'info');
       timerRef.current = setTimeout(poll, pollMs);
     } catch (err) {
       setScanning(false);
-      notify(`Could not start the scan: ${err instanceof Error ? err.message : 'unknown error'}`, 'error');
+      notify(`Could not start the library check: ${err instanceof Error ? err.message : 'unknown error'}`, 'error');
     }
   }, [notify, poll, pollMs, scanning]);
 

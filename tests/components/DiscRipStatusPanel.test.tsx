@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
-import DiscRipStatusPanel from '@/app/dashboard/physical-media/_components/DiscRipStatusPanel';
+import DiscRipStatusPanel from '@/app/discs/_components/DiscRipStatusPanel';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn() }));
 

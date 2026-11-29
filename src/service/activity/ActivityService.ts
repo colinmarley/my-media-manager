@@ -70,7 +70,7 @@ export async function undoActivity(entry: ActivityEntry): Promise<ActivityUndoRe
 const KIND_LABELS: Record<ActivityKind, string> = {
   filed: 'Filed',
   renamed: 'Renamed',
-  fixed: 'Compliance fix',
+  fixed: 'Name fix',
   ignored: 'Ignored',
   dismissed: 'Dismissed',
 };
@@ -88,7 +88,7 @@ export function undoConfirmCopy(entry: ActivityEntry): { title: string; descript
   if (entry.kind === 'ignored' || entry.kind === 'dismissed') {
     return {
       title: `Put ${entry.name} back in the Inbox?`,
-      description: 'The file has not moved. It returns to Queue & Review and is matched again.',
+      description: 'The file has not moved. It returns to the Inbox and is matched again.',
       confirmLabel: 'Put back',
     };
   }

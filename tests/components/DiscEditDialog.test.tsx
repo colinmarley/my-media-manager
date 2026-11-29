@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-import DiscEditDialog from '../../src/app/dashboard/physical-media/_components/DiscEditDialog';
+import DiscEditDialog from '../../src/app/discs/_components/DiscEditDialog';
 import { CatalogDisc } from '../../src/types/catalog/Disc.type';
 
 const createDiscMock = vi.fn();

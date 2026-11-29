@@ -3,8 +3,8 @@ import {
   analyzeTitles, autoAssignEpisodes, buildStartJobRequest, defaultsToExtra, formatEpisodeNumbers,
   heldEpisodeNumbers, isPreselected, plannedOutputNames, previewFilenames, titleHintLabel, titleHintNote,
   type StartJobInput,
-} from '@/app/admin/disc-ripper/_components/discRipperUtils';
-import { boxesNamed } from '@/app/admin/disc-ripper/_components/DiscCatalogLinkPanel';
+} from '@/app/rip/_components/discRipperUtils';
+import { boxesNamed } from '@/app/rip/_components/DiscCatalogLinkPanel';
 import {
   EXTRAS_CATEGORIES, EXTRAS_FILENAME_SUFFIX, type StoredRip, type TmdbEpisode,
 } from '@/types/disc-ripper/DiscRipper.type';

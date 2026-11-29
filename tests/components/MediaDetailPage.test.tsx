@@ -1,6 +1,6 @@
 /**
  * Render test for the library title detail page
- * (src/app/dashboard/my-library/[mediaType]/[mediaId]/page.tsx), driving the real hooks against a
+ * (src/app/titles/[mediaType]/[mediaId]/page.tsx), driving the real hooks against a
  * stubbed `fetch`: the header, the ?tab= tabs, the link flow, feature detection of the endpoints
  * that arrive with a later backend PR, the error / not-found states and the legacy fallback.
  */
@@ -18,11 +18,11 @@ vi.mock('next/navigation', async (importOriginal) => {
     useParams: () => ({ mediaType: 'movie', mediaId: 'movie-1' }),
     useRouter: () => ({ push: nav.push, replace: nav.replace, refresh: vi.fn(), prefetch: vi.fn() }),
     useSearchParams: () => new URLSearchParams(nav.search),
-    usePathname: () => '/dashboard/my-library/movie/movie-1',
+    usePathname: () => '/titles/movie/movie-1',
   };
 });
 
-import LibraryMediaDetailPage from '../../src/app/dashboard/my-library/[mediaType]/[mediaId]/page';
+import LibraryMediaDetailPage from '../../src/app/titles/[mediaType]/[mediaId]/page';
 
 const GB = 1024 ** 3;
 const FOLDER = '/ark/media/jellyfin/Movies/Big Movie';
@@ -119,8 +119,8 @@ describe('LibraryMediaDetailPage', () => {
     expect(screen.getByText('Total size', { selector: 'p' }).nextElementSibling).toHaveTextContent('2.0 GB');
     expect(screen.getByText('Missing', { selector: 'p' }).nextElementSibling).toHaveTextContent('1');
     expect(screen.getByText('Discs & tapes', { selector: 'p' }).nextElementSibling).toHaveTextContent('1');
-    expect(screen.getByRole('link', { name: 'Back to My Library' })).toHaveAttribute('href', '/dashboard/my-library');
-    expect(screen.getByRole('button', { name: 'Rescan files' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to Titles' })).toHaveAttribute('href', '/titles');
+    expect(screen.getByRole('button', { name: 'Check library' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove from Library' })).toBeInTheDocument();
 
     // One request for the title instead of three whole-catalog loads.
@@ -136,7 +136,7 @@ describe('LibraryMediaDetailPage', () => {
     render(<LibraryMediaDetailPage />);
 
     expect(await screen.findByText('1 file needs renaming')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open To-Do' })).toHaveAttribute('href', '/organize/todo?mediaType=movie&mediaId=movie-1');
+    expect(screen.getByRole('link', { name: 'Open To-Do' })).toHaveAttribute('href', '/todo?mediaType=movie&mediaId=movie-1');
     expect(calls(fetchMock).some((c) => c.url.includes('/api/attention/items?mediaType=movie&mediaId=movie-1'))).toBe(true);
   });
 
@@ -151,7 +151,7 @@ describe('LibraryMediaDetailPage', () => {
     expect(screen.getByRole('rowheader', { name: /Featurette.mkv/ }).closest('tr')).toHaveAttribute('data-missing', 'true');
 
     fireEvent.click(screen.getByRole('tab', { name: 'Metadata' }));
-    expect(nav.replace).toHaveBeenCalledWith('/dashboard/my-library/movie/movie-1?tab=metadata', { scroll: false });
+    expect(nav.replace).toHaveBeenCalledWith('/titles/movie/movie-1?tab=metadata', { scroll: false });
   });
 
   it('shows labelled metadata with the raw JSON behind a disclosure', async () => {
@@ -224,7 +224,7 @@ describe('LibraryMediaDetailPage', () => {
     });
     render(<LibraryMediaDetailPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Rescan files' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check library' }));
     await waitFor(() => expect(detailLoads(fetchMock)).toBe(2), { timeout: 4000 });
     expect(calls(fetchMock).find((c) => c.url.endsWith('/inventory/scan'))?.method).toBe('POST');
   });
@@ -255,7 +255,7 @@ describe('LibraryMediaDetailPage', () => {
     expect(await screen.findByText('File inventory is not available')).toBeInTheDocument();
     expect(await screen.findByText('Destination files on disk. You can manually reassign the entire folder or individual files.')).toBeInTheDocument();
     expect(screen.getByText('Big Movie.mkv')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Rescan files' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check library' })).not.toBeInTheDocument();
   });
 
   it('warns when the title is not in the catalog', async () => {

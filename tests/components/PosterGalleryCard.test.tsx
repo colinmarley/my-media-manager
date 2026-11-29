@@ -2,7 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import PosterGalleryCard from '../../src/app/dashboard/my-library/_components/detail/PosterGalleryCard';
+import PosterGalleryCard from '../../src/app/titles/_components/detail/PosterGalleryCard';
 import { PLACEHOLDER_POSTER } from '../../src/service/library/mediaDetailModel';
 
 const GalleryHarness = ({ initialIndex = 0, posterCount = 3 }: { initialIndex?: number; posterCount?: number }) => {

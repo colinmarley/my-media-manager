@@ -2,8 +2,8 @@ import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import FilesTab from '../../src/app/dashboard/my-library/_components/detail/FilesTab';
-import type { FileActionHandlers } from '../../src/app/dashboard/my-library/_components/detail/fileActionTypes';
+import FilesTab from '../../src/app/titles/_components/detail/FilesTab';
+import type { FileActionHandlers } from '../../src/app/titles/_components/detail/fileActionTypes';
 import { flattenFileGroups } from '../../src/service/library/MediaFilesService';
 import type { MediaFile, MediaFileGroups } from '../../src/types/library/MediaFile.type';
 
@@ -129,7 +129,7 @@ describe('FilesTab', () => {
     expect(main.getByText('MKV')).toBeInTheDocument();
     expect(main.getByText('23.4 GB')).toBeInTheDocument();
     expect(main.getByText('2h 18m')).toBeInTheDocument();
-    expect(main.getByRole('link', { name: /Source disc: Disc One/ })).toHaveAttribute('href', '/dashboard/physical-media/discs/disc-1');
+    expect(main.getByRole('link', { name: /Source disc: Disc One/ })).toHaveAttribute('href', '/discs/discs/disc-1');
     expect(main.getByText('OK')).toBeInTheDocument();
   });
 
@@ -256,7 +256,7 @@ describe('FilesTab', () => {
     });
 
     expect(screen.getByText('No files recorded for this title yet')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Scan library now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check library now' }));
     expect(onScan).toHaveBeenCalled();
     expect(screen.getByText('Folder listing')).toBeInTheDocument();
   });

@@ -144,12 +144,12 @@ export default function IngestSettingsTab() {
         <CardContent>
           <Typography variant="h6" gutterBottom>Folder Paths</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            The source folder is watched for newly encoded files. The destination folder is where Jellyfin‑compliant media is organized.
+            The ingest folder is watched for new files. The library folder is where they are filed, named the way Jellyfin expects.
           </Typography>
           <Stack spacing={2}>
             <Box>
               <TextField
-                label="Source (Encoded) Folder"
+                label="Ingest folder"
                 fullWidth
                 value={(draft.defaultIngressPaths ?? []).join('\n')}
                 onChange={(e) =>
@@ -169,7 +169,7 @@ export default function IngestSettingsTab() {
             </Box>
             <Box>
               <TextField
-                label="Destination (Jellyfin) Folder"
+                label="Library folder"
                 fullWidth
                 value={draft.jellyfinDestBase ?? ''}
                 onChange={(e) => setField('jellyfinDestBase', e.target.value)}
@@ -226,9 +226,9 @@ export default function IngestSettingsTab() {
               }
               label={
                 <Box>
-                  <Typography variant="body2">Auto-process pending queue items</Typography>
+                  <Typography variant="body2">Match new files automatically</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Automatically process files in the queue on a regular interval.
+                    Match the new files in the Inbox on a regular interval.
                   </Typography>
                 </Box>
               }
@@ -245,7 +245,7 @@ export default function IngestSettingsTab() {
                 <Box>
                   <Typography variant="body2">Auto-organize matched files</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Move files to the Jellyfin destination folder automatically when confidence meets the threshold.
+                    Move files into the library automatically when the match confidence meets the threshold.
                   </Typography>
                 </Box>
               }
@@ -273,7 +273,7 @@ export default function IngestSettingsTab() {
               />
               <FormHelperText>
                 Files with a match confidence at or above this threshold will be automatically assigned and organized.
-                Items below this threshold will appear in the queue for manual review.
+                Files below this threshold wait in the Inbox for you.
               </FormHelperText>
             </Box>
           </Stack>
@@ -285,7 +285,7 @@ export default function IngestSettingsTab() {
         <CardContent>
           <Typography variant="h6" gutterBottom>Timing</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Controls how quickly the watcher reacts to new files and how often the queue processor runs.
+            Controls how quickly the watcher reacts to new files and how often new files are matched.
           </Typography>
           <Stack spacing={2}>
             <TextField
@@ -312,7 +312,7 @@ export default function IngestSettingsTab() {
               value={draft.autoProcessIntervalSeconds ?? 2}
               onChange={(e) => setField('autoProcessIntervalSeconds', Number(e.target.value))}
               inputProps={{ min: 1 }}
-              helperText="How often the background processor checks the queue for pending items."
+              helperText="How often the app looks for new files to match."
               fullWidth
             />
           </Stack>

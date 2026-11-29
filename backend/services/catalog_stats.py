@@ -2,7 +2,7 @@
 Catalog stats
 =============
 Pure aggregation behind `GET /api/catalog/stats` (see api/catalog.py) — the
-numbers /dashboard/stats renders, which is the web counterpart of the
+numbers /stats renders, which is the web counterpart of the
 mobile app's stats screen.
 
 Every catalog record is a JSONB `raw_data` document plus the handful of
@@ -52,7 +52,7 @@ the show stopped airing).
 
 `recentlyAdded.items` and `lentOut.items` are capped at `ITEM_LIST_LIMIT`
 while `count` stays the whole total, which is the difference a UI has to
-spell out (src/app/dashboard/stats/page.tsx renders "Showing 12 of N").
+spell out (src/app/stats/page.tsx renders "Showing 12 of N").
 """
 
 from __future__ import annotations

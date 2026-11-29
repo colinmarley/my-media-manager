@@ -15,7 +15,7 @@ MEDIA_LIBRARY_INGEST_AI_MODEL=jev-latest                  # qev ignores it; keep
 # MEDIA_LIBRARY_INGEST_AI_TIMEOUT_SECONDS=150
 ```
 
-A base URL that is not `api.typesafe.ai` needs no API key. With a base URL set, the Queue & Review
+A base URL that is not `api.typesafe.ai` needs no API key. With a base URL set, the Inbox
 **Re-classify with Jev** button works in every mode, including `off`; the mode only decides whether ingest
 calls the decider by itself. Series folders are never sent (episodes are numbered from their file names).
 

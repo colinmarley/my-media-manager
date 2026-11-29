@@ -15,13 +15,13 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('my library opens the detail page of one title', async ({ page }) => {
-  await page.goto('/dashboard/my-library');
+  await page.goto('/titles');
   await expect(page.getByRole('heading', { level: 1, name: 'Titles' })).toBeVisible();
 
   // Library cards are links pointing straight at
-  // /dashboard/my-library/<mediaType>/<mediaId>. The shell's own "Titles"
+  // /titles/<mediaType>/<mediaId>. The shell's own "Titles"
   // nav link has no trailing slash, so it is not matched here.
-  const card = page.locator('a[href^="/dashboard/my-library/"]').first();
+  const card = page.locator('a[href^="/titles/"]').first();
   await expect(
     card,
     'No library cards to open: BASE_URL points at an instance with an empty library.',
@@ -56,7 +56,7 @@ test('disc edit dialog opens pre-filled, and cancelling changes nothing', async 
     }
   });
 
-  await page.goto('/dashboard/physical-media');
+  await page.goto('/discs');
   await expect(page.getByRole('heading', { level: 1, name: 'Discs & Tapes' })).toBeVisible();
   await page.getByRole('tab', { name: /Discs/ }).click();
 

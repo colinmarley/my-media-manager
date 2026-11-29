@@ -6,6 +6,7 @@ import {
   countByKind,
   defaultKind,
   filterItems,
+  hasFindingFix,
   groupByTitle,
   isRenamableFile,
   itemActions,
@@ -19,19 +20,20 @@ import {
 import { attentionItem } from './attentionFixtures';
 
 describe('attention kind metadata', () => {
-  it('lists the seven kinds in order with plain labels', () => {
+  it('lists the eight kinds in order with plain labels', () => {
     expect(ATTENTION_KINDS.map((k) => k.label)).toEqual([
       'Needs assignment',
       'Needs renaming',
       'Needs a second look',
       'Missing files',
       'No source disc',
+      'Name check',
       'No technical details',
       'Unripped discs',
     ]);
-    expect(ATTENTION_KINDS.map((k) => k.order)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(ATTENTION_KINDS.map((k) => k.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     expect(kindMeta('needs_rename').emptyText).toBe('Nothing needs renaming');
-    expect(ATTENTION_KINDS.filter((k) => !k.inBadge).map((k) => k.kind)).toEqual(['unprobed', 'unripped_disc']);
+    expect(ATTENTION_KINDS.filter((k) => !k.inBadge).map((k) => k.kind)).toEqual(['name_check', 'unprobed', 'unripped_disc']);
     for (const meta of ATTENTION_KINDS) expect(meta.icon).toBeTruthy();
   });
 
@@ -47,11 +49,11 @@ describe('attention kind metadata', () => {
   });
 
   it('builds links and the badge label', () => {
-    expect(todoHref({ kind: 'needs_rename' })).toBe('/organize/todo?kind=needs_rename');
-    expect(todoHref({ mediaType: 'movie', mediaId: 'm 1' })).toBe('/organize/todo?mediaType=movie&mediaId=m+1');
-    expect(todoHref({ mediaType: 'movie' })).toBe('/organize/todo');
-    expect(titleHref(attentionItem())).toBe('/dashboard/my-library/movie/m1?tab=files');
-    expect(titleHref(attentionItem(), 'discs')).toBe('/dashboard/my-library/movie/m1?tab=discs');
+    expect(todoHref({ kind: 'needs_rename' })).toBe('/todo?kind=needs_rename');
+    expect(todoHref({ mediaType: 'movie', mediaId: 'm 1' })).toBe('/todo?mediaType=movie&mediaId=m+1');
+    expect(todoHref({ mediaType: 'movie' })).toBe('/todo');
+    expect(titleHref(attentionItem())).toBe('/titles/movie/m1?tab=files');
+    expect(titleHref(attentionItem(), 'discs')).toBe('/titles/movie/m1?tab=discs');
     expect(titleHref(attentionItem({ mediaId: null }))).toBeNull();
     expect(attentionCountLabel(6)).toBe('6 items need attention');
     expect(attentionCountLabel(1)).toBe('1 item needs attention');
@@ -65,7 +67,7 @@ describe('itemActions', () => {
       queue: { status: 'needs_review', reviewReason: null, lastError: null, confidence: 40, bestMatchTitle: null, bestMatchYear: null, bestMatchMediaType: null, proposedPath: null },
     }));
     expect(actions.primary).toEqual({ type: 'assign-queue', label: 'Assign…', queueItemId: 'q1', queueStatus: 'needs_review' });
-    expect(actions.secondary[0]).toMatchObject({ type: 'link', href: '/ingress-automation' });
+    expect(actions.secondary[0]).toMatchObject({ type: 'link', href: '/inbox' });
   });
 
   it('reassigns a library file with no title', () => {
@@ -73,51 +75,61 @@ describe('itemActions', () => {
     expect(actions.primary).toMatchObject({ type: 'reassign-file', filePath: '/lib/x/a.mkv', fileName: 'a.mkv' });
   });
 
-  it('renames files, and links title folders and findings with a note', () => {
+  it('renames files, and links title folders with a note', () => {
     expect(itemActions(attentionItem()).primary).toEqual({ type: 'rename', label: 'Rename…', fileId: 'f1' });
     const folder = itemActions(attentionItem({ subjectType: 'title', subjectId: 'm1', catalogType: 'series' }));
-    expect(folder.primary).toMatchObject({ type: 'link', href: '/dashboard/my-library/movie/m1?tab=files' });
+    expect(folder.primary).toMatchObject({ type: 'link', href: '/titles/movie/m1?tab=files' });
     expect(folder.note).toMatch(/no automatic fix/);
-    const finding = itemActions(attentionItem({ subjectType: 'finding' }));
-    expect(finding.primary).toMatchObject({ type: 'link', href: '/admin?view=LibraryCompliance' });
-    expect(finding.note).toMatch(/no automatic fix/);
   });
 
-  it('clears hand flags, sends unconfirmed extras to Extras Review, else opens the files', () => {
+  it('offers a fix for a name-check finding that has one, and the title files otherwise', () => {
+    const finding = { kind: 'name_check', subjectType: 'finding', subjectId: 'c1' } as const;
+    const fixable = itemActions(attentionItem({ ...finding, reasons: ['specials_misplaced', 'has_fix'] }));
+    expect(fixable.primary).toEqual({ type: 'fix-finding', label: 'Fix…', findingId: 'c1' });
+    const manual = itemActions(attentionItem({ ...finding, reasons: ['episode_naming_mismatch'] }));
+    expect(manual.primary).toMatchObject({ type: 'link', href: '/titles/movie/m1?tab=files' });
+    expect(hasFindingFix(attentionItem({ ...finding, reasons: ['has_fix'] }))).toBe(true);
+    expect(hasFindingFix(attentionItem({ reasons: ['has_fix'] }))).toBe(false);
+    // A duplicate main feature the check could not tie to a file keeps its fix too.
+    const duplicate = itemActions(attentionItem({ kind: 'needs_review', subjectType: 'finding', subjectId: 'd1', reasons: ['duplicate_main_feature', 'has_fix'] }));
+    expect(duplicate.primary).toEqual({ type: 'fix-finding', label: 'Fix…', findingId: 'd1' });
+  });
+
+  it('clears hand flags, sends unconfirmed extras to the Inbox, else opens the files', () => {
     const flagged = itemActions(attentionItem({ kind: 'needs_review', reasons: ['flagged'], dismissible: false }));
     expect(flagged.primary).toEqual({ type: 'clear-flag', label: 'Clear flag', fileId: 'f1' });
     expect(itemActions(attentionItem({ kind: 'needs_review', reasons: ['extra_unconfirmed'] })).primary)
-      .toMatchObject({ type: 'link', href: '/admin?view=ExtrasReview' });
+      .toMatchObject({ type: 'link', href: '/inbox?view=extras' });
     expect(itemActions(attentionItem({ kind: 'needs_review', reasons: ['low_confidence'] })).primary)
-      .toMatchObject({ type: 'link', href: '/dashboard/my-library/movie/m1?tab=files' });
+      .toMatchObject({ type: 'link', href: '/titles/movie/m1?tab=files' });
   });
 
   it('opens the title for missing and unprobed files, with a rescan', () => {
     for (const kind of ['missing_file', 'unprobed'] as const) {
       const actions = itemActions(attentionItem({ kind }));
-      expect(actions.primary).toMatchObject({ type: 'link', href: '/dashboard/my-library/movie/m1?tab=files' });
-      expect(actions.secondary[0]).toEqual({ type: 'rescan', label: 'Rescan library' });
+      expect(actions.primary).toMatchObject({ type: 'link', href: '/titles/movie/m1?tab=files' });
+      expect(actions.secondary[0]).toEqual({ type: 'rescan', label: 'Check library' });
     }
   });
 
   it('offers to remove the record of a missing file, and only of a missing file', () => {
     const missing = itemActions(attentionItem({ kind: 'missing_file' }));
     expect(missing.secondary).toEqual([
-      { type: 'rescan', label: 'Rescan library' },
+      { type: 'rescan', label: 'Check library' },
       { type: 'remove-record', label: 'Remove record…', fileId: 'f1' },
     ]);
-    expect(itemActions(attentionItem({ kind: 'unprobed' })).secondary).toEqual([{ type: 'rescan', label: 'Rescan library' }]);
+    expect(itemActions(attentionItem({ kind: 'unprobed' })).secondary).toEqual([{ type: 'rescan', label: 'Check library' }]);
     const title = itemActions(attentionItem({ kind: 'missing_file', subjectType: 'title', subjectId: 'm1' }));
-    expect(title.secondary).toEqual([{ type: 'rescan', label: 'Rescan library' }]);
+    expect(title.secondary).toEqual([{ type: 'rescan', label: 'Check library' }]);
   });
 
   it('links a disc from no_disc_link, and opens disc pages for unripped discs', () => {
     const link = itemActions(attentionItem({ kind: 'no_disc_link', subjectType: 'title', subjectId: 'm1', discId: 'd1', expected: 'Inception Blu-ray' }));
     expect(link.primary).toEqual({ type: 'link-disc', label: 'Link files…', discId: 'd1', discTitle: 'Inception Blu-ray', mediaType: 'movie', mediaId: 'm1' });
-    expect(link.secondary[0]).toMatchObject({ href: '/dashboard/my-library/movie/m1?tab=discs' });
+    expect(link.secondary[0]).toMatchObject({ href: '/titles/movie/m1?tab=discs' });
     const disc = itemActions(attentionItem({ kind: 'unripped_disc', subjectType: 'disc', subjectId: 'd9', discId: 'd9', mediaId: null }));
-    expect(disc.primary).toMatchObject({ type: 'link', href: '/dashboard/physical-media/discs/d9' });
-    expect(disc.secondary[0]).toMatchObject({ href: '/admin/disc-ripper' });
+    expect(disc.primary).toMatchObject({ type: 'link', href: '/discs/discs/d9' });
+    expect(disc.secondary[0]).toMatchObject({ href: '/rip' });
   });
 
   it('builds a MediaFile from the item when the FileDTO is absent', () => {

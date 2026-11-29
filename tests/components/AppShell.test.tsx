@@ -41,7 +41,7 @@ import { resetAttentionSummaryStore } from '@/hooks/attention/useAttentionSummar
 import { ApiError } from '@/service/api/apiClient';
 import { attentionSummary } from '../utils/attentionFixtures';
 import useShellStore, { SHELL_COLLAPSED_STORAGE_KEY } from '@/store/useShellStore';
-import { ADMIN_VIEWS, findActiveNavItem, getNavGroups } from '@/components/shell/navConfig';
+import { findActiveNavItem, getNavGroups } from '@/components/shell/navConfig';
 
 function setDesktop(matches: boolean) {
   Object.defineProperty(window, 'matchMedia', {
@@ -89,12 +89,16 @@ describe('AppShell', () => {
 
   it('renders every workflow group and the page content', () => {
     renderShell();
-    for (const name of ['Ingest', 'Library', 'Organize', 'Manage']) {
+    for (const name of ['Bring in', 'Collection', 'Fix up']) {
       expect(within(nav()).getByRole('heading', { name })).toBeInTheDocument();
     }
     expect(within(nav()).getByRole('link', { name: /^Home$/ })).toHaveAttribute('href', '/dashboard');
-    expect(within(nav()).getByRole('link', { name: /Queue & Review/ })).toHaveAttribute('href', '/ingress-automation');
-    expect(within(nav()).getByRole('link', { name: /^Compliance$/ })).toHaveAttribute('href', `/admin?view=${ADMIN_VIEWS.compliance}`);
+    expect(within(nav()).getByRole('link', { name: /Inbox/ })).toHaveAttribute('href', '/inbox');
+    expect(within(nav()).getByRole('link', { name: /^Settings$/ })).toHaveAttribute('href', '/settings');
+    // Folded into To-Do, the Inbox and Home; Catalog Records is reached from Settings.
+    for (const gone of [/Compliance/, /Extras Review/, /^Stats$/, /Catalog Records/]) {
+      expect(within(nav()).queryByRole('link', { name: gone })).not.toBeInTheDocument();
+    }
     expect(screen.getByText('page body')).toBeInTheDocument();
   });
 
@@ -102,7 +106,7 @@ describe('AppShell', () => {
     getAttentionSummary.mockResolvedValue(attentionSummary({ needs_rename: 4, needs_review: 2, unprobed: 9 }));
     renderShell();
     const todo = within(nav()).getByRole('link', { name: /To-Do/ });
-    expect(todo).toHaveAttribute('href', '/organize/todo');
+    expect(todo).toHaveAttribute('href', '/todo');
     // unprobed is not part of `total`.
     expect(await within(todo).findByRole('img', { name: '6 items need attention' })).toHaveTextContent('6');
     expect(getAttentionSummary).toHaveBeenCalledTimes(1);
@@ -136,19 +140,18 @@ describe('AppShell', () => {
   });
 
   it('marks the active item for nested routes and shows its title in the top bar', () => {
-    mockPathname = '/dashboard/my-library/movie/abc';
+    mockPathname = '/titles/movie/abc';
     renderShell();
     expect(within(nav()).getByRole('link', { name: /^Titles$/ })).toHaveAttribute('aria-current', 'page');
     expect(within(nav()).getByRole('link', { name: /^Home$/ })).not.toHaveAttribute('aria-current');
     expect(screen.getByTestId('shell-page-title')).toHaveTextContent('Titles');
   });
 
-  it('matches ?view= items on /admin instead of Catalog Records', () => {
+  it('highlights Settings on Catalog Records and Home on Stats, which have no entry of their own', () => {
     mockPathname = '/admin';
-    mockSearch = `view=${ADMIN_VIEWS.extras}`;
+    mockSearch = 'view=Series';
     renderShell();
-    expect(within(nav()).getByRole('link', { name: /Extras Review/ })).toHaveAttribute('aria-current', 'page');
-    expect(within(nav()).getByRole('link', { name: /Catalog Records/ })).not.toHaveAttribute('aria-current');
+    expect(within(nav()).getByRole('link', { name: /^Settings$/ })).toHaveAttribute('aria-current', 'page');
   });
 
   it('collapses to an icon rail from the keyboard-operable toggle and remembers it', () => {
@@ -159,7 +162,7 @@ describe('AppShell', () => {
 
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false');
     expect(within(nav()).queryByText('Wishlist')).not.toBeInTheDocument();
-    expect(within(nav()).getByRole('link', { name: 'Wishlist' })).toHaveAttribute('href', '/dashboard/wishlist');
+    expect(within(nav()).getByRole('link', { name: 'Wishlist' })).toHaveAttribute('href', '/wishlist');
     expect(window.localStorage.getItem(SHELL_COLLAPSED_STORAGE_KEY)).toBe('1');
   });
 
@@ -174,10 +177,10 @@ describe('AppShell', () => {
     renderShell();
     expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
     act(() => { fireEvent.click(screen.getByRole('button', { name: 'Open navigation' })); });
-    expect(within(nav()).getByRole('link', { name: /^Stats$/ })).toHaveAttribute('href', '/dashboard/stats');
+    expect(within(nav()).getByRole('link', { name: /^Wishlist$/ })).toHaveAttribute('href', '/wishlist');
   });
 
-  it('shows the ripper status dot on Rip Disc', async () => {
+  it('shows the ripper status dot on Rip a disc', async () => {
     listJobs.mockResolvedValue([{ status: 'ripping' }]);
     renderShell();
     expect(await within(nav()).findByRole('img', { name: 'Ripping' })).toHaveAttribute('data-tone', 'warning');
@@ -189,12 +192,13 @@ describe('findActiveNavItem', () => {
 
   it.each([
     ['/dashboard', null, 'home'],
-    ['/dashboard/stats', null, 'stats'],
-    ['/dashboard/physical-media/discs/1', null, 'physical-media'],
-    ['/admin', null, 'catalog'],
-    ['/admin', 'Series', 'catalog'],
-    ['/admin', ADMIN_VIEWS.compliance, 'compliance'],
-    ['/admin/disc-ripper', null, 'rip-disc'],
+    ['/stats', null, 'home'],
+    ['/discs/discs/1', null, 'physical-media'],
+    ['/admin', null, 'settings'],
+    ['/admin', 'Series', 'settings'],
+    ['/inbox', 'extras', 'inbox'],
+    ['/todo', null, 'todo'],
+    ['/rip', null, 'rip-disc'],
     ['/settings', null, 'settings'],
     ['/nowhere', null, null],
   ])('%s ?view=%s -> %s', (pathname, view, expected) => {

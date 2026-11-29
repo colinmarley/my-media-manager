@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import CatalogMetadataCard, { NfoMetadataCard } from '../../src/app/dashboard/my-library/_components/detail/MetadataCards';
+import CatalogMetadataCard, { NfoMetadataCard } from '../../src/app/titles/_components/detail/MetadataCards';
 
 describe('MetadataCards', () => {
   it('pretty-prints the catalog record', () => {

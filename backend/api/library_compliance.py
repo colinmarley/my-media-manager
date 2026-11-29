@@ -4,6 +4,7 @@ import time
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from services import storage_paths
 from utils.logging import logger
 
 
@@ -18,7 +19,8 @@ class ApiResponse(BaseModel):
 
 
 class StartComplianceScanRequest(BaseModel):
-    libraryPath: str
+    # Omitted: the configured library folder for ``mediaType`` (Movies, TV Shows, ...).
+    libraryPath: Optional[str] = None
     triggeredBy: Optional[str] = None
     mediaType: Optional[str] = "movie"
 
@@ -52,19 +54,29 @@ class BulkStatusRequest(BaseModel):
 
 @router.post("/scan")
 async def start_scan(request: StartComplianceScanRequest, req: Request):
+    media_type = request.mediaType or "movie"
+    library_path = (request.libraryPath or "").strip() or storage_paths.category_root(
+        "episode" if media_type == "series" else media_type
+    )
+    if not library_path:
+        raise HTTPException(status_code=400, detail={
+            "type": "ComplianceScanError",
+            "message": f"No library folder is set up for '{media_type}'.",
+            "code": "UNKNOWN_MEDIA_TYPE",
+        })
     try:
         compliance_service = req.app.state.library_compliance_service
         scan_id = await compliance_service.start_scan(
-            library_path=request.libraryPath,
+            library_path=library_path,
             triggered_by=request.triggeredBy,
-            media_type=request.mediaType or "movie",
+            media_type=media_type,
         )
 
         return ApiResponse(
             success=True,
             data={
                 "scanId": scan_id,
-                "libraryPath": request.libraryPath,
+                "libraryPath": library_path,
                 "status": "started",
             },
             timestamp=str(int(time.time())),

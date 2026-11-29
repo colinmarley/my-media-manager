@@ -47,7 +47,7 @@ Issue #16 acceptance criteria -> the tests here:
                                      session injected through the `get_db`
                                      override; no database is contacted.
 
-AC2 (the /dashboard/stats page, its tiles/charts and the nav link) is traced
+AC2 (the /stats page, its tiles/charts and the nav link) is traced
 in the frontend suite: tests/components/CatalogStatsPage.test.tsx,
 tests/components/CatalogStatsPageRound2.test.tsx and
 tests/components/AppShellNav.test.tsx.

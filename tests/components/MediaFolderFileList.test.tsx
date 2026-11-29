@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 
-import MediaFolderFileList from '../../src/app/dashboard/my-library/_components/detail/MediaFolderFileList';
+import MediaFolderFileList from '../../src/app/titles/_components/detail/MediaFolderFileList';
 
 type SectionProps = ComponentProps<typeof MediaFolderFileList>;
 

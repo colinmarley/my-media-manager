@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { DiskReassignMode } from '@/app/dashboard/my-library/_components/DiskReassignDialog';
+import { DiskReassignMode } from '@/app/titles/_components/DiskReassignDialog';
 
 interface Params {
   onReassigned: (info: { mode: DiskReassignMode; newPath: string }) => void;

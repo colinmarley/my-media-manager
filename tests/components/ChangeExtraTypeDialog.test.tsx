@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-import ChangeExtraTypeDialog from '../../src/app/dashboard/my-library/_components/detail/ChangeExtraTypeDialog';
+import ChangeExtraTypeDialog from '../../src/app/titles/_components/detail/ChangeExtraTypeDialog';
 import { ApiError } from '../../src/service/api/apiClient';
 import { MediaFile } from '../../src/types/library/MediaFile.type';
 

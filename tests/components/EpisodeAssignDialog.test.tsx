@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 
-import EpisodeAssignDialog from '../../src/app/dashboard/my-library/_components/detail/EpisodeAssignDialog';
+import EpisodeAssignDialog from '../../src/app/titles/_components/detail/EpisodeAssignDialog';
 import type { SeriesEpisodeOption } from '@/service/library/mediaDetailModel';
 
 type DialogProps = ComponentProps<typeof EpisodeAssignDialog>;

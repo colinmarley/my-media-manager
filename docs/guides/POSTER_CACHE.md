@@ -136,5 +136,5 @@ if that also fails a second `onError` swaps to the `placehold.co` placeholder.
 | `backend/api/posters.py` | FastAPI endpoints (`GET /{type}/{id}`, `GET /{type}/{id}/list`, `POST /{type}/{id}/refresh`) |
 | `backend/config/settings.py` | `poster_cache_dir` setting (env var `MEDIA_LIBRARY_POSTER_CACHE_DIR`) |
 | `docker-compose.yml` | `poster_cache` named volume definition and mount |
-| `src/app/dashboard/my-library/page.tsx` | Listing page — uses local poster URL with external fallback |
-| `src/app/dashboard/my-library/[mediaType]/[mediaId]/page.tsx` | Detail page — cycling UI and poster count badge |
+| `src/app/titles/page.tsx` | Listing page — uses local poster URL with external fallback |
+| `src/app/titles/[mediaType]/[mediaId]/page.tsx` | Detail page — cycling UI and poster count badge |

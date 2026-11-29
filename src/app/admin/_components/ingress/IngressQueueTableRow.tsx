@@ -143,7 +143,7 @@ const IngressQueueTableRow: React.FC<Props> = ({
           display="block"
           color="text.secondary"
           noWrap
-          title="Nothing resolves a destination for this file yet. It stays in its source folder until it is matched."
+          title="No place in the library is known for this file yet. It stays in the ingest folder until it is matched."
           sx={{ fontStyle: 'italic' }}
         >
           No destination yet, stays in place

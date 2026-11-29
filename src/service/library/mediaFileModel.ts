@@ -138,7 +138,7 @@ export function fileStatusBadges(file: MediaFile): FileStatusBadge[] {
       key: 'missing',
       label: since ? `Missing since ${since}` : 'Missing',
       tone: 'error',
-      detail: file.missingSince ? `Not found on disk since ${file.missingSince}` : 'Not found on disk at the last scan',
+      detail: file.missingSince ? `Not found on disk since ${file.missingSince}` : 'Not found on disk at the last library check',
     });
   }
   if (clean(file.probeError)) {
@@ -168,7 +168,7 @@ export function fileSource(file: MediaFile): FileSource | null {
       id: file.discId,
       title: clean(file.disc?.title) ?? 'Disc',
       format: clean(file.disc?.format),
-      href: `/dashboard/physical-media/discs/${encodeURIComponent(file.discId)}`,
+      href: `/discs/discs/${encodeURIComponent(file.discId)}`,
     };
   }
   if (file.tapeId) {
@@ -177,7 +177,7 @@ export function fileSource(file: MediaFile): FileSource | null {
       id: file.tapeId,
       title: clean(file.tape?.title) ?? 'Tape',
       format: clean(file.tape?.format),
-      href: `/dashboard/physical-media/tapes/${encodeURIComponent(file.tapeId)}`,
+      href: `/discs/tapes/${encodeURIComponent(file.tapeId)}`,
     };
   }
   return null;
@@ -252,7 +252,7 @@ export function titleSources(
       id,
       title: recordString(record, 'title') ?? (kind === 'disc' ? 'Untitled disc' : 'Untitled tape'),
       format: kind === 'disc' ? recordString(record, 'format') : recordString(record, 'tapeType')?.toUpperCase() ?? null,
-      href: `/dashboard/physical-media/${kind === 'disc' ? 'discs' : 'tapes'}/${encodeURIComponent(id)}`,
+      href: `/discs/${kind === 'disc' ? 'discs' : 'tapes'}/${encodeURIComponent(id)}`,
       record,
       files: [],
     });

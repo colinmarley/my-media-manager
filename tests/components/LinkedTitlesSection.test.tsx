@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import LinkedTitlesSection from '../../src/app/dashboard/physical-media/_components/LinkedTitlesSection';
+import LinkedTitlesSection from '../../src/app/discs/_components/LinkedTitlesSection';
 
 const stub = (body: unknown, status = 200) => {
   const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
@@ -20,8 +20,8 @@ describe('LinkedTitlesSection', () => {
     ]);
     render(<LinkedTitlesSection kind="disc" id="disc-1" />);
 
-    expect(await screen.findByRole('link', { name: /Big Movie/ })).toHaveAttribute('href', '/dashboard/my-library/movie/movie-1');
-    expect(screen.getByRole('link', { name: /Big Show/ })).toHaveAttribute('href', '/dashboard/my-library/series/series-1');
+    expect(await screen.findByRole('link', { name: /Big Movie/ })).toHaveAttribute('href', '/titles/movie/movie-1');
+    expect(screen.getByRole('link', { name: /Big Show/ })).toHaveAttribute('href', '/titles/series/series-1');
     expect(screen.getByText('Show')).toBeInTheDocument();
     expect(String(fetchMock.mock.calls[0][0])).toBe('/api/backend/api/catalog/discs/disc-1/links');
   });

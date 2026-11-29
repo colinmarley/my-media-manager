@@ -85,6 +85,7 @@ async def test_summary_counts_and_total(app):
         "needs_review": 0,
         "missing_file": 1,
         "no_disc_link": 0,
+        "name_check": 0,
         "unprobed": 1,
         "unripped_disc": 1,
     }
