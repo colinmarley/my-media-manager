@@ -20,6 +20,8 @@ import PageHeader, { PageContainer } from '@/components/ui/PageHeader';
 import FileTechChips from '@/components/ui/FileTechChips';
 import { fileKindLabel, qualityLabel } from '@/service/library/mediaFileModel';
 import { MediaFile } from '@/types/library/MediaFile.type';
+import { useNotify } from '@/context/NotificationContext';
+import { markReturned } from '@/service/catalog/LoanService';
 import { currentLoan } from '@/utils/loanUtils';
 import { formatStorageLocation } from '@/utils/storageLocation';
 import DiscEditDialog from '../../_components/DiscEditDialog';
@@ -28,6 +30,7 @@ import ConfirmDeleteDialog from '../../_components/ConfirmDeleteDialog';
 import ConnectFileDialog from '../../_components/ConnectFileDialog';
 import DiscRipStatusPanel from '../../_components/DiscRipStatusPanel';
 import LinkedTitlesSection from '../../_components/LinkedTitlesSection';
+import LoanHistory from '../../_components/LoanHistory';
 import { formatBytes } from '@/utils/format';
 
 function boxDiscLabel(d: CatalogDisc): string {
@@ -55,10 +58,15 @@ export default function PhysicalMediaDetailPage() {
   const [connectOpen, setConnectOpen] = useState(false);
   const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
   const [disconnectError, setDisconnectError] = useState('');
+  const notify = useNotify();
+  const [returning, setReturning] = useState(false);
+  // Bumped after each load so the loan list is read again with the record.
+  const [loanVersion, setLoanVersion] = useState(0);
 
   const load = useCallback(() => {
     setLoading(true);
     setError('');
+    setLoanVersion((n) => n + 1);
     return Promise.all([
       api.get<CatalogDisc | CatalogTape>(`/api/catalog/${mediaKind}/${id}`),
       api.get<MediaFile[]>(`/api/catalog/${mediaKind}/${id}/files`),
@@ -120,6 +128,20 @@ export default function PhysicalMediaDetailPage() {
   const disc = !isTape ? (item as CatalogDisc) : null;
   const loan = currentLoan(item);
 
+  const giveBack = async () => {
+    if (!loan) return;
+    setReturning(true);
+    try {
+      await markReturned(mediaKind, id);
+      notify(`"${item.title}" is back from ${loan.lentTo}.`, 'success');
+      await load();
+    } catch (e: unknown) {
+      notify(e instanceof Error ? e.message : 'Could not mark it returned.', 'error');
+    } finally {
+      setReturning(false);
+    }
+  };
+
   return (
     <PageContainer maxWidth={1100}>
       <PageHeader
@@ -134,7 +156,10 @@ export default function PhysicalMediaDetailPage() {
       />
 
       {loan && (
-        <Alert severity="info" sx={{ mb: 3 }}>
+        <Alert
+          severity="info" sx={{ mb: 3 }}
+          action={<Button color="inherit" size="small" onClick={giveBack} disabled={returning}>Mark returned</Button>}
+        >
           Lent to {loan.lentTo}{loan.since ? ` since ${loan.since}` : ''}
         </Alert>
       )}
@@ -189,6 +214,8 @@ export default function PhysicalMediaDetailPage() {
           </>
         )}
       </Paper>
+
+      <LoanHistory kind={mediaKind} id={id} version={loanVersion} />
 
       <LinkedTitlesSection kind={isTape ? 'tape' : 'disc'} id={id} />
 

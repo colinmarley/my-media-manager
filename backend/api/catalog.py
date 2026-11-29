@@ -18,10 +18,11 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from typing import Any
 
 from db.database import get_db
-from db.models import Movie, Series, Disc, DiscSet, DiscMediaLink, Tape, TapeMediaLink, MediaFile, ReleaseContent
+from db.models import Movie, Series, Disc, DiscSet, DiscMediaLink, Loan, Tape, TapeMediaLink, MediaFile, ReleaseContent
 from api.mobile_auth import require_any_auth
 from services.catalog_stats import RECENT_DAYS_DEFAULT, build_catalog_stats
 from config.settings import settings
+from services import loans as loan_service
 from services import media_file_index, release_coverage, storage_paths
 from utils.logging import logger
 
@@ -83,6 +84,21 @@ def _row_to_dict(row, id_field: str = "id") -> dict:
         # Always set, also for a loose disc whose record has no setId.
         data["releaseId"] = row.set_id
     return data
+
+
+async def _sync_loan(db: AsyncSession, item_type: str, item_id: str, fields: dict[str, Any] | None) -> None:
+    """Apply the loanedTo/loanedAt/returnedAt a disc or tape body carried (see
+    services/loans.py). None means the body did not mention a loan."""
+    if fields is None:
+        return
+    try:
+        await loan_service.apply_fields(db, item_type, item_id, fields)
+    except loan_service.LoanError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+async def _with_loan(db: AsyncSession, item_type: str, row) -> dict:
+    return loan_service.overlay(_row_to_dict(row), await loan_service.open_loan(db, item_type, row.id))
 
 
 # Same rule as storage_locations.RenameRequest.newId — an id saved with any
@@ -724,9 +740,13 @@ async def list_discs(db: AsyncSession = Depends(get_db)) -> list[dict]:
     )).all()
     disc_links = (await db.execute(select(DiscMediaLink))).scalars().all()
     index = release_coverage.CoverageIndex(discs=discs, disc_links=disc_links, files=linked_files)
+    lent = await loan_service.open_by_item(db, "disc")
 
     return [
-        {**_row_to_dict(row), "linkedFileCount": counts.get(row.id, 0), "ripState": index.disc_state(row)}
+        loan_service.overlay(
+            {**_row_to_dict(row), "linkedFileCount": counts.get(row.id, 0), "ripState": index.disc_state(row)},
+            lent.get(row.id),
+        )
         for row in discs
     ]
 
@@ -780,14 +800,18 @@ async def create_disc(
     """
     if check_duplicates and not body.get("allowDuplicateBarcode"):
         await _reject_duplicate_barcode(Disc, body, db)
+    loan_fields = loan_service.take_loan_fields(body)
     body = await _normalize_physical_body(body, db)
     row = Disc(id=str(uuid.uuid4()))
     _apply_disc_fields(row, body)
     await _attach_disc_release(db, row)
     db.add(row)
+    if loan_fields is not None:
+        await db.flush()
+        await _sync_loan(db, "disc", row.id, loan_fields)
     await db.commit()
     await db.refresh(row)
-    return _row_to_dict(row)
+    return await _with_loan(db, "disc", row)
 
 
 @router.get("/discs/{disc_id}")
@@ -796,7 +820,7 @@ async def get_disc(disc_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     row = result.scalar_one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Disc not found")
-    return _row_to_dict(row)
+    return await _with_loan(db, "disc", row)
 
 
 @router.get("/discs/{disc_id}/files")
@@ -814,8 +838,10 @@ async def upsert_disc(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Create or replace. ?merge=true lays the body over the stored record
-    instead, so an edit that sends only changed fields can't wipe photos,
-    loans or rip-queue state it never loaded."""
+    instead, so an edit that sends only changed fields can't wipe photos or
+    rip-queue state it never loaded. A loan is changed only by a body that
+    carries loanedTo or returnedAt (services/loans.py)."""
+    loan_fields = loan_service.take_loan_fields(body)
     body = await _normalize_physical_body(body, db)
     result = await db.execute(select(Disc).where(Disc.id == disc_id))
     row = result.scalar_one_or_none()
@@ -845,15 +871,19 @@ async def upsert_disc(
         await db.execute(update(MediaFile).where(MediaFile.disc_id == disc_id).values(release_id=row.set_id))
         await _drop_empty_loose_release(db, previous_set_id)
 
+    if loan_fields is not None:
+        await db.flush()
+        await _sync_loan(db, "disc", disc_id, loan_fields)
     await db.commit()
     await db.refresh(row)
-    return _row_to_dict(row)
+    return await _with_loan(db, "disc", row)
 
 
 @router.delete("/discs/{disc_id}", dependencies=[Depends(require_any_auth)])
 async def delete_disc(disc_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     set_id = (await db.execute(select(Disc.set_id).where(Disc.id == disc_id))).scalar_one_or_none()
     await db.execute(delete(Disc).where(Disc.id == disc_id))
+    await loan_service.delete_for_item(db, "disc", disc_id)
     await _drop_empty_loose_release(db, set_id)
     await db.commit()
     return {"deleted": disc_id}
@@ -1044,8 +1074,12 @@ async def list_tapes(db: AsyncSession = Depends(get_db)) -> list[dict]:
         .group_by(MediaFile.tape_id)
     )
     counts = dict(counts_result.all())
+    lent = await loan_service.open_by_item(db, "tape")
 
-    return [{**_row_to_dict(row), "linkedFileCount": counts.get(row.id, 0)} for row in tapes]
+    return [
+        loan_service.overlay({**_row_to_dict(row), "linkedFileCount": counts.get(row.id, 0)}, lent.get(row.id))
+        for row in tapes
+    ]
 
 
 @router.get("/tapes/search")
@@ -1086,13 +1120,17 @@ async def create_tape(
     """
     if check_duplicates and not body.get("allowDuplicateBarcode"):
         await _reject_duplicate_barcode(Tape, body, db)
+    loan_fields = loan_service.take_loan_fields(body)
     body = await _normalize_physical_body(body, db)
     row = Tape(id=str(uuid.uuid4()))
     _apply_tape_fields(row, body)
     db.add(row)
+    if loan_fields is not None:
+        await db.flush()
+        await _sync_loan(db, "tape", row.id, loan_fields)
     await db.commit()
     await db.refresh(row)
-    return _row_to_dict(row)
+    return await _with_loan(db, "tape", row)
 
 
 @router.get("/tapes/{tape_id}")
@@ -1101,7 +1139,7 @@ async def get_tape(tape_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     row = result.scalar_one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Tape not found")
-    return _row_to_dict(row)
+    return await _with_loan(db, "tape", row)
 
 
 @router.get("/tapes/{tape_id}/files")
@@ -1118,7 +1156,8 @@ async def upsert_tape(
     merge: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Create or replace; ?merge=true as for upsert_disc."""
+    """Create or replace; ?merge=true and the loan keys as for upsert_disc."""
+    loan_fields = loan_service.take_loan_fields(body)
     body = await _normalize_physical_body(body, db)
     result = await db.execute(select(Tape).where(Tape.id == tape_id))
     row = result.scalar_one_or_none()
@@ -1131,14 +1170,18 @@ async def upsert_tape(
 
     _apply_tape_fields(row, body)
 
+    if loan_fields is not None:
+        await db.flush()
+        await _sync_loan(db, "tape", tape_id, loan_fields)
     await db.commit()
     await db.refresh(row)
-    return _row_to_dict(row)
+    return await _with_loan(db, "tape", row)
 
 
 @router.delete("/tapes/{tape_id}", dependencies=[Depends(require_any_auth)])
 async def delete_tape(tape_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     await db.execute(delete(Tape).where(Tape.id == tape_id))
+    await loan_service.delete_for_item(db, "tape", tape_id)
     await db.commit()
     return {"deleted": tape_id}
 
@@ -1598,28 +1641,8 @@ async def catalog_stats(
     like every other GET in this router (no require_any_auth), at one query
     per catalog table.
 
-    Loans have no column or table of their own, so "lent out" is read out of
-    the `raw_data` the mobile app writes. Two shapes are understood, and a
-    record counts while its newest loan is unreturned:
-
-      `loans` (also `loanHistory`/`lendingHistory`, a bare object counts too)
-        a list of loan objects naming who (`loanedTo`/`lentTo`/`borrower`/
-        `who`/`name`, or a nested `{"loanedTo": {"name": …}}`), when it left
-        (`loanedAt`/`date`/`dateOut`), when it is due (`due`), and what closed
-        it — a return date (`returnedAt`/`dateBack`/`returnDate`), a return
-        flag (`returned: true`, not `false`), or a loan `status`/`loanStatus`
-        that reads as back. A loan `status` is read from loan keys only: a
-        record-level `status` on a series is the series status ("Ended"), so
-        it is never a return marker.
-      bare fields on the record
-        `loanedTo`/`lentTo`/`borrower`/`onLoanTo` for the person, `onLoan`/
-        `loanOut`/`isLent` for the flag. `onLoan: false` or a record return
-        marker (`returnedAt`, `dateBack`, `returned`, …) means it came home.
-
-    Both shapes are consulted, so `loans: [{"loanedTo": "Bo"}]` counts even
-    when a stale `returned: true` sits next to it, and `loanedTo: "Sam"` with
-    `returnedAt: "2026-02-04"` does not. `services/catalog_stats.py` states
-    the contract in full next to the code that implements it.
+    "Lent out" is the open rows of the `loans` table (services/loans.py),
+    for discs and tapes.
 
     `recentlyAdded.items` and `lentOut.items` are capped at 12 entries while
     their `count` stays the whole total — callers (the web stats page) show
@@ -1627,7 +1650,7 @@ async def catalog_stats(
 
     Issue #16 AC1 is pinned by backend/tests/test_catalog_stats.py::
     test_ac1_endpoint_returns_every_breakdown_the_criterion_names (mocked DB),
-    with the route/auth/real-ORM/window/loan-shape probes in
+    with the route/auth/real-ORM/window probes in
     tests/test_catalog_stats_qa_probes.py and
     tests/test_catalog_stats_qa_probes_round2.py, and the per-figure
     aggregator tests in tests/test_catalog_stats_builder.py.
@@ -1636,6 +1659,7 @@ async def catalog_stats(
     series = (await db.execute(select(Series))).scalars().all()
     discs = (await db.execute(select(Disc))).scalars().all()
     tapes = (await db.execute(select(Tape))).scalars().all()
+    open_loans = (await db.execute(select(Loan).where(Loan.returned_on.is_(None)))).scalars().all()
     return build_catalog_stats(
-        movies=movies, series=series, discs=discs, tapes=tapes, recent_days=recent_days
+        movies=movies, series=series, discs=discs, tapes=tapes, open_loans=open_loans, recent_days=recent_days
     )

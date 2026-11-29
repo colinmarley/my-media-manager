@@ -84,6 +84,7 @@ tests/test_catalog_stats_qa_probes.py.
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from httpx import ASGITransport, AsyncClient
@@ -112,16 +113,22 @@ def _row(id: str, title: str, *, created_at: datetime | None = None, **attrs) ->
 
 def _make_sequential_db(*row_lists):
     """One execute() -> one result, in order (the stats endpoint runs one
-    select per catalog table)."""
+    select per catalog table: movies, series, discs, tapes, then open loans).
+    Lists left out are empty."""
     session = AsyncMock()
     results = []
-    for rows in row_lists:
+    for rows in (*row_lists, *([[]] * (5 - len(row_lists)))):
         result = MagicMock()
         result.scalars.return_value.all.return_value = rows
         results.append(result)
     session.execute = AsyncMock(side_effect=results)
     return session
 
+
+
+def _loan(item_type: str, item_id: str, borrower: str) -> SimpleNamespace:
+    """An open row of the loans table."""
+    return SimpleNamespace(item_type=item_type, item_id=item_id, borrower=borrower, returned_on=None)
 
 
 async def _get_stats(app, db, url: str = "/api/catalog/stats") -> dict:
@@ -160,12 +167,10 @@ def _sample_rows():
              storage_type="Box", storage_id="MED0001", created_at=now - timedelta(days=2)),
         _row("d2", "Alien LaserDisc", format="LaserDisc", release_date="1979",
              created_at=now - timedelta(days=900)),
-        _row("d3", "Mad Max Blu-ray", format="Blu-ray", raw_data={"loanedTo": "Sam"},
-             created_at=now - timedelta(days=3)),
+        _row("d3", "Mad Max Blu-ray", format="Blu-ray", created_at=now - timedelta(days=3)),
     ]
     tapes = [
         _row("t1", "Mad Max VHS", storage_type="Binder", storage_id="BOX-B",
-             raw_data={"loans": [{"loanedTo": "Alex", "loanedAt": "2026-01-02", "returnedAt": "2026-02-01"}]},
              created_at=now - timedelta(days=400)),
     ]
     return movies, series, discs, tapes
@@ -238,9 +243,12 @@ async def test_stats_counts_storage_location_coverage(app):
 
 
 @pytest.mark.asyncio
-async def test_stats_counts_lent_out_items_and_skips_returned_loans(app):
+async def test_stats_lists_open_loans_with_the_title_of_what_is_out(app):
+    """Lent out is the open rows of the loans table. A loan whose disc or tape
+    is gone is not listed."""
     movies, series, discs, tapes = _sample_rows()
-    stats = await _get_stats(app, _make_sequential_db(movies, series, discs, tapes))
+    loans = [_loan("disc", "d3", "Sam"), _loan("disc", "deleted-disc", "Kim")]
+    stats = await _get_stats(app, _make_sequential_db(movies, series, discs, tapes, loans))
 
     assert stats["lentOut"]["count"] == 1
     assert stats["lentOut"]["items"] == [
@@ -249,51 +257,13 @@ async def test_stats_counts_lent_out_items_and_skips_returned_loans(app):
 
 
 @pytest.mark.asyncio
-async def test_stats_reads_open_loans_from_the_mobile_loan_array(app):
-    """Loans have no column — they live in raw_data. The newest unreturned
-    entry counts as out; a returned one (or `status: returned`) doesn't."""
-    discs = [
-        _row("d1", "Out For A Ride", raw_data={"loans": [
-            {"loanedTo": "Ana", "loanedAt": "2026-01-05"},
-            {"loanedTo": "Ben", "loanedAt": "2026-01-01", "returnedAt": "2026-01-04"},
-        ]}),
-        _row("d2", "Flagged As Out", raw_data={"onLoan": True}),
-        _row("d3", "Kept At Home", raw_data={"loans": [{"loanedTo": "Jo", "status": "returned"}]}),
-    ]
-    stats = await _get_stats(app, _make_sequential_db([], [], discs, []))
-
-    assert stats["lentOut"]["count"] == 2
-    assert [(item["title"], item["borrower"]) for item in stats["lentOut"]["items"]] == [
-        ("Flagged As Out", "Unspecified"),
-        ("Out For A Ride", "Ana"),
-    ]
-
-
-@pytest.mark.asyncio
-async def test_stats_skips_a_returned_bare_field_loan(app):
-    """Loans are written into `raw_data` either as a `loans` array or as bare
-    fields, and a bare loan closed by `returnedAt` (or `onLoan: false`) is
-    home: mobile keeps the borrower name on the record after it is returned."""
-    discs = [
-        _row("d1", "Home Again", raw_data={"loanedTo": "Sam", "loanedAt": "2026-01-04", "returnedAt": "2026-02-04"}),
-        _row("d2", "Flagged Back", raw_data={"onLoan": False, "loanedTo": "Ana"}),
-        _row("d3", "Still Out", raw_data={"loanedTo": "Bo", "loanedAt": "2026-01-04"}),
-    ]
-    stats = await _get_stats(app, _make_sequential_db([], [], discs, []))
-
-    assert stats["lentOut"] == {
-        "count": 1,
-        "items": [{"id": "d3", "title": "Still Out", "type": "disc", "borrower": "Bo"}],
-    }
-
-
-@pytest.mark.asyncio
 async def test_stats_caps_its_item_lists_but_not_the_counts(app):
     """`recentlyAdded.items` / `lentOut.items` are capped at twelve, `count`
     stays the whole total, and no extra key carries the limit — the page
     derives "showing 12 of 23" from the two figures it already has."""
-    discs = [_row(f"d{n}", f"Disc {n}", raw_data={"loanedTo": "Sam"}) for n in range(1, 24)]
-    stats = await _get_stats(app, _make_sequential_db([], [], discs, []))
+    discs = [_row(f"d{n}", f"Disc {n}") for n in range(1, 24)]
+    loans = [_loan("disc", disc.id, "Sam") for disc in discs]
+    stats = await _get_stats(app, _make_sequential_db([], [], discs, [], loans))
 
     assert stats["recentlyAdded"]["count"] == 23
     assert len(stats["recentlyAdded"]["items"]) == 12
@@ -308,7 +278,7 @@ async def test_ac1_endpoint_returns_every_breakdown_the_criterion_names(app):
     without a storage location, and lent out — all seven in a single GET."""
     movies, series, discs, tapes = _sample_rows()
 
-    stats = await _get_stats(app, _make_sequential_db(movies, series, discs, tapes))
+    stats = await _get_stats(app, _make_sequential_db(movies, series, discs, tapes, [_loan("disc", "d3", "Sam")]))
 
     assert stats["totalItems"] == 7
     assert stats["byType"] == {"movie": 2, "series": 1, "disc": 3, "tape": 1}
@@ -340,7 +310,7 @@ async def test_ac3_the_endpoint_unit_tests_build_no_real_session(app, monkeypatc
     """AC3 asks for a backend unit test of the endpoint on a *mocked* DB, which
     is what this file is.  Sabotage the real session factory to prove it: the
     route must answer entirely from the injected AsyncMock (one select per
-    catalog table).  Were any test to fall back to `AsyncSessionLocal`, the
+    catalog table and one for the open loans).  Were any test to fall back to `AsyncSessionLocal`, the
     factory raises instead of quietly opening a connection to the dev DB."""
 
     def no_real_sessions():
@@ -351,7 +321,7 @@ async def test_ac3_the_endpoint_unit_tests_build_no_real_session(app, monkeypatc
 
     stats = await _get_stats(app, session)
 
-    assert session.execute.await_count == 4  # movies, series, discs, tapes
+    assert session.execute.await_count == 5  # movies, series, discs, tapes, open loans
     assert stats["totalItems"] == 0
 
 
