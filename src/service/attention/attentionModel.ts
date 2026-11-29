@@ -142,7 +142,6 @@ export function kindsWithItems(counts: Partial<Record<AttentionKind, number>> | 
 // ---------------------------------------------------------------------------
 
 export const TODO_PATH = '/organize/todo';
-export const RENAME_ORGANIZE_PATH = '/organize/rename';
 export const COMPLIANCE_PATH = '/admin?view=LibraryCompliance';
 export const EXTRAS_REVIEW_PATH = '/admin?view=ExtrasReview';
 export const INGEST_QUEUE_PATH = '/ingress-automation';
@@ -222,9 +221,6 @@ const openTitle = (item: AttentionItem, label = 'Open title', tab: 'files' | 'di
 
 const compact = (actions: Array<AttentionAction | null>): AttentionAction[] => actions.filter((a): a is AttentionAction => a !== null);
 
-const renameTitleFolderHref = (item: AttentionItem) =>
-  `${RENAME_ORGANIZE_PATH}?type=${item.catalogType === 'series' ? 'shows' : 'movies'}`;
-
 /** The action that fixes an item, plus the other useful links. */
 export function itemActions(item: AttentionItem): ItemActions {
   switch (item.kind) {
@@ -255,9 +251,9 @@ export function itemActions(item: AttentionItem): ItemActions {
         };
       }
       return {
-        primary: { type: 'link', label: 'Open Rename & Organize', href: renameTitleFolderHref(item) },
-        secondary: compact([openTitle(item)]),
-        note: 'Only the title folder name differs. There is no automatic fix here; rename it in Rename & Organize.',
+        primary: openTitle(item, 'Open title files'),
+        secondary: [],
+        note: 'Only the title folder name differs. There is no automatic fix yet; rename the folder on disk, then rescan the library.',
       };
     }
     case 'needs_review': {

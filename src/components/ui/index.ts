@@ -4,8 +4,6 @@ export { default as StatusChip, resolveStatus, STATUS_DEFINITIONS } from './Stat
 export type { StatusChipProps } from './StatusChip';
 export { default as StatTile } from './StatTile';
 export type { StatTileProps } from './StatTile';
-export { default as DataTable } from './DataTable';
-export type { DataTableProps } from './DataTable';
 export { default as FileTechChips, fileTechLabels, formatAudioChannels } from './FileTechChips';
 export type { FileTech, FileTechChipsProps } from './FileTechChips';
 export { default as ConfirmDialog } from './ConfirmDialog';

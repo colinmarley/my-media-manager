@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Alert, Box, CircularProgress } from '@mui/material';
-import FolderBrowser from '@/app/admin/library/_components/FolderBrowser';
+import FolderBrowser from '@/components/files/FolderBrowser';
 import IngressWatcherControlCard from '@/app/admin/_components/ingress/IngressWatcherControlCard';
 import StatusChip from '@/components/ui/StatusChip';
 import { watcherLabel } from '@/app/admin/_components/ingress/IngressStatusStrip';
@@ -39,8 +39,6 @@ export default function IngestWatcherSection() {
         onPathsInputChange={status.setPathsInput}
         processExistingOnStart={watcherControl.processExistingOnStart}
         onProcessExistingOnStartChange={watcherControl.setProcessExistingOnStart}
-        resetCompletedOnStart={watcherControl.resetCompletedOnStart}
-        onResetCompletedOnStartChange={watcherControl.setResetCompletedOnStart}
         working={status.working}
         watcher={status.watcher}
         onOpenFolderBrowser={() => watcherControl.setFolderBrowserOpen(true)}

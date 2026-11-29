@@ -3,7 +3,6 @@ import { TextField, Button, Typography, FormControl, FormControlLabel, Checkbox 
 import Grid from '@mui/material/Grid';
 import useAddDisc from '../../../hooks/newMedia/useAddDisc';
 import { ImageFile, VideoFile } from '../../../types/catalog/Common.type';
-import ImageSearch from '../imageManager/_components/ImageSearch';
 import useDiscValidation from '../../../utils/useDiscValidation';
 import styles from '../_styles/DiscForm.module.css';
 import SubmitButton from '@/app/_components/SubmitButton';
@@ -189,7 +188,6 @@ const AddDiscForm: React.FC = () => {
               {errors.imageFiles && (
                 <Typography variant="body2" color="error">{errors.imageFiles}</Typography>
               )}
-              <ImageSearch />
             </FormSection>
 
             <FormSection title="Optional Metadata" description="Additional disc details." titleTooltip="Fill in supplemental disc attributes like release date, language, subtitles, and region coding.">

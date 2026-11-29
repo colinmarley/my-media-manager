@@ -8,7 +8,6 @@ import {
   TextField, Tooltip, Typography,
 } from '@mui/material';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import ReplayIcon from '@mui/icons-material/Replay';
 import { DiscRipperService } from '@/service/disc-ripper/DiscRipperService';
 import type { JobAnalysis, RipJob } from '@/types/disc-ripper/DiscRipper.type';
@@ -109,7 +108,6 @@ export default function ResultsStep({
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState('');
   const [analysis, setAnalysis] = useState<JobAnalysis | null>(null);
-  const [copiedAnalysis, setCopiedAnalysis] = useState(false);
 
   const [queueStatuses, setQueueStatuses] = useState<Record<string, string> | null>(null);
   const [queueCheckLoading, setQueueCheckLoading] = useState(false);
@@ -325,42 +323,6 @@ export default function ResultsStep({
                     SUGGESTED FIX
                   </Typography>
                   <Typography variant="body2">{analysis.suggested_fix}</Typography>
-                </Box>
-              )}
-
-              {analysis.claude_prompt && analysis.claude_prompt !== 'No code change needed.' && (
-                <Box>
-                  <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 0.5 }}>
-                    <Typography variant="caption" color="text.secondary" fontWeight={600}>
-                      CLAUDE CODE PROMPT
-                    </Typography>
-                    <Tooltip title={copiedAnalysis ? 'Copied!' : 'Copy to clipboard'}>
-                      <IconButton
-                        size="small"
-                        onClick={() => {
-                          navigator.clipboard.writeText(analysis.claude_prompt).then(() => {
-                            setCopiedAnalysis(true);
-                            setTimeout(() => setCopiedAnalysis(false), 2000);
-                          }).catch(() => {/* ignore */});
-                        }}
-                      >
-                        <ContentCopyIcon sx={{ fontSize: 14 }} />
-                      </IconButton>
-                    </Tooltip>
-                  </Stack>
-                  <Box
-                    component="pre"
-                    sx={{
-                      bgcolor: surfaces.sunken, color: text.secondary, border: `1px solid ${borders.subtle}`,
-                      fontFamily: 'monospace', fontSize: '0.72rem',
-                      p: 1.5, borderRadius: 1,
-                      maxHeight: 200, overflowY: 'auto',
-                      whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-                      m: 0,
-                    }}
-                  >
-                    {analysis.claude_prompt}
-                  </Box>
                 </Box>
               )}
             </Box>

@@ -74,17 +74,6 @@ class CreateFolderRequest(BaseModel):
 class ListDirectoryRequest(BaseModel):
     path: str
 
-class FileMetadataRequest(BaseModel):
-    filePath: str
-
-class PathExistsRequest(BaseModel):
-    path: str
-
-class BulkMoveRequest(BaseModel):
-    sourcePaths: List[str]
-    destinationPath: str
-    mergeContents: bool = False
-
 class ApiResponse(BaseModel):
     success: bool
     data: Optional[Dict[str, Any]] = None
@@ -164,32 +153,6 @@ async def delete_file(request: DeleteFileRequest, req: Request):
         return ApiResponse(
             success=True,
             data=result,
-            timestamp=str(int(time.time()))
-        )
-        
-    except PathSecurityError as e:
-        raise HTTPException(status_code=403, detail={
-            "type": "PathSecurityError",
-            "message": str(e),
-            "code": "INVALID_PATH"
-        })
-    except FileOperationError as e:
-        raise HTTPException(status_code=400, detail={
-            "type": "FileOperationError",
-            "message": str(e),
-            "code": "OPERATION_FAILED"
-        })
-
-@router.post("/metadata")
-async def get_file_metadata(request: FileMetadataRequest, req: Request):
-    """Get file metadata including size, dates, etc."""
-    try:
-        file_manager = req.app.state.file_manager
-        metadata = file_manager.get_file_metadata(request.filePath)
-        
-        return ApiResponse(
-            success=True,
-            data=metadata,
             timestamp=str(int(time.time()))
         )
         
@@ -306,66 +269,3 @@ async def list_directory(request: ListDirectoryRequest, req: Request):
             "code": "OPERATION_FAILED"
         })
 
-@router.post("/bulk/move")
-async def bulk_move(request: BulkMoveRequest, req: Request):
-    """Move multiple files/folders to a destination"""
-    try:
-        file_manager = req.app.state.file_manager
-        result = file_manager.bulk_move(
-            request.sourcePaths, 
-            request.destinationPath, 
-            request.mergeContents
-        )
-        
-        return ApiResponse(
-            success=True,
-            data=result,
-            timestamp=str(int(time.time()))
-        )
-        
-    except PathSecurityError as e:
-        raise HTTPException(status_code=403, detail={
-            "type": "PathSecurityError",
-            "message": str(e),
-            "code": "INVALID_PATH"
-        })
-    except FileOperationError as e:
-        raise HTTPException(status_code=400, detail={
-            "type": "FileOperationError",
-            "message": str(e),
-            "code": "OPERATION_FAILED"
-        })
-
-@router.post("/path/exists")
-async def path_exists(request: PathExistsRequest, req: Request):
-    """Check if a path exists"""
-    import os
-    import time
-    
-    try:
-        file_manager = req.app.state.file_manager
-        
-        # Validate security
-        if not file_manager.validate_path_security(request.path):
-            raise PathSecurityError(f"Path not allowed: {request.path}")
-        
-        exists = os.path.exists(request.path)
-        is_directory = os.path.isdir(request.path) if exists else None
-        
-        result = {
-            "exists": exists,
-            "isDirectory": is_directory
-        }
-        
-        return ApiResponse(
-            success=True,
-            data=result,
-            timestamp=str(int(time.time()))
-        )
-        
-    except PathSecurityError as e:
-        raise HTTPException(status_code=403, detail={
-            "type": "PathSecurityError",
-            "message": str(e),
-            "code": "INVALID_PATH"
-        })

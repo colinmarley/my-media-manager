@@ -324,58 +324,6 @@ class FileSystemManager:
             log_file_operation('delete', file_path, False, error=str(e))
             raise FileOperationError(f"Delete failed: {str(e)}")
     
-    def bulk_move(self, source_paths: List[str], destination_path: str, merge_contents: bool = False) -> Dict[str, Any]:
-        """Move multiple files/folders to a destination"""
-        try:
-            # Validate destination path security
-            if not self.validate_path_security(destination_path):
-                raise PathSecurityError(f"Destination path not allowed: {destination_path}")
-            
-            # Ensure destination directory exists
-            if not os.path.exists(destination_path):
-                os.makedirs(destination_path, exist_ok=True)
-            elif not os.path.isdir(destination_path):
-                raise FileOperationError(f"Destination must be a directory: {destination_path}")
-            
-            successful_moves = []
-            failed_moves = []
-            
-            for source_path in source_paths:
-                try:
-                    # Determine the final destination for this item
-                    item_name = os.path.basename(source_path)
-                    item_destination = os.path.join(destination_path, item_name)
-                    
-                    # Move the item
-                    result = self.move_file(source_path, item_destination, merge_contents)
-                    successful_moves.append(result)
-                    
-                except Exception as e:
-                    failed_moves.append({
-                        'source_path': source_path,
-                        'error': str(e)
-                    })
-            
-            result = {
-                'success': len(failed_moves) == 0,
-                'destination_path': destination_path,
-                'successful_moves': successful_moves,
-                'failed_moves': failed_moves,
-                'total_items': len(source_paths),
-                'successful_count': len(successful_moves),
-                'failed_count': len(failed_moves),
-                'operation': 'bulk_move'
-            }
-            
-            log_file_operation('bulk_move', f"{len(source_paths)} items", len(failed_moves) == 0, 
-                             destination=destination_path, 
-                             details=f"Success: {len(successful_moves)}, Failed: {len(failed_moves)}")
-            return result
-            
-        except Exception as e:
-            log_file_operation('bulk_move', f"{len(source_paths)} items", False, error=str(e))
-            raise FileOperationError(f"Bulk move failed: {str(e)}")
-    
     def get_file_metadata(self, file_path: str, calculate_checksum: bool = None, include_media_info: bool = True) -> Dict[str, Any]:
         """Get comprehensive file metadata
         

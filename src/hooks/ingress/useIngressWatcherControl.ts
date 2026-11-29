@@ -22,7 +22,6 @@ export default function useIngressWatcherControl({
   setWorking,
 }: Params) {
   const [processExistingOnStart, setProcessExistingOnStart] = useState(false);
-  const [resetCompletedOnStart, setResetCompletedOnStart] = useState(false);
   const [folderBrowserOpen, setFolderBrowserOpen] = useState(false);
 
   const handleStartWatcher = async () => {
@@ -34,15 +33,6 @@ export default function useIngressWatcherControl({
         : 'Starting watcher…'
     );
     try {
-      if (resetCompletedOnStart) {
-        const resetSummary = await IngressAutomationService.resetCompletedToEncoded();
-        if (resetSummary.errors.length > 0) {
-          setError(
-            `Reset before start had ${resetSummary.errors.length} issue${resetSummary.errors.length === 1 ? '' : 's'}.`
-          );
-        }
-      }
-
       await IngressAutomationService.startWatcher(parsePathsInput(), {
         processExistingFiles: processExistingOnStart,
       });
@@ -90,8 +80,6 @@ export default function useIngressWatcherControl({
   return {
     processExistingOnStart,
     setProcessExistingOnStart,
-    resetCompletedOnStart,
-    setResetCompletedOnStart,
     folderBrowserOpen,
     setFolderBrowserOpen,
     handleStartWatcher,

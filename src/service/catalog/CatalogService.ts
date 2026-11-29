@@ -10,7 +10,6 @@
  *   everything else          →  /api/data/{collection}/{id}
  */
 import { api } from '../api/apiClient';
-import { LibraryPath } from '../../types/library/LibraryTypes';
 import { notify } from '../../context/NotificationContext';
 
 const CATALOG_COLLECTIONS = new Set(['movies', 'series', 'discs']);
@@ -98,44 +97,6 @@ class CatalogService {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Library-path helpers (kept for backward compatibility)
-  // ---------------------------------------------------------------------------
-
-  async addLibraryPath(libraryPath: Omit<LibraryPath, 'id'>): Promise<string | null> {
-    try {
-      const result = await api.post<{ id: string }>('/api/library-paths', libraryPath);
-      return result.id;
-    } catch (e) {
-      console.error('Error adding library path:', e);
-      return null;
-    }
-  }
-
-  async getLibraryPaths(): Promise<LibraryPath[]> {
-    try {
-      return await api.get<LibraryPath[]>('/api/library-paths');
-    } catch (e) {
-      console.error('Error getting library paths:', e);
-      return [];
-    }
-  }
-
-  async updateLibraryPath(pathId: string, updates: Partial<LibraryPath>): Promise<void> {
-    try {
-      await api.put(`/api/library-paths/${pathId}`, updates);
-    } catch (e) {
-      console.error('Error updating library path:', e);
-    }
-  }
-
-  async deleteLibraryPath(pathId: string): Promise<void> {
-    try {
-      await api.delete(`/api/library-paths/${pathId}`);
-    } catch (e) {
-      console.error('Error deleting library path:', e);
-    }
-  }
 }
 
 export default CatalogService;

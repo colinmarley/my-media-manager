@@ -42,7 +42,6 @@ const renderCard = (overrides: Record<string, unknown> = {}) => {
     onRetry: vi.fn(),
     onMarkDone: vi.fn(),
     onMarkFailed: vi.fn(),
-    onResetToEncoded: vi.fn(),
     onToggleItemSelection: vi.fn(),
     ...overrides,
   };

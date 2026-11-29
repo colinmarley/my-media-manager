@@ -9,8 +9,6 @@ type Props = {
   onPathsInputChange: (value: string) => void;
   processExistingOnStart: boolean;
   onProcessExistingOnStartChange: (value: boolean) => void;
-  resetCompletedOnStart: boolean;
-  onResetCompletedOnStartChange: (value: boolean) => void;
   working: boolean;
   watcher: IngressWatcherStatus | null;
   onOpenFolderBrowser: () => void;
@@ -25,8 +23,6 @@ const IngressWatcherControlCard: React.FC<Props> = ({
   onPathsInputChange,
   processExistingOnStart,
   onProcessExistingOnStartChange,
-  resetCompletedOnStart,
-  onResetCompletedOnStartChange,
   working,
   watcher,
   onOpenFolderBrowser,
@@ -64,16 +60,6 @@ const IngressWatcherControlCard: React.FC<Props> = ({
           />
         }
         label="Queue existing files in these paths before starting watcher"
-        sx={{ mb: 1 }}
-      />
-      <FormControlLabel
-        control={
-          <Switch
-            checked={resetCompletedOnStart}
-            onChange={(e) => onResetCompletedOnStartChange(e.target.checked)}
-          />
-        }
-        label="Move completed organized files back to encoded before starting watcher"
         sx={{ mb: 2 }}
       />
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>

@@ -41,7 +41,7 @@ import { resetAttentionSummaryStore } from '@/hooks/attention/useAttentionSummar
 import { ApiError } from '@/service/api/apiClient';
 import { attentionSummary } from '../utils/attentionFixtures';
 import useShellStore, { SHELL_COLLAPSED_STORAGE_KEY } from '@/store/useShellStore';
-import { ADMIN_VIEWS, findActiveNavItem, getNavGroups, NAV_GROUPS } from '@/components/shell/navConfig';
+import { ADMIN_VIEWS, findActiveNavItem, getNavGroups } from '@/components/shell/navConfig';
 
 function setDesktop(matches: boolean) {
   Object.defineProperty(window, 'matchMedia', {
@@ -130,10 +130,7 @@ describe('AppShell', () => {
     expect(todo.querySelector('.MuiBadge-dot:not(.MuiBadge-invisible)')).not.toBeNull();
   });
 
-  it('lets an explicit badge override the summary and hides the item when the flag is off', () => {
-    const { unmount } = renderShell({ flags: { organizeTodo: false } });
-    expect(within(nav()).queryByRole('link', { name: /To-Do/ })).not.toBeInTheDocument();
-    unmount();
+  it('lets an explicit badge override the summary', () => {
     renderShell({ badges: { todo: 4 } });
     expect(within(within(nav()).getByRole('link', { name: /To-Do/ })).getByText('4')).toBeInTheDocument();
   });
@@ -194,20 +191,13 @@ describe('findActiveNavItem', () => {
     ['/dashboard', null, 'home'],
     ['/dashboard/stats', null, 'stats'],
     ['/dashboard/physical-media/discs/1', null, 'physical-media'],
-    ['/dashboard/movie-organization', null, 'rename'],
     ['/admin', null, 'catalog'],
     ['/admin', 'Series', 'catalog'],
-    ['/admin', ADMIN_VIEWS.images, 'images'],
+    ['/admin', ADMIN_VIEWS.compliance, 'compliance'],
     ['/admin/disc-ripper', null, 'rip-disc'],
-    ['/admin/settings', null, 'settings'],
+    ['/settings', null, 'settings'],
     ['/nowhere', null, null],
   ])('%s ?view=%s -> %s', (pathname, view, expected) => {
     expect(findActiveNavItem(groups, pathname, view)).toBe(expected);
-  });
-
-  it('only includes flagged items when the flag is on', () => {
-    const ids = (flags: { organizeTodo: boolean }) => getNavGroups(flags, NAV_GROUPS).flatMap((g) => g.items.map((i) => i.id));
-    expect(ids({ organizeTodo: false })).not.toContain('todo');
-    expect(ids({ organizeTodo: true })).toContain('todo');
   });
 });

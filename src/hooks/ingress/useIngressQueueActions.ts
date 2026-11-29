@@ -89,16 +89,6 @@ export default function useIngressQueueActions({
     }
   };
 
-  const handleResetToEncoded = async (itemId: string) => {
-    setError(null);
-    try {
-      await IngressAutomationService.resetToEncoded(itemId);
-      await refreshAll();
-    } catch (err: any) {
-      setError(err?.message || 'Reset to encoded failed');
-    }
-  };
-
   const handleBulkAccept = async () => {
     await runBulkAction(
       'Accept',
@@ -155,7 +145,6 @@ export default function useIngressQueueActions({
     handleRetry,
     handleMarkDone,
     handleMarkFailed,
-    handleResetToEncoded,
     handleBulkAccept,
     handleBulkReject,
     handleBulkRetry,

@@ -556,27 +556,6 @@ class IngressAutomationService {
     return result.data;
   }
 
-  async resetToEncoded(itemId: string): Promise<IngressQueueItem> {
-    const result = await this.request('/queue/reset-to-encoded', {
-      method: 'POST',
-      body: JSON.stringify({ itemId }),
-    });
-    return result.data.item;
-  }
-
-  async resetCompletedToEncoded(): Promise<{
-    itemsAttempted: number;
-    itemsReset: number;
-    filesAttempted: number;
-    filesReset: number;
-    errors: string[];
-  }> {
-    const result = await this.request('/queue/reset-completed-to-encoded', {
-      method: 'POST',
-    });
-    return result.data;
-  }
-
   async updateConfig(updates: Partial<IngressConfig>): Promise<IngressConfig> {
     const result = await this.request('/config', {
       method: 'PUT',

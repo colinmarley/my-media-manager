@@ -24,7 +24,6 @@ const RECORD_TABS = [
 
 /** Views that have their own sidebar entry and render without the record tabs. */
 const STANDALONE_VIEWS: Record<string, { title: string; subtitle: string }> = {
-  [ADMIN_VIEWS.images]: { title: 'Images', subtitle: 'Search, upload and assign posters and artwork.' },
   [ADMIN_VIEWS.compliance]: { title: 'Compliance', subtitle: 'Find and fix library folders that break Jellyfin naming rules.' },
   [ADMIN_VIEWS.extras]: { title: 'Extras Review', subtitle: 'Confirm auto-classified extras so they can be filed into the library.' },
 };

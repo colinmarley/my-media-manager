@@ -3,19 +3,18 @@
 Comprehensive documentation for the Media Library Management System.
 
 Folder layout: `architecture/` — current-state technical references;
-`api/` — endpoint reference; `guides/` — how-to docs for contributors;
-`completed/` — implementation logs for finished work, kept for history.
+`api/` — endpoint notes; `guides/` — how-to docs for contributors.
 
 ## Table of Contents
 
 ### Architecture (current state)
 - **[Storage and Hosts](./architecture/STORAGE_AND_HOSTS.md)** — What runs where, NAS layout, path rules, inventory scan, Jellyfin path mapping
-- **[Database Tables Reference](./architecture/DATABASE_TABLES_REFERENCE.md)** — Full schema reference
+- **[Database Tables Reference](./architecture/DATABASE_TABLES_REFERENCE.md)** — Prose notes on the main tables (the models are the source of truth)
 - **[Naming Conventions](./architecture/NAMING_CONVENTIONS.md)** — Full rip→ingest→Jellyfin naming pipeline, including disc-ripper-service and the extras taxonomy
 - **[Jellyfin Media Organization](./architecture/JELLYFIN_MEDIA_ORGANIZATION.md)** — Folder naming conventions and Jellyfin layout
 
 ### API Documentation
-- **[API Endpoints Reference](./api/)** — All available backend endpoints
+- **[API Endpoints](./api/endpoints.md)** — Metrics, Inbox triage and Activity; the full list is served at `/docs`
 
 ### Guides
 - **[Testing](./guides/TESTING.md)** — Isolated test environments, how to run tests
@@ -25,17 +24,6 @@ Folder layout: `architecture/` — current-state technical references;
 - **[Local Ingest Decider](./guides/LOCAL_DECIDER.md)** — Self-hosted Jev (OneJev 9B) for main / version / special labels, and its benchmark
 - **[Grafana Dashboard](./grafana/README.md)** — Importing the media-manager metrics dashboard, plus the proposed Home Dashboard tile
 - **[Collection Cataloguing Workflow](./guides/COLLECTION_CATALOGUING_WORKFLOW.md)** — User-facing walkthrough: catalogue from the mobile app, rip here, check what's unripped, find a disc physically — spans this repo, media-manager-mobile, and disc-ripper-service
-
-### Completed Work (implementation logs, kept for history)
-- **[Firebase → PostgreSQL Migration](./completed/FIREBASE_TO_POSTGRES_MIGRATION.md)** — How the data layer was migrated from Firestore to PostgreSQL
-- **[Firebase Model Improvements](./completed/FIREBASE_MODEL_IMPROVEMENTS.md)**
-- **[Admin Forms Revamp](./completed/ADMIN_FORMS_REVAMP_IMPLEMENTATION.md)**
-- **[Automation Implementation Plan](./completed/AUTOMATION_IMPLEMENTATION_PLAN.md)**
-- **[Automation Workflow Plan](./completed/AUTOMATION_WORKFLOW_PLAN.md)** — End-to-end automated ingress workflow
-- **[NAS Ingest Implementation](./completed/NAS_INGEST_IMPLEMENTATION.md)** — Automated ingress from NAS / encoding pipeline
-- **[UI Consolidation Plan](./completed/UI_CONSOLIDATION_PLAN.md)**
-- **[My Library Destination Enhancements](./completed/MY_LIBRARY_DESTINATION_ENHANCEMENTS.md)** — Drawer navigation, destination preview, reassignment, and poster fallback updates
-- **[Library Compliance Audit Plan](./completed/LIBRARY_COMPLIANCE_AUDIT_PLAN.md)**
 
 ---
 
@@ -124,7 +112,7 @@ Poster images are downloaded from OMDB/TMDB CDN on first request and stored in a
 
 ### Automated Ingress (NAS)
 
-A file-watcher monitors configured NAS/local paths. New files are queued, matched against the catalog via `AutoMatcherService`, and organised into the correct Jellyfin folder structure. Manual assignment and override are available when auto-matching confidence is insufficient. See [completed/NAS_INGEST_IMPLEMENTATION.md](./completed/NAS_INGEST_IMPLEMENTATION.md) and [completed/AUTOMATION_WORKFLOW_PLAN.md](./completed/AUTOMATION_WORKFLOW_PLAN.md).
+A file-watcher monitors configured NAS/local paths. New files are queued, matched against the catalog via `AutoMatcherService`, and organised into the correct Jellyfin folder structure. Manual assignment and override are available when auto-matching confidence is insufficient.
 
 ### Physical Media Tracking
 
@@ -154,8 +142,8 @@ alembic revision --autogenerate -m "description"   # after changing db/models.py
 |---|---|
 | Home | http://localhost:3000 |
 | My Library | http://localhost:3000/dashboard/my-library |
-| Admin | http://localhost:3000/admin |
-| Library Browser | http://localhost:3000/admin/libraryBrowser |
+| Inbox | http://localhost:3000/ingress-automation |
+| Activity | http://localhost:3000/activity |
 | API Docs (Swagger) | http://localhost:8082/docs |
 
 ---

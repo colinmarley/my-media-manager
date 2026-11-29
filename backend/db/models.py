@@ -340,42 +340,15 @@ class Episode(Base):
     updated_at        = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
-class Director(Base):
-    __tablename__ = "directors"
-
-    id         = Column(Text, primary_key=True)
-    full_name  = Column(Text, nullable=False)
-    birthplace = Column(Text)
-    birthday   = Column(Text)
-    notes      = Column(Text)
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-
-
 # ---------------------------------------------------------------------------
-# Library Scanning
+# Library files
 # ---------------------------------------------------------------------------
-
-class LibraryPath(Base):
-    __tablename__ = "library_paths"
-
-    id               = Column(Text, primary_key=True, server_default=sa.text("(gen_random_uuid())::text"))
-    name             = Column(Text, nullable=False)
-    root_path        = Column(Text, nullable=False)
-    media_type       = Column(Text, nullable=False, default="mixed")
-    is_active        = Column(Boolean, nullable=False, default=True)
-    last_scanned     = Column(DateTime(timezone=True))
-    last_scan_id     = Column(Text)
-    last_scan_status = Column(Text)
-    scan_progress    = Column(JSONB, default={})
-    created_at       = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-
 
 class MediaFile(Base):
     __tablename__ = "media_files"
 
     id                  = Column(Text, primary_key=True, server_default=sa.text("(gen_random_uuid())::text"))
     scan_id             = Column(Text)  # legacy; its `scan_results` table was dropped
-    library_path_id     = Column(Text, ForeignKey("library_paths.id", ondelete="SET NULL"))
     file_path           = Column(Text, nullable=False, unique=True)
     file_name           = Column(Text, nullable=False)
     file_extension      = Column(Text)

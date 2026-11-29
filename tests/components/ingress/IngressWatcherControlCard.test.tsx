@@ -19,8 +19,6 @@ const renderCard = (overrides: Record<string, unknown> = {}) => {
     onPathsInputChange: vi.fn(),
     processExistingOnStart: false,
     onProcessExistingOnStartChange: vi.fn(),
-    resetCompletedOnStart: false,
-    onResetCompletedOnStartChange: vi.fn(),
     working: false,
     watcher: stoppedWatcher,
     onOpenFolderBrowser: vi.fn(),
@@ -68,9 +66,6 @@ describe('IngressWatcherControlCard', () => {
       target: { value: '/data/ingress\n/data/series' },
     });
     expect(props.onPathsInputChange).toHaveBeenCalledWith('/data/ingress\n/data/series');
-
-    fireEvent.click(screen.getByRole('switch', { name: 'Move completed organized files back to encoded before starting watcher' }));
-    expect(props.onResetCompletedOnStartChange).toHaveBeenCalledWith(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'Browse Folder' }));
     expect(props.onOpenFolderBrowser).toHaveBeenCalled();

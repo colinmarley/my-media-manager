@@ -57,7 +57,6 @@ MERGE_KEEP_FIELDS = (
     "target_path",
     "organization_status",
     "needs_organization",
-    "library_path_id",
     "tags",
     "notes",
     "confidence",

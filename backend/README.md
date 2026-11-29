@@ -44,9 +44,7 @@ backend/
 │   ├── file_operations.py      # Move, rename, delete file operations
 │   ├── generic_data.py         # Generic key-value config store
 │   ├── ingress_operations.py   # Ingress queue management and health
-│   ├── library_operations.py   # Library scan and path management
-│   ├── library_paths.py        # Library path CRUD
-│   ├── metadata_operations.py  # ffprobe metadata extraction
+│   ├── metadata_operations.py  # File details for one path
 │   └── posters.py              # Poster cache serving
 ├── config/
 │   └── settings.py             # Pydantic-settings config (env vars)
@@ -63,11 +61,8 @@ backend/
 │   ├── filename_parser.py            # Filename → title/year/S/E extraction
 │   ├── filesystem_manager.py         # Safe path validation, file I/O
 │   ├── ingress_queue_service.py      # In-memory ingress queue with enrichment
-│   ├── library_scanner.py            # Recursive directory scanner
-│   ├── media_metadata_extractor.py   # ffprobe wrapper
-│   ├── metadata_extractor.py         # Higher-level metadata extraction
-│   ├── poster_cache_service.py       # Download + serve poster images
-│   └── task_manager.py               # Background task tracking
+│   ├── media_metadata_extractor.py   # Technical details of a media file
+│   └── poster_cache_service.py       # Download + serve poster images
 ├── utils/
 │   ├── exceptions.py           # Typed application exceptions
 │   └── logging.py              # Structured logging setup
@@ -75,8 +70,7 @@ backend/
     ├── conftest.py             # Fixtures, test DB setup
     ├── test_auth.py
     ├── test_catalog.py
-    ├── test_generic_data.py
-    └── test_library_paths.py
+    └── test_generic_data.py
 ```
 
 ## API Modules
