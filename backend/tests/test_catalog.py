@@ -614,7 +614,10 @@ class TestDiscs:
         links_result.scalars.return_value.all.return_value = []
 
         db = AsyncMock()
-        db.execute = AsyncMock(side_effect=[discs_result, counts_result, files_result, links_result])
+        loans_result = MagicMock()
+        loans_result.scalars.return_value.all.return_value = []
+
+        db.execute = AsyncMock(side_effect=[discs_result, counts_result, files_result, links_result, loans_result])
 
         async def override():
             yield db
@@ -930,7 +933,10 @@ class TestTapes:
         counts_result.all.return_value = [("tape1", 2)]
 
         db = AsyncMock()
-        db.execute = AsyncMock(side_effect=[tapes_result, counts_result])
+        loans_result = MagicMock()
+        loans_result.scalars.return_value.all.return_value = []
+
+        db.execute = AsyncMock(side_effect=[tapes_result, counts_result, loans_result])
 
         async def override():
             yield db

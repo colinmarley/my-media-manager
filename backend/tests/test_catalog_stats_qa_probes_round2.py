@@ -36,9 +36,8 @@ Issue #16 acceptance criteria -> the tests here (issue #16):
            ::test_window_is_inclusive_exactly_at_the_boundary,
            ::test_null_created_at_rows_are_counted_but_never_recent,
            ::test_naive_created_at_is_treated_as_utc
-      lent out on every catalog type, and a nested borrower with no name
-        -> ::test_every_catalog_type_can_be_reported_as_lent_out,
-           ::test_nested_borrower_without_a_name_is_unspecified
+      lent out for discs and tapes, from the loans table
+        -> ::test_discs_and_tapes_can_be_reported_as_lent_out
       item lists capped at twelve while the count stays the whole total
         -> ::test_endpoint_caps_both_lists_but_keeps_the_whole_count
       NULL raw_data (the column is nullable) breaks no figure
@@ -61,7 +60,7 @@ from unittest.mock import AsyncMock, MagicMock
 from httpx import ASGITransport, AsyncClient
 
 from db.database import get_db
-from db.models import Disc, Movie, Series, Tape
+from db.models import Disc, Loan, Movie, Series, Tape
 from services.catalog_stats import build_catalog_stats
 
 REAL_NOW = datetime.now(timezone.utc)
@@ -77,10 +76,11 @@ def app():
 
 
 def _session(*row_lists):
-    """One execute() -> one result, in the endpoint's select order."""
+    """One execute() -> one result, in the endpoint's select order (movies,
+    series, discs, tapes, open loans). Lists left out are empty."""
     session = AsyncMock()
     results = []
-    for rows in row_lists:
+    for rows in (*row_lists, *([[]] * (5 - len(row_lists)))):
         result = MagicMock()
         result.scalars.return_value.all.return_value = rows
         results.append(result)
@@ -115,8 +115,7 @@ async def test_endpoint_aggregates_real_orm_rows_end_to_end(app):
         Movie(id="m2", title="No JSONB at all", raw_data=None, created_at=_ago(days=1)),
     ]
     series = [
-        # An ended show on loan: the record's own `status` must not read as a
-        # loan return, and it must not open a loan either.
+        # Loan keys left in raw_data are not a loan: only the loans table is.
         Series(id="s1", title="Firefly", status="Ended", running_years=["2002", "2003"],
                raw_data={"loanedTo": "Zoe"}, created_at=_ago(days=200)),
     ]
@@ -128,13 +127,18 @@ async def test_endpoint_aggregates_real_orm_rows_end_to_end(app):
              raw_data={}, created_at=_ago(days=2)),
     ]
     tapes = [
-        Tape(id="t1", title="Home video", tape_type="VHS", raw_data={"onLoan": True},
+        Tape(id="t1", title="Home video", tape_type="VHS", raw_data={},
              created_at=_ago(days=10)),
         # NULL created_at: it is in the catalog, it just cannot be "recent".
         Tape(id="t2", title="Undated tape", tape_type="vhs", raw_data={}, created_at=None),
     ]
 
-    resp = await _get(app, _session(movies, series, discs, tapes))
+    loans = [
+        Loan(id="l1", item_type="tape", item_id="t1", borrower="Kim"),
+        Loan(id="l2", item_type="disc", item_id="d1", borrower="Sam"),
+    ]
+
+    resp = await _get(app, _session(movies, series, discs, tapes, loans))
     assert resp.status_code == 200, resp.text
     body = resp.json()
 
@@ -165,18 +169,18 @@ async def test_endpoint_aggregates_real_orm_rows_end_to_end(app):
 
     assert body["lentOut"]["count"] == 2
     assert {i["id"]: (i["type"], i["borrower"]) for i in body["lentOut"]["items"]} == {
-        "s1": ("series", "Zoe"),
-        "t1": ("tape", "Unspecified"),
+        "d1": ("disc", "Sam"),
+        "t1": ("tape", "Kim"),
     }
 
 
 async def test_endpoint_caps_both_lists_but_keeps_the_whole_count(app):
-    movies = [
-        Movie(id=f"m{n}", title=f"Lent title {n}", raw_data={"loanedTo": "Sam"},
-              created_at=_ago(minutes=n))
+    discs = [
+        Disc(id=f"d{n}", title=f"Lent title {n}", raw_data={}, created_at=_ago(minutes=n))
         for n in range(1, 26)
     ]
-    body = (await _get(app, _session(movies, [], [], []))).json()
+    loans = [Loan(id=f"l{n}", item_type="disc", item_id=f"d{n}", borrower="Sam") for n in range(1, 26)]
+    body = (await _get(app, _session([], [], discs, [], loans))).json()
 
     assert body["totalItems"] == 25
     assert body["recentlyAdded"]["count"] == 25
@@ -203,30 +207,22 @@ async def test_recent_days_window_reaches_the_aggregator(app):
 
 
 # ---------------------------------------------------------------------------
-# Probe 2 — every catalog type can be on loan.
+# Probe 2 — discs and tapes can be on loan; titles never are.
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("kind,raw,borrower", [
-    ("movie", {"loanedTo": "Sam"}, "Sam"),
-    ("series", {"loans": [{"borrower": "Kim"}]}, "Kim"),
-    ("disc", {"onLoan": True}, "Unspecified"),
-    ("tape", {"loanHistory": [{"loanedTo": "Bo", "dateBack": ""}]}, "Bo"),
-])
-def test_every_catalog_type_can_be_reported_as_lent_out(kind, raw, borrower):
-    model = {"movie": Movie, "series": Series, "disc": Disc, "tape": Tape}[kind]
-    stats = build_catalog_stats(now=NOW, **{TABLES[kind]: [model(id="x", title="X", raw_data=raw)]})
+@pytest.mark.parametrize("kind", ["disc", "tape"])
+def test_discs_and_tapes_can_be_reported_as_lent_out(kind):
+    model = {"disc": Disc, "tape": Tape}[kind]
+    stats = build_catalog_stats(
+        now=NOW,
+        open_loans=[Loan(id="l1", item_type=kind, item_id="x", borrower="Bo")],
+        **{TABLES[kind]: [model(id="x", title="X", raw_data={})]},
+    )
 
     assert stats["lentOut"] == {
         "count": 1,
-        "items": [{"id": "x", "title": "X", "type": kind, "borrower": borrower}],
+        "items": [{"id": "x", "title": "X", "type": kind, "borrower": "Bo"}],
     }
-
-
-def test_nested_borrower_without_a_name_is_unspecified():
-    stats = build_catalog_stats(
-        discs=[Disc(id="d1", title="D", raw_data={"loans": [{"loanedTo": {}}]})], now=NOW,
-    )
-    assert stats["lentOut"]["items"][0]["borrower"] == "Unspecified"
 
 
 # ---------------------------------------------------------------------------

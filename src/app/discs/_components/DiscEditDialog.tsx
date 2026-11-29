@@ -244,7 +244,7 @@ export default function DiscEditDialog({
       isPartOfSet: inBox,
       isRentalDisc,
       containsSpecialFeatures,
-      ...loanPayload(loan, disc),
+      ...loanPayload(loan),
       ...storageLocationPayload(storageType, storageId, disc?.storageId),
     };
     try {

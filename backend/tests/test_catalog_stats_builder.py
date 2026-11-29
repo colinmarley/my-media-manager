@@ -29,16 +29,10 @@ tests/test_catalog_stats.py.
                                     test_the_raw_data_year_fallback_holds_the_same_bounds
   AC1 "with/without a storage location"
                                   -> test_storage_locations_column_and_bare_counts_as_without
-  AC1 "lent out"                  -> test_unreturned_loans_count_as_lent_out_whatever_shape_they_are,
-                                    test_lent_out_items_carry_the_person_and_the_record_id,
-                                    test_returned_or_unreadable_loan_entries_are_not_lent_out,
-                                    test_a_return_marker_on_the_record_closes_a_bare_loan,
-                                    test_false_or_empty_return_markers_do_not_close_a_bare_loan,
-                                    test_an_explicit_false_loan_flag_outranks_a_stale_borrower_name,
-                                    test_a_loan_scoped_status_closes_the_loan,
-                                    test_a_series_status_is_never_a_loan_marker,
-                                    test_a_record_status_in_raw_data_is_not_a_loan_field,
-                                    test_both_loan_shapes_are_read_together
+  AC1 "lent out"                  -> test_open_loans_are_lent_out_with_the_title_of_the_item,
+                                    test_a_returned_loan_is_not_lent_out,
+                                    test_a_loan_for_an_item_that_is_gone_is_skipped,
+                                    test_loan_fields_left_in_raw_data_are_ignored
   AC3 "backend unit test ... (mocked DB)"
                                   -> every test in this file: the rows are real
                                      Movie/Series/Disc/Tape instances built in
@@ -50,7 +44,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from db.models import Disc, Movie, Series, Tape
+from datetime import date
+
+from db.models import Disc, Loan, Movie, Series, Tape
 from services.catalog_stats import RECENT_DAYS_DEFAULT, build_catalog_stats
 
 NOW = datetime(2026, 2, 1, 12, 0, tzinfo=timezone.utc)
@@ -92,6 +88,11 @@ def _disc(
     )
     row.created_at = created_at
     return row
+
+
+def _loan(item_type="disc", item_id="d1", borrower="Sam", returned_on=None) -> Loan:
+    return Loan(id=f"l-{item_type}-{item_id}-{borrower}", item_type=item_type, item_id=item_id,
+                borrower=borrower, loaned_on=date(2026, 1, 4), returned_on=returned_on)
 
 
 def _tape(*, id="t1", title="Betamax tape", storage_id=None, storage_type=None, raw=None, created_at=NOW) -> Tape:
@@ -149,11 +150,10 @@ def test_lists_are_capped_but_the_count_stays_the_whole_total():
     """A UI has to be able to say "showing 12 of 23": `count` is never reduced
     to the size of the list the payload publishes, and no extra key is
     invented to carry the limit."""
-    many = [
-        _movie(id=f"m{n}", title=f"Alien {n}", raw={"onLoan": True, "loanedTo": "Sam"}, created_at=NOW)
-        for n in range(1, 24)
-    ]
-    stats = build_catalog_stats(movies=many, now=NOW)
+    many = [_disc(id=f"d{n}", title=f"Alien {n}", created_at=NOW) for n in range(1, 24)]
+    stats = build_catalog_stats(
+        discs=many, open_loans=[_loan(item_id=disc.id) for disc in many], now=NOW,
+    )
 
     assert stats["recentlyAdded"]["count"] == 23
     assert len(stats["recentlyAdded"]["items"]) == 12
@@ -343,193 +343,52 @@ def test_storage_locations_column_and_bare_counts_as_without():
 
 
 # --- lent out ---------------------------------------------------------------
-# Loans have no column and no table: mobile writes them into the record's own
-# raw_data document, either as a `loans` array or as bare `loanedTo`/`onLoan`
-# fields. services/catalog_stats.py states the contract next to the code.
+# A disc or tape is out while it has an open row in `loans`; the endpoint hands
+# those rows to the builder.
 
-@pytest.mark.parametrize(
-    "raw",
-    [
-        {"loans": [{"loanedTo": "Sam"}]},
-        {"loans": [{"loanedTo": "Sam", "loanedAt": "2026-01-04T00:00:00.000Z"}]},
-        {"loans": [{"loanedTo": "Bo", "date": "2026-01-04T00:00:00.000Z"}]},
-        {"loans": [{"loanedTo": "Bo", "dateOut": "2026-01-04", "due": "2026-03-01"}]},
-        {"loans": [{"loanedTo": {"name": "Bo"}}]},                    # nested borrower
-        {"loans": [{"loanedTo": "Bo", "status": "active"}]},
-        {"loans": {"loanedTo": "Cy"}},                                # one object, not a list
-        {"loanHistory": [{"borrower": "Dee"}]},                       # mobile's other key
-        {"onLoanTo": "Dan"},
-        {"loanedTo": "Sam"},
-        {"lentTo": "Ana"},
-        {"onLoan": True},
-    ],
-)
-def test_unreturned_loans_count_as_lent_out_whatever_shape_they_are(raw):
-    stats = build_catalog_stats(discs=[_disc(id="d1", title="Alien LaserDisc", raw=raw)], now=NOW)
-
-    assert stats["lentOut"]["count"] == 1
-    assert stats["lentOut"]["items"][0]["type"] == "disc"
-    assert stats["lentOut"]["items"][0]["title"] == "Alien LaserDisc"
-
-
-@pytest.mark.parametrize(
-    "raw,borrower",
-    [
-        ({"loans": [{"borrower": "Bo"}]}, "Bo"),
-        ({"loans": [{"loanedTo": "Sam", "loanedAt": "2026-01-04T00:00:00.000Z"}]}, "Sam"),
-        ({"loans": [{"loanedTo": {"name": "Bo"}}]}, "Bo"),
-        ({"loans": [{"who": {"name": "Ed"}}]}, "Ed"),
-        ({"lentTo": "Ana"}, "Ana"),
-        ({"onLoan": True}, "Unspecified"),        # a flag only: borrower unrecorded
-    ],
-)
-def test_lent_out_items_carry_the_person_and_the_record_id(raw, borrower):
-    stats = build_catalog_stats(discs=[_disc(id="d1", raw=raw)], now=NOW)
-
-    assert stats["lentOut"] == {
-        "count": 1,
-        "items": [{"id": "d1", "title": "Alien Blu-ray", "type": "disc", "borrower": borrower}],
-    }
-
-
-@pytest.mark.parametrize(
-    "raw",
-    [
-        {},
-        {"loans": []},
-        {"loans": ["not-a-dict"]},
-        {"loans": "on loan"},                      # wrong type entirely
-        {"loans": [{"loanedTo": "Sam", "returnedAt": "2026-02-04T00:00:00.000Z"}]},
-        {"loans": [{"loanedTo": "Bo", "returned": "2026-02-04"}]},
-        {"loans": [{"loanedTo": "Bo", "returned": True}]},
-        {"loans": [{"loanedTo": "Bo", "isReturned": True}]},
-        {"loans": [{"loanedTo": "Bo", "status": "returned"}]},
-        {"loans": [{"loanedTo": "Bo", "status": "Back"}]},
-        {"loans": [{"loanedTo": "Bo", "loanStatus": "returned"}]},
-        {"loans": [{"loanedTo": "Bo", "dateBack": "2026-02-04"}]},
-    ],
-)
-def test_returned_or_unreadable_loan_entries_are_not_lent_out(raw):
-    stats = build_catalog_stats(discs=[_disc(id="d1", raw=raw)], now=NOW)
-
-    assert stats["lentOut"] == {"count": 0, "items": []}
-
-
-@pytest.mark.parametrize(
-    "raw",
-    [
-        # The shape that used to read as "still out" for good: a bare field
-        # plus a return marker, which is what mobile writes when someone taps
-        # "returned" on a record that has no loans array.
-        {"loanedTo": "Sam", "loanedAt": "2026-01-04", "returnedAt": "2026-02-04"},
-        {"loanedTo": "Sam", "dateBack": "2026-02-04"},
-        {"onLoanTo": "Dan", "returnDate": "2026-02-04"},
-        {"lentTo": "Cy", "returnedOn": "2026-02-04"},
-        {"borrower": "Dee", "dateReturned": "2026-02-04"},
-        {"loanedTo": "Sam", "returned": True},     # a boolean, not a date
-        {"loanedTo": "Sam", "isReturned": True},
-        {"loanedTo": "Sam", "returnToOwner": True},
-    ],
-)
-def test_a_return_marker_on_the_record_closes_a_bare_loan(raw):
-    stats = build_catalog_stats(discs=[_disc(id="d1", raw=raw)], now=NOW)
-
-    assert stats["lentOut"] == {"count": 0, "items": []}
-
-
-@pytest.mark.parametrize(
-    "raw,borrower",
-    [
-        ({"loanedTo": "Sam", "returned": False}, "Sam"),          # marker present but false
-        ({"onLoanTo": "Dan", "dateBack": False}, "Dan"),
-        ({"loanedTo": "Sam", "returnedAt": ""}, "Sam"),           # marker present but empty
-        ({"loanedTo": "Sam", "returned": "false"}, "Sam"),
-        ({"loanedTo": None, "returnedAt": None, "dateBack": False, "onLoanTo": "Dan"}, "Dan"),
-    ],
-)
-def test_false_or_empty_return_markers_do_not_close_a_bare_loan(raw, borrower):
-    """A return marker only closes a loan when it carries something: mobile
-    leaves `returnedAt: None` / `dateBack: False` on records that are still
-    out, and reading those as returns hid every bare-field loan."""
-    stats = build_catalog_stats(discs=[_disc(id="d1", raw=raw)], now=NOW)
-
-    assert stats["lentOut"] == {
-        "count": 1,
-        "items": [{"id": "d1", "title": "Alien Blu-ray", "type": "disc", "borrower": borrower}],
-    }
-
-
-@pytest.mark.parametrize(
-    "raw",
-    [
-        {"onLoan": False, "loanedTo": "Ana"},         # explicit "it is home"
-        {"loanOut": False, "borrower": "Bo"},
-        {"onLoan": "false", "lentTo": "Cy"},
-        {"isLent": 0, "loanedTo": "Dee"},
-    ],
-)
-def test_an_explicit_false_loan_flag_outranks_a_stale_borrower_name(raw):
-    stats = build_catalog_stats(discs=[_disc(id="d1", raw=raw)], now=NOW)
-
-    assert stats["lentOut"] == {"count": 0, "items": []}
-
-
-@pytest.mark.parametrize(
-    "raw",
-    [
-        {"loanStatus": "returned", "loanedTo": "Sam"},
-        {"loanState": "back", "onLoanTo": "Dan"},
-        {"loans": [{"loanedTo": "Bo", "loanStatus": "returned"}]},
-    ],
-)
-def test_a_loan_scoped_status_closes_the_loan(raw):
-    stats = build_catalog_stats(discs=[_disc(id="d1", raw=raw)], now=NOW)
-
-    assert stats["lentOut"] == {"count": 0, "items": []}
-
-
-@pytest.mark.parametrize("status", ["Ended", "Cancelled", "Upcoming", "Continuing"])
-def test_a_series_status_is_never_a_loan_marker(status):
-    """A status is only ever read from loan keys. On a series the record's own
-    `status` means the show stopped airing — it neither returns a loan nor
-    opens one."""
-    out = build_catalog_stats(series=[_series(id="s1", status=status, raw={"loanedTo": "Sam"})], now=NOW)
-
-    assert out["lentOut"] == {
-        "count": 1,
-        "items": [{"id": "s1", "title": "Babylon 5", "type": "series", "borrower": "Sam"}],
-    }
-
-    home = build_catalog_stats(
-        series=[_series(id="s1", status=status, raw={"loanedTo": "Sam", "returnedAt": "2026-02-04"})], now=NOW
+def test_open_loans_are_lent_out_with_the_title_of_the_item():
+    stats = build_catalog_stats(
+        discs=[_disc(id="d1", title="Zardoz"), _disc(id="d2", title="At home")],
+        tapes=[_tape(id="t1", title="Alien VHS")],
+        open_loans=[_loan("disc", "d1", "Sam"), _loan("tape", "t1", "Bo")],
+        now=NOW,
     )
-    assert home["lentOut"] == {"count": 0, "items": []}
+
+    assert stats["lentOut"] == {
+        "count": 2,
+        "items": [
+            {"id": "t1", "title": "Alien VHS", "type": "tape", "borrower": "Bo"},
+            {"id": "d1", "title": "Zardoz", "type": "disc", "borrower": "Sam"},
+        ],
+    }
 
 
-def test_a_record_status_in_raw_data_is_not_a_loan_field():
-    """`status: "returned"` in a movie document reads like a return but is not
-    a loan key, so it must not close the bare loan beside it."""
-    stats = build_catalog_stats(movies=[_movie(id="m1", raw={"status": "returned", "loanedTo": "Sam"})], now=NOW)
+def test_a_returned_loan_is_not_lent_out():
+    stats = build_catalog_stats(
+        discs=[_disc(id="d1")], open_loans=[_loan("disc", "d1", "Sam", returned_on=date(2026, 1, 20))], now=NOW,
+    )
 
-    assert stats["lentOut"]["count"] == 1
-    assert stats["lentOut"]["items"][0]["borrower"] == "Sam"
+    assert stats["lentOut"] == {"count": 0, "items": []}
 
 
-def test_both_loan_shapes_are_read_together():
-    """Newest open entry of the array wins; a closed array does not hide a
-    bare field written afterwards, and a bare `returned: true` does not hide
-    an array entry that is still open."""
-    closed_then_open = _movie(id="m1", title="Alien 3", raw={
-        "loans": [{"loanedTo": "Sam", "returnedAt": "2026-01-02"}, {"loanedTo": "Kim"}],
-    })
-    open_array_bare_return = _movie(id="m2", title="Alien Quadrilogy", raw={
-        "loans": [{"loanedTo": "Bo"}], "returned": True,
-    })
-    closed_array_bare_field = _movie(id="m3", title="Alien Quadrilogy LaserDisc", raw={
-        "loans": [{"loanedTo": "Bo", "returnedAt": "2026-01-02"}], "lentTo": "Ana",
-    })
+def test_a_loan_for_an_item_that_is_gone_is_skipped():
+    """The same id on the other kind of item is a different thing."""
+    stats = build_catalog_stats(
+        discs=[_disc(id="d1")], open_loans=[_loan("disc", "deleted"), _loan("tape", "d1")], now=NOW,
+    )
 
-    stats = build_catalog_stats(movies=[closed_then_open, open_array_bare_return, closed_array_bare_field], now=NOW)
+    assert stats["lentOut"] == {"count": 0, "items": []}
 
-    assert stats["lentOut"]["count"] == 3
-    assert {item["borrower"] for item in stats["lentOut"]["items"]} == {"Kim", "Bo", "Ana"}
+
+@pytest.mark.parametrize("raw", [
+    {"loanedTo": "Sam"},
+    {"loans": [{"loanedTo": "Sam"}]},
+    {"onLoan": True},
+])
+def test_loan_fields_left_in_raw_data_are_ignored(raw):
+    """Loans used to be guessed out of raw_data; only the table counts now."""
+    stats = build_catalog_stats(
+        movies=[_movie(raw=raw)], series=[_series(raw=raw)], discs=[_disc(raw=raw)], tapes=[_tape(raw=raw)], now=NOW,
+    )
+
+    assert stats["lentOut"] == {"count": 0, "items": []}

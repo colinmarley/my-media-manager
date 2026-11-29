@@ -20,14 +20,8 @@ import DiscEditDialog from './_components/DiscEditDialog';
 import QuickAddDiscs from './_components/QuickAddDiscs';
 import TapeEditDialog from './_components/TapeEditDialog';
 import ConfirmDeleteDialog from './_components/ConfirmDeleteDialog';
-import { currentLoan, filterCurrentlyLent } from '@/utils/loanUtils';
-
-function LoanChip({ item }: { item: CatalogDisc | CatalogTape }) {
-  const loan = currentLoan(item);
-  if (!loan) return null;
-  const label = `Lent to ${loan.lentTo}${loan.since ? ` since ${loan.since}` : ''}`;
-  return <Chip label={label} size="small" color="secondary" variant="outlined" />;
-}
+import { filterCurrentlyLent } from '@/utils/loanUtils';
+import LoanChip from './_components/LoanChip';
 import {
   filterByStorageLocation, formatStorageLocation, listStorageLocations, NO_LOCATION,
 } from '@/utils/storageLocation';
@@ -174,7 +168,7 @@ export default function PhysicalMediaPage() {
                           {disc.containsSpecialFeatures && (
                             <Chip label="has extras" size="small" color="info" variant="outlined" />
                           )}
-                          <LoanChip item={disc} />
+                          <LoanChip item={disc} kind="discs" onReturned={() => refetchDiscs()} />
                         </Stack>
                       </TableCell>
                       <TableCell align="right">
@@ -252,7 +246,7 @@ export default function PhysicalMediaPage() {
                           {!tape.linkedFileCount && (
                             <Chip label="Unripped" size="small" color="warning" variant="outlined" />
                           )}
-                          <LoanChip item={tape} />
+                          <LoanChip item={tape} kind="tapes" onReturned={() => refetchTapes()} />
                         </Stack>
                       </TableCell>
                       <TableCell align="right">

@@ -61,7 +61,7 @@ from unittest.mock import AsyncMock, MagicMock
 from httpx import ASGITransport, AsyncClient
 
 from db.database import get_db
-from db.models import Disc, Movie, Series, Tape
+from db.models import Disc, Loan, Movie, Series, Tape
 from services.catalog_stats import RECENT_DAYS_DEFAULT, build_catalog_stats
 
 NOW = datetime(2026, 3, 1, tzinfo=timezone.utc)
@@ -74,10 +74,11 @@ def app():
 
 
 def _session(*row_lists):
-    """One execute() -> one result, in select order (movie, series, disc, tape)."""
+    """One execute() -> one result, in select order (movie, series, disc, tape,
+    open loans). Lists left out are empty."""
     session = AsyncMock()
     results = []
-    for rows in row_lists:
+    for rows in (*row_lists, *([[]] * (5 - len(row_lists)))):
         result = MagicMock()
         result.scalars.return_value.all.return_value = rows
         results.append(result)
@@ -180,7 +181,7 @@ def test_aggregates_real_orm_rows():
         Disc(id="d1", title="Alien 4K", format="Blu-ray", release_date="2018-10-02",
              storage_type="Box", storage_id="MED0001", raw_data={},
              created_at=NOW - timedelta(days=1)),
-        Disc(id="d2", title="Out on loan", format="DVD", raw_data={"loanedTo": "Sam"},
+        Disc(id="d2", title="Out on loan", format="DVD", raw_data={},
              created_at=NOW - timedelta(days=60)),
     ]
     tapes = [
@@ -188,7 +189,9 @@ def test_aggregates_real_orm_rows():
              created_at=NOW - timedelta(days=3)),
     ]
 
-    stats = build_catalog_stats(movies=movies, series=series, discs=discs, tapes=tapes, now=NOW)
+    loans = [Loan(id="l1", item_type="disc", item_id="d2", borrower="Sam")]
+
+    stats = build_catalog_stats(movies=movies, series=series, discs=discs, tapes=tapes, open_loans=loans, now=NOW)
 
     assert stats["byType"] == {"movie": 2, "series": 1, "disc": 2, "tape": 1}
     assert stats["totalItems"] == 6
@@ -254,58 +257,3 @@ async def test_recent_days_is_validated_at_the_endpoint(app):
 
     ok = await _get(app, _session([], [], [], []), url="/api/catalog/stats?recent_days=1")
     assert ok.status_code == 200 and ok.json()["recentDays"] == 1
-
-
-# ---------------------------------------------------------------------------
-# Probe 4 — loan shapes behind the "lent out" figure.
-# ---------------------------------------------------------------------------
-
-def _lent(raw):
-    stats = build_catalog_stats(discs=[Disc(id="d1", title="Disc", raw_data=raw)], now=NOW)
-    return stats["lentOut"]["count"], stats["lentOut"]["items"]
-
-
-@pytest.mark.parametrize("raw, borrower", [
-    ({"loans": [{"loanedTo": "Ana", "loanedAt": "2026-02-05"}]}, "Ana"),
-    ({"loans": [{"borrower": "Bo", "status": "active"}]}, "Bo"),
-    ({"loans": {"loanedTo": "Cy"}}, "Cy"),                      # single object, not a list
-    ({"onLoan": True}, "Unspecified"),                          # bare flag
-    ({"lentTo": "Di"}, "Di"),                                   # alternate key
-    ({"loans": [
-        {"loanedTo": "Returned", "loanedAt": "2026-01-01", "returnedAt": "2026-01-04"},
-        {"loanedTo": "Still out", "loanedAt": "2026-02-01"},
-    ]}, "Still out"),                                           # newest open loan wins
-])
-def test_open_loan_shapes_count_as_lent_out(raw, borrower):
-    count, items = _lent(raw)
-    assert count == 1, raw
-    assert items[0]["borrower"] == borrower, raw
-
-
-@pytest.mark.parametrize("raw", [
-    {"loans": [{"loanedTo": "Ana", "returnedAt": "2026-02-04"}]},
-    {"loans": [{"loanedTo": "Cy", "status": "returned"}]},
-    {"loans": []},
-    {"loans": ["not-a-dict"]},
-    {"loans": "on loan"},                                       # wrong type entirely
-    {},
-])
-def test_returned_or_malformed_loans_are_not_lent_out(raw):
-    assert _lent(raw)[0] == 0, raw
-
-
-@pytest.mark.parametrize("raw", [
-    {"loans": [{"loanedTo": "Bo", "returned": True}]},
-    {"loans": [{"loanedTo": "Bo", "returned": "2026-02-04"}]},
-])
-def test_boolean_returned_loan_is_not_lent_out(raw):
-    assert _lent(raw)[0] == 0, raw
-
-
-@pytest.mark.parametrize("raw", [
-    {"loanedTo": "Ana", "returnedAt": "2026-02-04"},
-    {"onLoan": False, "loanedTo": "Ana"},
-    {"onLoan": False, "loanedTo": "Ana", "returnedAt": "2026-02-04"},
-])
-def test_returned_bare_field_loan_is_not_lent_out(raw):
-    assert _lent(raw)[0] == 0, raw

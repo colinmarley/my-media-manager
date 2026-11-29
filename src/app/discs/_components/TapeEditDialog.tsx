@@ -83,7 +83,7 @@ export default function TapeEditDialog({
       recordingSpeed: recordingSpeed || undefined,
       labelNotes: labelNotes || undefined,
       purchaseDate: purchaseDate || undefined,
-      ...loanPayload(loan, tape),
+      ...loanPayload(loan),
       ...storageLocationPayload(storageType, storageId, tape?.storageId),
     };
     try {

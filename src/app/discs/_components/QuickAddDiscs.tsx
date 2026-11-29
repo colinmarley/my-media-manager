@@ -168,7 +168,8 @@ export default function QuickAddDiscs({
     <Dialog
       open={open} onClose={busy === 'save' ? undefined : onClose} maxWidth="sm" fullWidth
       // The whole point is typing straight away: put the cursor in Barcode once the dialog is in place.
-      slotProps={{ transition: { onEntered: () => barcodeRef.current?.focus() } }}
+      // A scan that arrived while the dialog was still opening has already moved on to Title: leave it there.
+      slotProps={{ transition: { onEntered: () => { if (document.activeElement !== titleRef.current) barcodeRef.current?.focus(); } } }}
     >
       <DialogTitle>Add several discs</DialogTitle>
       <DialogContent>

@@ -6,6 +6,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     ARRAY,
+    Date,
     Float,
     ForeignKey,
     UniqueConstraint,
@@ -224,6 +225,31 @@ class Tape(Base):
     raw_data       = Column(JSONB, default={})
     created_at     = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at     = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class Loan(Base):
+    """A disc or tape lent to someone. Open while `returned_on` is empty; one
+    open loan per item (the partial unique index). `item_id` is a discs.id or
+    tapes.id by `item_type`, so there is no foreign key: the delete routes
+    remove an item's loans with it."""
+    __tablename__ = "loans"
+    __table_args__ = (
+        sa.CheckConstraint("item_type IN ('disc', 'tape')", name="ck_loans_item_type"),
+        sa.Index("ix_loans_item", "item_type", "item_id"),
+        sa.Index(
+            "uq_loans_one_open", "item_type", "item_id", unique=True,
+            postgresql_where=sa.text("returned_on IS NULL"),
+            sqlite_where=sa.text("returned_on IS NULL"),
+        ),
+    )
+
+    id          = Column(Text, primary_key=True)
+    item_type   = Column(Text, nullable=False)  # "disc" | "tape"
+    item_id     = Column(Text, nullable=False)
+    borrower    = Column(Text, nullable=False)
+    loaned_on   = Column(Date)
+    returned_on = Column(Date)
+    created_at  = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class TapeMediaLink(Base):
