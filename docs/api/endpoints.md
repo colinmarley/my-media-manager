@@ -627,6 +627,59 @@ returns 404 with `code: "QUEUE_ITEM_NOT_FOUND"`.
 
 ---
 
+## Activity (`/api/activity`)
+
+What the app did to files, newest first, and undo. Needs a session cookie or a mobile token.
+
+### List Activity
+```http
+GET /api/activity?kind=all&limit=50&offset=0
+```
+`kind` is `all`, `filed` (Inbox items moved into the library), `renamed` (renames and
+compliance fixes) or `ignored` (ignored and dismissed Inbox files that are still in the
+ingest folder).
+
+**Response:**
+```json
+{
+  "items": [
+    {
+      "id": "batch:6a0c...",
+      "kind": "renamed",
+      "at": "2026-11-24T03:18:16+00:00",
+      "name": "Heat (1995).mkv",
+      "from": "/library/Movies/Heat (1995)/heat.mkv",
+      "to": "/library/Movies/Heat (1995)/Heat (1995).mkv",
+      "fileCount": 2,
+      "files": [{"from": "...", "to": "..."}],
+      "state": "done",
+      "undoneAt": null,
+      "error": null,
+      "canUndo": true,
+      "blockedReason": null
+    }
+  ],
+  "total": 1,
+  "counts": {"all": 1, "filed": 0, "renamed": 1, "ignored": 0}
+}
+```
+`id` is `item:<queue id>`, `batch:<batch id>`, `op:<operation id>` or `queue:<queue id>`.
+`state` is `done`, `undone` or `failed`. `canUndo` is false with a `blockedReason` when the
+file was moved again by a later change.
+
+### Undo
+```http
+POST /api/activity/undo
+```
+**Request Body:**
+```json
+{"id": "batch:6a0c..."}
+```
+A filed item goes back to the ingest folder and to review; a rename or compliance fix is
+moved back; an ignored or dismissed file returns to the Inbox as `pending`. `409` with
+`detail.problems` when the files no longer match what was recorded (nothing is touched),
+or when an ignored file has left the ingest folder.
+
 ## Response Format
 
 All endpoints return a standardized response format:

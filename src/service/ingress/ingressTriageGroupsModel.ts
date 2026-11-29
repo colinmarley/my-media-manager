@@ -44,7 +44,7 @@ export const BULK_ACTION_STATUSES: Record<IngressBulkAction, string[]> = {
 export const GROUP_ROWS_PER_PAGE_OPTIONS = [10, 25, 50];
 export const GROUP_PREVIEW_SIZE = 10;
 
-/** Ignore is only undoable from the history log, so anything bigger than this asks first. */
+/** Ignore is undone one file at a time (on the Activity page), so anything bigger than this asks first. */
 export const CONFIRM_ACTION_THRESHOLD = 25;
 
 /** Status a bulk action leaves its items in, mirroring `IngressQueueService` (`mark_complete` -> completed). */
@@ -197,7 +197,7 @@ export function getBulkFailureLines(result: IngressBulkResult, limit = 3): strin
   const failures = result.results.filter((row) => row.status === 'failed');
   const lines = failures.slice(0, limit).map((row) => `${row.item_id}: ${row.error || 'action failed'}`);
   if (failures.length > limit) {
-    lines.push(`${failures.length - limit} more failures in the history log`);
+    lines.push(`${failures.length - limit} more failures not shown`);
   }
   return lines;
 }

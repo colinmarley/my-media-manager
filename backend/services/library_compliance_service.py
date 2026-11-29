@@ -19,6 +19,7 @@ from db.models import (
 )
 from services.extras_taxonomy import EXTRA_FOLDERS as _EXTRA_FOLDER_VARIANTS
 from services.filesystem_manager import FileSystemManager
+from services.ingest_operations import OP_MOVE, ORIGIN_COMPLIANCE, OperationLog, OperationRecorder
 from utils.logging import logger
 
 
@@ -315,6 +316,34 @@ class LibraryComplianceService:
                 "safeToApply": all(item["canApply"] for item in previews) if previews else False,
             }
 
+    @staticmethod
+    async def _recorded(recorder: OperationRecorder, source: str, target: str, change: Any) -> Any:
+        """Run one rename or move with an ``ingest_operations`` row around it.
+
+        The row names where the file really went (``new_path`` in the result). A
+        log that cannot be written does not block the fix: it is only left unrecorded.
+        """
+        size = os.path.getsize(source) if os.path.isfile(source) else None
+        try:
+            op_id = await recorder.before(OP_MOVE, src=source, dst=target, planned_dst=target, size_before=size)
+        except Exception as exc:  # pylint: disable=broad-except
+            logger.warning("Could not record a compliance fix", source=source, error=str(exc))
+            op_id = None
+        try:
+            outcome = change()
+        except Exception as exc:
+            await recorder.failed(op_id, str(exc))
+            raise
+        if isinstance(outcome, dict) and outcome.get("success") is False:
+            await recorder.failed(op_id, str(outcome.get("error") or "failed"))
+            return outcome
+        landed = (outcome.get("new_path") or outcome.get("destination_path")) if isinstance(outcome, dict) else None
+        try:
+            await recorder.done(op_id, dst=str(landed) if landed else target, size=size)
+        except Exception as exc:  # pylint: disable=broad-except
+            logger.warning("Could not finish the record of a compliance fix", source=source, error=str(exc))
+        return outcome
+
     async def apply_actions(
         self,
         finding_id: str,
@@ -348,6 +377,11 @@ class LibraryComplianceService:
 
             results = []
             had_failure = False
+            # Each file change is recorded so it shows on the Activity page and can be undone there.
+            recorder = OperationRecorder(
+                OperationLog(self.db_session_factory), None, None,
+                batch_id=str(uuid.uuid4()), origin=ORIGIN_COMPLIANCE,
+            )
 
             for action in actions:
                 result = {
@@ -363,13 +397,19 @@ class LibraryComplianceService:
                         if not action.source_path or not action.target_path:
                             raise ValueError("Missing source or target path")
                         new_name = os.path.basename(action.target_path)
-                        op = self.file_manager.rename_file(action.source_path, new_name)
+                        op = await self._recorded(
+                            recorder, action.source_path, action.target_path,
+                            lambda: self.file_manager.rename_file(action.source_path, new_name),
+                        )
                         result["operationResult"] = op
                         result["success"] = True
                     elif action.action_type == "move":
                         if not action.source_path or not action.target_path:
                             raise ValueError("Missing source or target path")
-                        op = self.file_manager.move_file(action.source_path, action.target_path)
+                        op = await self._recorded(
+                            recorder, action.source_path, action.target_path,
+                            lambda: self.file_manager.move_file(action.source_path, action.target_path),
+                        )
                         result["operationResult"] = op
                         result["success"] = True
                     elif action.action_type == "create_folder":

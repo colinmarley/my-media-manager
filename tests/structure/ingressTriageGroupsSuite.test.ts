@@ -52,7 +52,7 @@ const CRITERION_MAP: Record<string, Array<[string, string]>> = {
     [COMPONENT_SUITE, 'AC2: excludes preview rows from a selected group before posting the batch'],
     [COMPONENT_SUITE, 'AC2: marks the group in flight and puts the counts back when the batch request fails'],
     [COMPONENT_SUITE, 'AC2: confirms before accepting a group that spans more than the threshold'],
-    [COMPONENT_SUITE, 'AC2: requires an explicit confirmation for ignore, which only the history log can undo'],
+    [COMPONENT_SUITE, 'AC2: requires an explicit confirmation for ignore, and says where to undo it'],
     [MODEL_SUITE, 'sends the group selector rather than the group ids, so one request covers the folder'],
     [MODEL_SUITE, 'rekeys a group row from the batch response, including rows the cap left undetailed'],
   ],

@@ -207,8 +207,8 @@ export const IngressTriageGroupRow: React.FC<GroupRowProps> = ({
           color="error"
           disabled={working || ignoreCount === 0}
           onClick={() => onGroupAction('ignore', group)}
-          aria-label={`Ignore ${ignoreCount} in this group. Ignore is only undoable from the history log.`}
-          title="Ignore is only undoable from the history log"
+          aria-label={`Ignore ${ignoreCount} in this group. You can put them back from Activity.`}
+          title="You can put ignored files back from Activity"
         >
           Ignore {ignoreCount}
         </Button>

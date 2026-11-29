@@ -7,6 +7,7 @@ import {
   DriveFileRenameOutlineOutlined,
   FactCheckOutlined,
   FolderSpecialOutlined,
+  HistoryOutlined,
   HomeOutlined,
   InboxOutlined,
   LibraryBooksOutlined,
@@ -89,6 +90,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Organize',
     items: [
       { id: 'todo', label: 'To-Do', href: '/organize/todo', icon: ChecklistOutlined, flag: 'organizeTodo' },
+      { id: 'activity', label: 'Activity', href: '/activity', icon: HistoryOutlined },
       {
         id: 'rename',
         label: 'Rename & Organize',

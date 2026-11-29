@@ -41,7 +41,12 @@ _FIELDS = (
     "error",
     "executed_at",
     "undone_at",
+    "batch_id",
+    "origin",
 )
+
+ORIGIN_RENAME = "rename"
+ORIGIN_COMPLIANCE = "compliance"
 
 
 def _now() -> datetime:
@@ -105,10 +110,19 @@ class OperationLog:
 class OperationRecorder:
     """The organizer's handle on the log for one plan: who the rows belong to."""
 
-    def __init__(self, log: Optional[Any], queue_item_id: Optional[str], assignment_id: Optional[str]):
+    def __init__(
+        self,
+        log: Optional[Any],
+        queue_item_id: Optional[str],
+        assignment_id: Optional[str],
+        batch_id: Optional[str] = None,
+        origin: Optional[str] = None,
+    ):
         self.log = log
         self.queue_item_id = queue_item_id
         self.assignment_id = assignment_id
+        self.batch_id = batch_id
+        self.origin = origin
 
     async def before(
         self,
@@ -123,7 +137,14 @@ class OperationRecorder:
         step does not run unrecorded."""
         if self.log is None:
             return None
+        # Only set for moves made outside the Inbox, so a log without these columns still works.
+        group = {
+            name: value
+            for name, value in (("batch_id", self.batch_id), ("origin", self.origin))
+            if value is not None
+        }
         return await self.log.start(
+            **group,
             queue_item_id=self.queue_item_id,
             assignment_id=self.assignment_id,
             op=op,
@@ -388,3 +409,133 @@ class IngestUndoService:
                 if os.path.splitext(name)[1].lower() in FileOrganizationService.VIDEO_EXTENSIONS:
                     return True
         return False
+
+
+def _same_file(a: str, b: str) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+class MoveUndoService:
+    """Undo of recorded moves that belong to no queue item: renames and compliance fixes.
+
+    One action is a ``batch_id`` (a file with its sidecars), or a single row for
+    moves recorded before batches existed. Every move goes back, last first, and
+    only when each destination is still there with the recorded size and nothing
+    else has appeared at its source. Otherwise nothing is touched.
+    """
+
+    def __init__(self, db_session_factory: Callable, file_manager: Any):
+        self.db_session_factory = db_session_factory
+        self.file_manager = file_manager
+
+    async def _rows(self, batch_id: Optional[str], operation_id: Optional[str]) -> List[Any]:
+        from sqlalchemy import select
+        from db.models import IngestOperation
+
+        query = select(IngestOperation).where(IngestOperation.queue_item_id.is_(None))
+        if batch_id:
+            query = query.where(IngestOperation.batch_id == batch_id)
+        else:
+            query = query.where(IngestOperation.id == operation_id)
+        async with self.db_session_factory() as session:
+            result = await session.execute(query.order_by(IngestOperation.created_at))
+            return [OperationLog._as_dict(row) for row in result.scalars().all()]
+
+    @staticmethod
+    def _problems(operations: List[Dict[str, Any]]) -> List[str]:
+        problems: List[str] = []
+        for op in operations:
+            src, dst, size = op.get("src"), op.get("dst"), op.get("size_before")
+            if not src or not dst:
+                problems.append(f"Move {op.get('id')} has no recorded source or destination")
+            elif not os.path.lexists(dst):
+                problems.append(f"The file is no longer at {dst}")
+            elif size is not None and os.path.isfile(dst) and _file_size(dst) != size:
+                problems.append(f"The file changed size since it was moved: {dst}")
+            elif os.path.lexists(src) and not _same_file(src, dst):  # a case-only rename is the same file
+                problems.append(f"Something already exists at the original location: {src}")
+        return problems
+
+    def _move_back(self, current: str, original: str) -> None:
+        def move(src: str, dst: str) -> None:
+            result = self.file_manager.move_file(src, dst, merge_contents=False)
+            if isinstance(result, dict) and result.get("success") is False:
+                raise RuntimeError(result.get("error") or "move failed")
+
+        os.makedirs(os.path.dirname(original), exist_ok=True)
+        if os.path.lexists(original) and _same_file(current, original):
+            # Case-only rename on a case-insensitive share: go through a free name.
+            temporary = f"{current}.mmm-renaming"
+            move(current, temporary)
+            move(temporary, original)
+        else:
+            move(current, original)
+        if not os.path.lexists(original):
+            raise RuntimeError(f"file did not arrive at {original}")
+
+    async def undo(self, *, batch_id: Optional[str] = None, operation_id: Optional[str] = None) -> Dict[str, Any]:
+        if not batch_id and not operation_id:
+            raise UndoError("NOTHING_TO_UNDO", "No recorded move was named")
+        rows = await self._rows(batch_id, operation_id)
+        if not rows:
+            raise UndoError("OPERATION_NOT_FOUND", "That recorded move was not found")
+        operations = [
+            op for op in rows
+            if op.get("op") == OP_MOVE and op.get("status") == STATUS_DONE and not op.get("undone_at")
+        ]
+        if not operations:
+            raise UndoError("NOTHING_TO_UNDO", "This change has already been undone")
+        problems = self._problems(operations)
+        if problems:
+            raise UndoError(
+                "UNDO_CONFLICT",
+                "The files no longer match what was recorded; nothing was undone",
+                problems,
+            )
+
+        log = OperationLog(self.db_session_factory)
+        undone: List[Dict[str, Any]] = []
+        failures: List[str] = []
+        for op in reversed(operations):
+            src, dst = str(op["src"]), str(op["dst"])
+            try:
+                await _to_thread(self._move_back, dst, src)
+            except Exception as exc:  # pylint: disable=broad-except
+                failures.append(f"{dst} -> {src}: {exc}")
+                break
+            await log.finish(op["id"], undone_at=_now())
+            undone.append(op)
+
+        await self._restore_rows(undone)
+        return {
+            "success": not failures,
+            "operationsUndone": len(undone),
+            "filesRestored": len(undone),
+            "restored": [str(op["src"]) for op in undone],
+            "errors": failures,
+        }
+
+    async def _restore_rows(self, undone: List[Dict[str, Any]]) -> None:
+        """Point the ``media_files`` rows back at the original paths (best effort; the scan reconciles)."""
+        if not undone:
+            return
+        try:
+            async with self.db_session_factory() as session:
+                for op in undone:
+                    src, dst = str(op["src"]), str(op["dst"])
+                    if os.path.isdir(src):
+                        await media_file_index.relocate_tree(session, dst, src)
+                    else:
+                        await media_file_index.relocate(session, dst, src)
+                await session.commit()
+        except Exception as exc:  # pylint: disable=broad-except
+            logger.warning("Could not restore media_files paths after undoing a move", error=str(exc))
+
+
+async def _to_thread(func: Callable, *args: Any) -> Any:
+    import asyncio
+
+    return await asyncio.to_thread(func, *args)

@@ -441,7 +441,7 @@ export function bulkConfirmCopy(action: 'accept' | 'dismiss', count: number) {
   }
   return {
     title: `Dismiss ${files}?`,
-    description: 'They stay in the ingest folder and leave this list. Retry brings a dismissed file back.',
+    description: 'They stay in the ingest folder and leave this list. You can put a dismissed file back from Activity.',
     confirmLabel: `Dismiss ${files}`,
   };
 }

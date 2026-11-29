@@ -508,7 +508,7 @@ class IngressAutomationService {
     return result.data;
   }
 
-  /** Set a file aside (status `dismissed`). Retry brings it back. */
+  /** Set a file aside (status `dismissed`). Retry, or Put back on the Activity page, brings it back. */
   async dismissItem(itemId: string): Promise<IngressQueueItem> {
     const result = await this.request('/queue/dismiss', {
       method: 'POST',

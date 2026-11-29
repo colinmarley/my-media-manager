@@ -253,7 +253,7 @@ export const IngressTriageGroups: React.FC = () => {
     if (count === 0) {
       return;
     }
-    // Ignore is only undoable from the history log, so it always asks; accept asks once it is big.
+    // Ignore takes files out of the list (Activity can put them back), so it always asks; accept asks once it is big.
     if (action === 'ignore' || needsActionConfirmation(count)) {
       setPending({ action, group, count, minConfidence: floor });
       return;
@@ -629,7 +629,7 @@ export const IngressTriageGroups: React.FC = () => {
                       ? ` Only items Jev answers with at least ${formatAiConfidence(pending.minConfidence)} confidence are organized; the rest are skipped.`
                       : ''
                   }${
-                    pending.action === 'ignore' ? ' This is only undoable from the history log.' : ''
+                    pending.action === 'ignore' ? ' You can put them back from Activity.' : ''
                   }`
                 : ''}
             </DialogContentText>

@@ -47,6 +47,7 @@ os.environ.setdefault(
 import pytest  # noqa: E402
 
 _SIGNED_IN_MODULES = {
+    "test_activity",
     "test_content_verifier",
     "test_file_browser_inventory",
     "test_ingest_operations",

@@ -137,14 +137,14 @@ describe('IngressTriageGroups', () => {
     expect(bulkQueueAction.mock.calls[0][0].group).toEqual(hugeGroup.group_key);
   });
 
-  it('AC2: requires an explicit confirmation for ignore, which only the history log can undo', async () => {
+  it('AC2: requires an explicit confirmation for ignore, and says where to undo it', async () => {
     render(<IngressTriageGroups />);
     await waitFor(() => expect(groupRows()).toHaveLength(2));
 
     fireEvent.click(within(groupRows()[0]).getByRole('button', { name: /^Ignore/ }));
     await screen.findByText('Ignore queue group?');
     // The dialog has to say what cannot be undone from the queue itself.
-    expect(within(screen.getByRole('dialog')).getByText(/only undoable from the history log/)).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).getByText(/put them back from Activity/)).toBeTruthy();
     expect(bulkQueueAction).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Ignore group' }));
@@ -158,7 +158,7 @@ describe('IngressTriageGroups', () => {
     const row = groupRows()[0];
     // A hover tooltip must not become the accessible name: WCAG 2.5.3 wants the visible label in it.
     const accept = within(row).getByRole('button', { name: 'Accept 4 in this group' });
-    const ignore = within(row).getByRole('button', { name: 'Ignore 4 in this group. Ignore is only undoable from the history log.' });
+    const ignore = within(row).getByRole('button', { name: 'Ignore 4 in this group. You can put them back from Activity.' });
     expect(accept.textContent).toBe('Accept 4');
     expect(ignore.textContent).toBe('Ignore 4');
   });
