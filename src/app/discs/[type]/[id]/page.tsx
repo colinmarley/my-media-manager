@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
   Alert, Box, Button, Chip, CircularProgress, Divider, IconButton, Paper, Stack,
@@ -206,6 +207,13 @@ export default function PhysicalMediaDetailPage() {
               ))}
             </Stack>
           </>
+        )}
+        {disc && (disc.releaseId || disc.setId) && (
+          <Box sx={{ mt: 1.5 }}>
+            <Button size="small" component={Link} href={`/discs/sets/${encodeURIComponent((disc.releaseId || disc.setId) as string)}`}>
+              {box ? 'What this box set should give you' : 'Find files from this disc'}
+            </Button>
+          </Box>
         )}
         {tape?.labelNotes && (
           <>
