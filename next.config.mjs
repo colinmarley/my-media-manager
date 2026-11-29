@@ -32,6 +32,8 @@ const nextConfig = {
       // Compliance is part of To-Do now, Extras Review part of the Inbox.
       adminView('LibraryCompliance', '/todo?kind=needs_rename'),
       adminView('ExtrasReview', '/inbox?view=extras'),
+      // Catalog Records is gone: a title is edited on its own page.
+      { source: '/admin', destination: '/titles', permanent: false },
     ];
   },
   async rewrites() {

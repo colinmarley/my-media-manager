@@ -2,7 +2,7 @@ import React from 'react';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-import ExtrasReviewPanel from '../../src/app/admin/_components/ExtrasReviewPanel';
+import ExtrasReviewPanel from '../../src/app/inbox/_components/ExtrasReviewPanel';
 import useExtrasReviewStore from '../../src/store/useExtrasReviewStore';
 import { PendingExtra } from '../../src/types/library/ExtrasReview.type';
 

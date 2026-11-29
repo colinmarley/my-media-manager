@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 
-import IngressHistoryCard from '@/app/admin/_components/ingress/IngressHistoryCard';
+import IngressHistoryCard from '@/app/inbox/_components/ingress/IngressHistoryCard';
 
 describe('IngressHistoryCard', () => {
   it('says there is no history yet', () => {

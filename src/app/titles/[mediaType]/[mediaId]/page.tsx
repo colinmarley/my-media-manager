@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { Alert, Box, Button, Skeleton, Tab, Tabs } from '@mui/material';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 import { PageContainer } from '@/components/ui/PageHeader';
@@ -23,6 +23,7 @@ import RemoveRecordDialog from '../../_components/detail/RemoveRecordDialog';
 import ChangeExtraTypeDialog from '../../_components/detail/ChangeExtraTypeDialog';
 import EpisodeAssignDialog from '../../_components/detail/EpisodeAssignDialog';
 import RemoveFromLibraryDialog from '../../_components/detail/RemoveFromLibraryDialog';
+import EditTitleDialog from '../../_components/detail/EditTitleDialog';
 import { FileActionHandlers } from '../../_components/detail/fileActionTypes';
 import useMediaDetailRecord from '@/hooks/library/useMediaDetailRecord';
 import useMediaPoster from '@/hooks/library/useMediaPoster';
@@ -36,6 +37,7 @@ import useInventoryScan from '@/hooks/library/useInventoryScan';
 import useDetailTab, { DetailTab } from '@/hooks/library/useDetailTab';
 import { currentFilePath, fileSource, TitleSource, titleSources } from '@/service/library/mediaFileModel';
 import { MediaFile } from '@/types/library/MediaFile.type';
+import { TitleEditResult } from '@/service/library/TitleEditService';
 
 const TAB_LABELS: Record<DetailTab, string> = {
   files: 'Files',
@@ -52,7 +54,7 @@ const toOption = (source: TitleSource): SourceOption => ({
 });
 
 /**
- * Library title detail: a header (poster, facts, inventory stats, actions) over four
+ * Library title detail: a header (poster, facts, inventory stats, actions such as Edit) over four
  * URL-addressable tabs — Files, Discs & Tapes, Metadata, Artwork. This file is the composition
  * root: data lives in the hooks/library hooks, sections in _components/detail, and the display
  * rules in service/library/mediaFileModel.
@@ -62,6 +64,7 @@ const LibraryMediaDetailPage = () => {
   const mediaTypeFromRoute = params?.mediaType;
   const mediaIdFromRoute = decodeURIComponent(params?.mediaId || '');
   const notify = useNotify();
+  const router = useRouter();
   const { tab, setTab } = useDetailTab();
 
   const record = useMediaDetailRecord({ mediaTypeFromRoute, mediaIdFromRoute });
@@ -87,6 +90,19 @@ const LibraryMediaDetailPage = () => {
   const [removeRecordFile, setRemoveRecordFile] = useState<MediaFile | null>(null);
   const [extraTypeFile, setExtraTypeFile] = useState<MediaFile | null>(null);
   const [reassignDisc, setReassignDisc] = useState<TitleSource | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+
+  const titleSaved = (result: TitleEditResult) => {
+    const found = Boolean(result.refreshed && (result.refreshed.imdb || result.refreshed.tmdb));
+    if (result.refreshed && !found) notify('Title saved. IMDb and TMDB had no details for it.', 'info');
+    else notify(found ? 'Title saved. Details were updated from IMDb and TMDB.' : 'Title saved.', 'success');
+    // The address is made of the type and an ID: a change to either gives the page a new address.
+    if (result.mediaType !== mediaTypeFromRoute || result.id !== mediaIdFromRoute) {
+      router.replace(`/titles/${result.mediaType}/${encodeURIComponent(result.id)}${tab === 'files' ? '' : `?tab=${tab}`}`);
+      return;
+    }
+    void record.refetch();
+  };
 
   const diskReassign = useDiskReassign({
     onReassigned: ({ mode, newPath }) => {
@@ -182,6 +198,7 @@ const LibraryMediaDetailPage = () => {
           <MediaDetailHeaderBar
             hasMedia={Boolean(media)}
             onRemoveFromLibrary={() => removal.setDeleteConfirmOpen(true)}
+            onEdit={hasInventory && mediaTypeFromRoute ? () => setEditOpen(true) : undefined}
             onRescan={hasInventory ? scan.startScan : undefined}
             scanning={scan.scanning}
           />
@@ -275,6 +292,16 @@ const LibraryMediaDetailPage = () => {
             )}
           </Box>
         </>
+      )}
+
+      {mediaTypeFromRoute && (
+        <EditTitleDialog
+          open={editOpen}
+          mediaType={mediaTypeFromRoute}
+          mediaId={mediaIdFromRoute}
+          onClose={() => setEditOpen(false)}
+          onSaved={titleSaved}
+        />
       )}
 
       <LinkFileToDiscDialog

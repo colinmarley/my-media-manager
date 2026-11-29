@@ -36,7 +36,6 @@ from api.ingress_operations import router as ingress_router
 from api.auth import router as auth_router
 from api.catalog import router as catalog_router
 from api.releases import router as releases_router
-from api.generic_data import router as generic_data_router
 from api.posters import router as posters_router
 from api.library_compliance import router as library_compliance_router
 from api.extras import router as extras_router
@@ -52,6 +51,7 @@ from api.wishlist import router as wishlist_router
 from api.storage_locations import router as storage_locations_router
 from api.library_inventory import router as library_inventory_router
 from api.media_files import router as media_files_router
+from api.title_edit import router as title_edit_router
 from api.attention import router as attention_router
 from api.activity import router as activity_router
 from api.metrics import MetricsMiddleware, router as metrics_router
@@ -516,7 +516,6 @@ app.include_router(metadata_router, prefix="/api/metadata", tags=["Metadata Oper
 app.include_router(auth_router, prefix="/api")
 app.include_router(catalog_router)
 app.include_router(releases_router)
-app.include_router(generic_data_router)
 app.include_router(posters_router)
 app.include_router(library_compliance_router, dependencies=SIGNED_IN)
 app.include_router(extras_router)
@@ -532,6 +531,7 @@ app.include_router(wishlist_router)
 app.include_router(storage_locations_router)
 app.include_router(library_inventory_router)
 app.include_router(media_files_router)
+app.include_router(title_edit_router)
 app.include_router(attention_router)
 app.include_router(activity_router)
 app.include_router(ingress_router, prefix="/api/ingress", tags=["Ingress Operations"], dependencies=SIGNED_IN)

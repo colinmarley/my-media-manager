@@ -18,16 +18,15 @@ test('physical media page loads with Discs/Tapes tabs', async ({ page }) => {
 
 test('my library page loads', async ({ page }) => {
   await page.goto('/titles');
-  await expect(page).toHaveURL(/my-library/);
+  await expect(page).toHaveURL(/\/titles/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Titles' })).toBeVisible();
 });
 
-test('admin page loads with the record tabs and Extras Review in the sidebar', async ({ page }) => {
+test('the old Catalog Records and Extras Review addresses land on Titles and the Inbox', async ({ page }) => {
   await page.goto('/admin');
-  await expect(page.getByRole('tab', { name: 'Movies' })).toBeVisible();
-  const extras = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Extras Review' });
-  await expect(extras).toHaveAttribute('href', '/admin?view=ExtrasReview');
-  await extras.click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Extras Review' })).toBeVisible();
+  await expect(page).toHaveURL(/\/titles$/);
+  await page.goto('/admin?view=ExtrasReview');
+  await expect(page).toHaveURL(/\/inbox\?view=extras/);
 });
 
 test('disc ripper page loads through the Read disc step', async ({ page }) => {

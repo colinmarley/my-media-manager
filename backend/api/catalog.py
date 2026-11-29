@@ -412,34 +412,8 @@ async def get_movie(movie_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     return _row_to_dict(row)
 
 
-@router.put("/movies/{movie_id}", dependencies=[Depends(require_any_auth)])
-async def upsert_movie(
-    movie_id: str,
-    body: dict[str, Any],
-    create_only: bool = Query(default=False),
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    """Create or replace. With ?create_only=true (the mobile "add" flow) an
-    existing id is a 409 instead of a silent overwrite of the stored record."""
-    result = await db.execute(select(Movie).where(Movie.id == movie_id))
-    row = result.scalar_one_or_none()
-
-    if row is None:
-        row = Movie(id=movie_id)
-        db.add(row)
-    else:
-        if create_only:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "already_exists",
-                    "message": f"{row.title} is already in your catalog.",
-                    "existingId": row.id,
-                    "existingTitle": row.title,
-                },
-            )
-        body = _with_kept_blobs(row, body)
-
+def apply_movie_body(row, body: dict[str, Any]) -> None:
+    """Mirror a movie document onto the row's columns and store it as ``raw_data``."""
     def _na(val: Any) -> Any:
         """Return None for OMDB sentinel 'N/A' strings, else return the value."""
         return None if val in (None, "N/A", "") else val
@@ -473,6 +447,37 @@ async def upsert_movie(
     row.assignment_summary = body.get("assignmentSummary") or body.get("assignment_summary") or {}
     row.jellyfin_info   = body.get("jellyfinInfo") or body.get("jellyfin_info") or {}
     row.raw_data        = body
+
+
+@router.put("/movies/{movie_id}", dependencies=[Depends(require_any_auth)])
+async def upsert_movie(
+    movie_id: str,
+    body: dict[str, Any],
+    create_only: bool = Query(default=False),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Create or replace. With ?create_only=true (the mobile "add" flow) an
+    existing id is a 409 instead of a silent overwrite of the stored record."""
+    result = await db.execute(select(Movie).where(Movie.id == movie_id))
+    row = result.scalar_one_or_none()
+
+    if row is None:
+        row = Movie(id=movie_id)
+        db.add(row)
+    else:
+        if create_only:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "already_exists",
+                    "message": f"{row.title} is already in your catalog.",
+                    "existingId": row.id,
+                    "existingTitle": row.title,
+                },
+            )
+        body = _with_kept_blobs(row, body)
+
+    apply_movie_body(row, body)
 
     await db.commit()
     await db.refresh(row)
@@ -566,34 +571,8 @@ async def get_series(series_id: str, db: AsyncSession = Depends(get_db)) -> dict
     return _row_to_dict(row)
 
 
-@router.put("/series/{series_id}", dependencies=[Depends(require_any_auth)])
-async def upsert_series(
-    series_id: str,
-    body: dict[str, Any],
-    create_only: bool = Query(default=False),
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    """Create or replace. With ?create_only=true (the mobile "add" flow) an
-    existing id is a 409 instead of a silent overwrite of the stored record."""
-    result = await db.execute(select(Series).where(Series.id == series_id))
-    row = result.scalar_one_or_none()
-
-    if row is None:
-        row = Series(id=series_id)
-        db.add(row)
-    else:
-        if create_only:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "already_exists",
-                    "message": f"{row.title} is already in your catalog.",
-                    "existingId": row.id,
-                    "existingTitle": row.title,
-                },
-            )
-        body = _with_kept_blobs(row, body)
-
+def apply_series_body(row, body: dict[str, Any]) -> None:
+    """Mirror a series document onto the row's columns and store it as ``raw_data``."""
     def _na(val: Any) -> Any:
         return None if val in (None, "N/A", "") else val
 
@@ -628,6 +607,37 @@ async def upsert_series(
     row.assignment_summary = body.get("assignmentSummary") or body.get("assignment_summary") or {}
     row.jellyfin_info   = body.get("jellyfinInfo") or body.get("jellyfin_info") or {}
     row.raw_data        = body
+
+
+@router.put("/series/{series_id}", dependencies=[Depends(require_any_auth)])
+async def upsert_series(
+    series_id: str,
+    body: dict[str, Any],
+    create_only: bool = Query(default=False),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Create or replace. With ?create_only=true (the mobile "add" flow) an
+    existing id is a 409 instead of a silent overwrite of the stored record."""
+    result = await db.execute(select(Series).where(Series.id == series_id))
+    row = result.scalar_one_or_none()
+
+    if row is None:
+        row = Series(id=series_id)
+        db.add(row)
+    else:
+        if create_only:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "already_exists",
+                    "message": f"{row.title} is already in your catalog.",
+                    "existingId": row.id,
+                    "existingTitle": row.title,
+                },
+            )
+        body = _with_kept_blobs(row, body)
+
+    apply_series_body(row, body)
 
     await db.commit()
     await db.refresh(row)

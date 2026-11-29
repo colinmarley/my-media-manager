@@ -49,7 +49,6 @@ export const PAGE_PURPOSE = {
   todo: 'Problems in the library, one list, each with a fix button.',
   activity: 'Everything the app moved, renamed or deleted, with undo.',
   settings: 'Folders, automation, connections, passphrase.',
-  catalog: 'Add records for movies, shows, discs and collections by hand.',
 } as const;
 
 export const NAV_GROUPS: NavGroup[] = [
@@ -86,8 +85,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     id: 'settings',
-    // Catalog Records is reached from Settings until title editing replaces it.
-    items: [{ id: 'settings', label: 'Settings', href: '/settings', icon: SettingsOutlined, alsoMatch: ['/admin'] }],
+    items: [{ id: 'settings', label: 'Settings', href: '/settings', icon: SettingsOutlined }],
   },
 ];
 

@@ -12,8 +12,8 @@ vi.mock('@/service/ingress/IngressAutomationService', () => ({ default: mocks })
 
 import IngressMissingFilesBanner, {
   missingFilesHeadline,
-} from '../../../src/app/admin/_components/ingress/IngressMissingFilesBanner';
-import IngressStatusStrip, { watcherLabel } from '../../../src/app/admin/_components/ingress/IngressStatusStrip';
+} from '../../../src/app/inbox/_components/ingress/IngressMissingFilesBanner';
+import IngressStatusStrip, { watcherLabel } from '../../../src/app/inbox/_components/ingress/IngressStatusStrip';
 import { bulkConfirmCopy, getRetryEligibleItems } from '../../../src/service/ingress/ingressQueueModel';
 
 const twoGone = {

@@ -16,7 +16,7 @@ const SRC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 
 const read = (...segments: string[]) => readFileSync(path.join(SRC_ROOT, ...segments), 'utf8');
 
-const panelSource = read('app', 'admin', '_components', 'IngressAutomationPanel.tsx');
+const panelSource = read('app', 'inbox', '_components', 'IngressAutomationPanel.tsx');
 const modelSource = read('service', 'ingress', 'ingressQueueModel.ts');
 
 const SECTION_COMPONENTS = [
@@ -55,7 +55,7 @@ describe('IngressAutomationPanel stays split (issue #42 AC1)', () => {
 
   it('keeps the section components out of the panel file itself', () => {
     for (const component of [...SECTION_COMPONENTS, ...Object.values(NESTED_SECTIONS).flat()]) {
-      const source = read('app', 'admin', '_components', 'ingress', `${component}.tsx`);
+      const source = read('app', 'inbox', '_components', 'ingress', `${component}.tsx`);
 
       expect(source).toContain(component);
       expect(source.length).toBeLessThan(400 * 80);
@@ -64,7 +64,7 @@ describe('IngressAutomationPanel stays split (issue #42 AC1)', () => {
 
   it('lets a section own its own sub-sections', () => {
     for (const [component, children] of Object.entries(NESTED_SECTIONS)) {
-      const source = read('app', 'admin', '_components', 'ingress', `${component}.tsx`);
+      const source = read('app', 'inbox', '_components', 'ingress', `${component}.tsx`);
 
       for (const child of children) {
         expect(source).toMatch(new RegExp(`from '\./${child}'`));

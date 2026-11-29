@@ -9,7 +9,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import IngressTriageGroups from '@/app/admin/_components/IngressTriageGroups';
+import IngressTriageGroups from '@/app/inbox/_components/IngressTriageGroups';
 import type { IngressQueueGroupsResult, IngressQueueItem } from '@/service/ingress/IngressAutomationService';
 import { describeContentVerifyError, getItemContentCheck } from '@/service/ingress/ingressTriageGroupsModel';
 
