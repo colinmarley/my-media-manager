@@ -9,9 +9,15 @@ interface ShellState {
   mobileOpen: boolean;
   /** True once `hydrate` has read localStorage (avoids an SSR mismatch). */
   hydrated: boolean;
+  /**
+   * The name of the record a detail page shows ("Alien"), for the top bar's breadcrumb.
+   * Null on a page that is itself a sidebar entry.
+   */
+  pageName: string | null;
   setCollapsed: (collapsed: boolean) => void;
   toggleCollapsed: () => void;
   setMobileOpen: (open: boolean) => void;
+  setPageName: (name: string | null) => void;
   hydrate: () => void;
 }
 
@@ -36,12 +42,14 @@ const useShellStore = create<ShellState>((set, get) => ({
   collapsed: false,
   mobileOpen: false,
   hydrated: false,
+  pageName: null,
   setCollapsed: (collapsed) => {
     writeCollapsed(collapsed);
     set({ collapsed });
   },
   toggleCollapsed: () => get().setCollapsed(!get().collapsed),
   setMobileOpen: (mobileOpen) => set({ mobileOpen }),
+  setPageName: (pageName) => set({ pageName }),
   hydrate: () => {
     if (get().hydrated) return;
     set({ collapsed: readCollapsed(), hydrated: true });

@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Box, Button, IconButton, Typography } from '@mui/material';
+import { Box, Button, IconButton, Link as MuiLink, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import { Menu as MenuIcon } from '@mui/icons-material';
 import ProfileAccess from '@/app/_components/ProfileAccess';
@@ -12,12 +12,14 @@ import { borders, layout, surfaces, text } from '@/theme/tokens';
 export interface TopBarProps {
   /** Group the current page sits in ("Library"); omitted for Home. */
   section?: string | null;
+  /** When set, the section is a link back (e.g. "Titles" on a title's page). */
+  sectionHref?: string | null;
   title: string;
   showMenuButton: boolean;
   onOpenMenu: () => void;
 }
 
-const TopBar: React.FC<TopBarProps> = ({ section, title, showMenuButton, onOpenMenu }) => {
+const TopBar: React.FC<TopBarProps> = ({ section, sectionHref, title, showMenuButton, onOpenMenu }) => {
   const { authenticated, sessionChecked } = useAuthenticationStore();
 
   return (
@@ -45,7 +47,13 @@ const TopBar: React.FC<TopBarProps> = ({ section, title, showMenuButton, onOpenM
       <Box sx={{ minWidth: 0, flex: 1, display: 'flex', alignItems: 'baseline', gap: 1 }}>
         {section && (
           <>
-            <Typography variant="body2" color="text.secondary" noWrap>{section}</Typography>
+            {sectionHref ? (
+              <MuiLink component={Link} href={sectionHref} variant="body2" color="text.secondary" underline="hover" noWrap>
+                {section}
+              </MuiLink>
+            ) : (
+              <Typography variant="body2" color="text.secondary" noWrap>{section}</Typography>
+            )}
             <Typography variant="body2" color="text.disabled" aria-hidden>/</Typography>
           </>
         )}

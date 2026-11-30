@@ -222,7 +222,7 @@ const LibraryMediaDetailPage = () => {
         <Alert
           severity="warning"
           sx={{ mb: 2 }}
-          action={<Button component={Link} href="/titles" color="inherit" size="small">Titles</Button>}
+          action={<Button component={Link} href="/titles" color="inherit" size="small">Back to Titles</Button>}
         >
           This title was not found. It may have been removed or its identifier has changed.
         </Alert>
