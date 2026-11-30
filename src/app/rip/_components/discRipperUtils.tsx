@@ -37,8 +37,23 @@ export function ripProgressPercent(progress: number | null | undefined): number 
   return Math.round(Math.min(100, Math.max(0, value)));
 }
 
+/** Said instead of "Request failed with status code 502" when the ripper is down. */
+export const RIPPER_UNREACHABLE_MESSAGE = 'The disc ripper is not answering. It may be switched off or restarting.';
+
+/**
+ * True when a ripper call failed because the ripper is not there: the proxy's 502/503/504
+ * ("Disc ripper unreachable"), or no answer at all (network error, time-out).
+ */
+export function ripperIsUnreachable(error: unknown): boolean {
+  const e = error as { response?: { status?: number }; request?: unknown; isAxiosError?: boolean; code?: string } | null;
+  const status = e?.response?.status;
+  if (status === 502 || status === 503 || status === 504) return true;
+  return !!e?.isAxiosError && !e.response && (e.code === 'ERR_NETWORK' || e.code === 'ECONNABORTED' || !!e.request);
+}
+
 /** The reason a ripper call failed: its `detail` when it sent one, else the error's message. */
 export function ripperErrorMessage(error: unknown, fallback: string): string {
+  if (ripperIsUnreachable(error)) return RIPPER_UNREACHABLE_MESSAGE;
   const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
   if (typeof detail === 'string' && detail.trim()) return detail.trim();
   const message = (detail as { message?: unknown } | undefined)?.message;

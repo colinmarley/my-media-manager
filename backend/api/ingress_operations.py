@@ -1382,7 +1382,7 @@ def processing_state(app_state: Any, processor_running: Optional[bool] = None) -
     if processor_running is None:
         task = getattr(app_state, "ingress_auto_processor_task", None)
         processor_running = task is not None and not task.done()
-    if not processor_running:
+    if not processor_running or not auto_process_enabled(app_state):
         return {"active": False, "reason": PROCESSING_OFF}
     watcher = getattr(app_state, "file_watcher_service", None)
     if watcher is None or not watcher.is_running:
@@ -1392,6 +1392,30 @@ def processing_state(app_state: Any, processor_running: Optional[bool] = None) -
             "reason": PROCESSING_PAUSED_WATCHER_DOWN if should_run else PROCESSING_PAUSED_WATCHER_STOPPED,
         }
     return {"active": True, "reason": None}
+
+
+def auto_process_enabled(app_state: Any) -> bool:
+    """The "Match new files automatically" switch as it is now.
+
+    Read from the live runtime config on every pass of the processor loop, so a change saved
+    by PUT /config applies at once; the saved value is loaded into that config at startup, so
+    it survives a restart. Never saved: MEDIA_LIBRARY_INGRESS_AUTO_PROCESS_ENABLED.
+    """
+    runtime_config = getattr(app_state, "ingress_runtime_config", None)
+    if isinstance(runtime_config, dict):
+        value = runtime_config.get("autoProcessEnabled")
+        if isinstance(value, bool):
+            return value
+    return bool(settings.ingress_auto_process_enabled)
+
+
+def auto_process_interval_seconds(app_state: Any) -> int:
+    """Seconds between processor passes when there is nothing to do (saved value, else settings)."""
+    runtime_config = getattr(app_state, "ingress_runtime_config", None)
+    value = runtime_config.get("autoProcessIntervalSeconds") if isinstance(runtime_config, dict) else None
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        value = settings.ingress_auto_process_interval_seconds
+    return max(1, int(value))
 
 
 def watcher_wanted_at_startup(persisted_config: Dict[str, Any]) -> bool:
@@ -1453,6 +1477,11 @@ def apply_runtime_config(app_state: Any, overrides: Dict[str, Any]) -> Dict[str,
     queue_service = getattr(app_state, "ingress_queue_service", None)
     if "autoAssignThreshold" in cleaned and queue_service is not None:
         queue_service.auto_assign_threshold = cleaned["autoAssignThreshold"]
+
+    # "Auto-organize matched files" was saved but never reached the orchestrator.
+    orchestrator = getattr(app_state, "assignment_orchestrator", None)
+    if isinstance(cleaned.get("autoOrganizeEnabled"), bool) and orchestrator is not None:
+        orchestrator.auto_organize_enabled = cleaned["autoOrganizeEnabled"]
 
     auto_matcher_service = getattr(app_state, "auto_matcher_service", None)
     if (

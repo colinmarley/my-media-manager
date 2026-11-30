@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Box, Chip, Step, StepButton, Stepper } from '@mui/material';
+import Link from 'next/link';
+import { Alert, Box, Button, Chip, Step, StepButton, Stepper } from '@mui/material';
+import { CONNECTIONS_PANEL_HREF } from '@/service/system/SystemStatusService';
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
 import { PAGE_PURPOSE } from '@/components/shell/navConfig';
 import { DiscRipperService } from '@/service/disc-ripper/DiscRipperService';
@@ -13,7 +15,7 @@ import ConfigureStep from './_components/ConfigureStep';
 import MonitorStep from './_components/MonitorStep';
 import ResultsStep from './_components/ResultsStep';
 import RipNextList from './_components/RipNextList';
-import { ripperErrorMessage } from './_components/discRipperUtils';
+import { RIPPER_UNREACHABLE_MESSAGE, ripperErrorMessage } from './_components/discRipperUtils';
 import { useNotify } from '@/context/NotificationContext';
 
 const STEPS = ['Read disc', 'Configure', 'Monitor', 'Results'];
@@ -39,7 +41,7 @@ export default function DiscRipperPage() {
       setJobs(j);
       setJobsError('');
     } catch (e: unknown) {
-      setJobsError(e instanceof Error ? e.message : 'Could not reach disc ripper service');
+      setJobsError(ripperErrorMessage(e, RIPPER_UNREACHABLE_MESSAGE));
     }
   }, []);
 
@@ -56,8 +58,7 @@ export default function DiscRipperPage() {
       await loadJobs();
       setActiveStep(2);
     } catch (e: unknown) {
-      const axiosDetail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setSubmitError(axiosDetail ?? (e instanceof Error ? e.message : 'Failed to start job'));
+      setSubmitError(ripperErrorMessage(e, 'Failed to start job'));
     }
   };
 
@@ -79,8 +80,16 @@ export default function DiscRipperPage() {
       />
 
       {jobsError && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          Disc ripper service unreachable: {jobsError}
+        <Alert
+          severity="warning"
+          sx={{ mb: 2 }}
+          action={(
+            <Button component={Link} href={CONNECTIONS_PANEL_HREF} color="inherit" size="small">
+              Check connections
+            </Button>
+          )}
+        >
+          {jobsError}
         </Alert>
       )}
 
