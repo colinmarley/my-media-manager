@@ -208,8 +208,11 @@ def test_migration_is_the_single_head_after_the_episode_catalogue():
     revising = [p.name for p in VERSIONS.glob("*.py")
                 if "down_revision: Union[str, None] = 'd48a0b1c2d3e'" in p.read_text(encoding="utf-8")]
     assert revising == [MIGRATION.name]
-    assert not [p.name for p in VERSIONS.glob("*.py")
-                if "down_revision: Union[str, None] = 'e59b1c2d3f4a'" in p.read_text(encoding="utf-8")]
+    # The deleted-records table (D15) is the one migration after it.
+    assert [p.name for p in VERSIONS.glob("*.py")
+            if "down_revision: Union[str, None] = 'e59b1c2d3f4a'" in p.read_text(encoding="utf-8")] == [
+        "f1a2b3c4d5e6_deleted_records.py"
+    ]
 
 
 def test_migration_matches_the_model_and_downgrades():

@@ -23,7 +23,7 @@ from api.mobile_auth import require_any_auth, require_ripper_access, require_sig
 from services.catalog_stats import RECENT_DAYS_DEFAULT, build_catalog_stats
 from config.settings import settings
 from services import loans as loan_service
-from services import media_file_index, release_coverage, storage_paths
+from services import deleted_records, media_file_index, release_coverage, storage_paths
 from utils.logging import logger
 
 router = APIRouter(prefix="/api/catalog", tags=["Catalog"])
@@ -263,10 +263,24 @@ MERGE_MISSING_DISC = "This disc is no longer in the catalog. It may have been de
 MERGE_MISSING_TAPE = "This tape is no longer in the catalog. It may have been deleted elsewhere."
 
 
+def _snake(key: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", key).lower()
+
+
 def _merged(row, body: dict[str, Any]) -> dict[str, Any]:
     """body laid over the row's current raw_data — for ?merge=true edits that
-    send only the fields that changed (keys sent as null still clear)."""
-    return {**dict(row.raw_data or {}), **body}
+    send only the fields that changed (keys sent as null still clear).
+
+    A camelCase key sent also drops a snake_case copy of it an older writer
+    left in the record (``disc_number`` beside ``discNumber``): the columns
+    read ``body.get(camel) or body.get(snake)``, so a cleared field would
+    otherwise come back from the old copy."""
+    stored = dict(row.raw_data or {})
+    for key in body:
+        snake = _snake(key)
+        if snake != key and snake not in body:
+            stored.pop(snake, None)
+    return {**stored, **body}
 
 
 def _apply_disc_fields(row: Disc, body: dict[str, Any]) -> None:
@@ -544,13 +558,33 @@ async def remove_movie_to_review(movie_id: str, req: Request, db: AsyncSession =
     if folder_path and os.path.isdir(folder_path):
         move_result = await _move_folder_to_ingest(folder_path, movie_id, "movie", req)
 
+    await deleted_records.record_title(db, "movie", row, note=REMOVED_TO_REVIEW_NOTE)
     await db.execute(delete(Movie).where(Movie.id == movie_id))
     await db.commit()
     return {"deleted": movie_id, "movedTo": move_result}
 
 
+# The snapshot's note when the title's folder went back to the ingest folder with it.
+REMOVED_TO_REVIEW_NOTE = "Removed from the library: its folder went back to the ingest folder for review."
+
+
+async def _record_before_delete(db: AsyncSession, kind: str, model, record_id: str):
+    """Snapshot the row (services/deleted_records.py) in this transaction; the row, or None."""
+    row = (await db.execute(select(model).where(model.id == record_id))).scalar_one_or_none()
+    if row is None:
+        return None
+    if kind in ("movie", "series"):
+        await deleted_records.record_title(db, kind, row)
+    elif kind == "disc":
+        await deleted_records.record_disc(db, row)
+    elif kind == "tape":
+        await deleted_records.record_tape(db, row)
+    return row
+
+
 @router.delete("/movies/{movie_id}", dependencies=[Depends(require_any_auth)])
 async def delete_movie(movie_id: str, db: AsyncSession = Depends(get_db)) -> dict:
+    await _record_before_delete(db, "movie", Movie, movie_id)
     await db.execute(delete(Movie).where(Movie.id == movie_id))
     await db.commit()
     return {"deleted": movie_id}
@@ -704,6 +738,7 @@ async def remove_series_to_review(series_id: str, req: Request, db: AsyncSession
     if folder_path and os.path.isdir(folder_path):
         move_result = await _move_folder_to_ingest(folder_path, series_id, "series", req)
 
+    await deleted_records.record_title(db, "series", row, note=REMOVED_TO_REVIEW_NOTE)
     await db.execute(delete(Series).where(Series.id == series_id))
     await db.commit()
     return {"deleted": series_id, "movedTo": move_result}
@@ -711,6 +746,7 @@ async def remove_series_to_review(series_id: str, req: Request, db: AsyncSession
 
 @router.delete("/series/{series_id}", dependencies=[Depends(require_any_auth)])
 async def delete_series(series_id: str, db: AsyncSession = Depends(get_db)) -> dict:
+    await _record_before_delete(db, "series", Series, series_id)
     await db.execute(delete(Series).where(Series.id == series_id))
     await db.commit()
     return {"deleted": series_id}
@@ -889,7 +925,8 @@ async def upsert_disc(
 
 @router.delete("/discs/{disc_id}", dependencies=[Depends(require_any_auth)])
 async def delete_disc(disc_id: str, db: AsyncSession = Depends(get_db)) -> dict:
-    set_id = (await db.execute(select(Disc.set_id).where(Disc.id == disc_id))).scalar_one_or_none()
+    row = await _record_before_delete(db, "disc", Disc, disc_id)
+    set_id = row.set_id if row is not None else None
     await db.execute(delete(Disc).where(Disc.id == disc_id))
     await loan_service.delete_for_item(db, "disc", disc_id)
     await _drop_empty_loose_release(db, set_id)
@@ -1191,6 +1228,7 @@ async def upsert_tape(
 
 @router.delete("/tapes/{tape_id}", dependencies=[Depends(require_any_auth)])
 async def delete_tape(tape_id: str, db: AsyncSession = Depends(get_db)) -> dict:
+    await _record_before_delete(db, "tape", Tape, tape_id)
     await db.execute(delete(Tape).where(Tape.id == tape_id))
     await loan_service.delete_for_item(db, "tape", tape_id)
     await db.commit()

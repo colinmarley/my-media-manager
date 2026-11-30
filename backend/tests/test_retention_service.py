@@ -40,8 +40,9 @@ def _compiled(stmt):
     return stmt.compile(dialect=postgresql.dialect())
 
 
-# The original four targets only: the closed-row windows (D10) set to 0 leave those targets out.
-NO_CLOSED = {"ignored_queue_days": 0, "dismissed_queue_days": 0, "gone_queue_days": 0}
+# The original four targets only: the closed-row windows (D10) and the deleted-records window
+# (D15) set to 0 leave those targets out.
+NO_CLOSED = {"ignored_queue_days": 0, "dismissed_queue_days": 0, "gone_queue_days": 0, "deleted_records_days": 0}
 
 
 def _by_table(executed):

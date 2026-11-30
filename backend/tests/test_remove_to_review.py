@@ -128,6 +128,7 @@ def _db(row):
     result.scalar_one_or_none.return_value = row
     db.execute = AsyncMock(return_value=result)
     db.commit = AsyncMock()
+    db.add = MagicMock()  # the deleted-record snapshot (Session.add is not a coroutine)
     return db
 
 
@@ -221,6 +222,12 @@ async def test_remove_to_review_refuses_a_folder_outside_the_library(roots, tmp_
 @pytest.mark.asyncio
 async def test_remove_to_review_without_a_folder_only_deletes(roots):
     queue = SimpleNamespace(hold_files_for_review=AsyncMock())
-    resp = await _post('/api/catalog/movies/m1/remove-to-review', _db(_row('m1', None)), queue)
+    db = _db(_row('m1', None))
+    resp = await _post('/api/catalog/movies/m1/remove-to-review', db, queue)
     assert resp.status_code == 200
     assert resp.json() == {'deleted': 'm1', 'movedTo': None}
+    # A record of the delete is kept for the Activity page, saying where the folder went.
+    from db.models import DeletedRecord
+    [snapshot] = [c.args[0] for c in db.add.call_args_list if isinstance(c.args[0], DeletedRecord)]
+    assert (snapshot.kind, snapshot.record_id) == ('movie', 'm1')
+    assert 'ingest folder' in snapshot.note

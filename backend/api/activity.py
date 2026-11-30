@@ -9,6 +9,9 @@ The Activity page: what the app did to files, and undo.
   compliance fix is moved back, an ignored or dismissed file returns to the
   Inbox. Nothing is touched when the files no longer match what was recorded
   (409, with the reasons in ``problems``).
+- ``GET /api/activity/deleted?limit=&offset=`` — catalog records that were
+  deleted (``{items, total}``), and ``POST /api/activity/deleted/{id}/restore``
+  to put one back (services/deleted_records.py).
 
 See services/activity_service.py for the entry shape.
 """
@@ -24,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.mobile_auth import require_any_auth
 from db.database import get_db
-from services import activity_service
+from services import activity_service, deleted_records
 from services.ingest_operations import IngestUndoService, MoveUndoService, OperationLog, UndoError
 from services.ingress_queue_service import QueueItemBusy
 
@@ -127,3 +130,59 @@ async def undo_activity(payload: ActivityUndoRequest, req: Request):
         )
 
     return {"success": bool(data.get("success")), "data": data, "timestamp": str(int(time.time()))}
+
+
+# ---------------------------------------------------------------------------
+# Deleted catalog records (services/deleted_records.py)
+# ---------------------------------------------------------------------------
+
+_RESTORE_STATUS = {
+    "NOT_FOUND": 404,
+    "ALREADY_RESTORED": 409,
+    "ID_TAKEN": 409,
+    "DUPLICATE": 409,
+    "UNKNOWN_KIND": 400,
+}
+
+
+@router.get("/deleted")
+async def list_deleted(
+    limit: int = Query(50, ge=1, le=MAX_LIMIT),
+    offset: int = Query(0, ge=0),
+    db: AsyncSession = Depends(get_db),
+):
+    """``{items, total}``: titles, discs, tapes, releases, wishlist entries and
+    locations that were deleted, newest first, while retention keeps them."""
+    return await deleted_records.list_entries(db, limit=limit, offset=offset)
+
+
+@router.post("/deleted/{entry_id}/restore")
+async def restore_deleted(entry_id: str, db: AsyncSession = Depends(get_db)):
+    """Recreate a deleted record with its original id and data.
+
+    ``{success, data: {entry, problems, message}}``; ``problems`` lists what
+    could not be brought back (a file linked elsewhere since, say). Refused,
+    with nothing changed, when something has that id again (409).
+    """
+    try:
+        result = await deleted_records.restore(db, entry_id)
+    except deleted_records.RestoreError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=_RESTORE_STATUS.get(exc.code, 400), detail={
+            "type": "RestoreError", "code": exc.code, "message": exc.message, "problems": [],
+        }) from None
+    await db.commit()
+    try:
+        from services import attention_service
+        attention_service.invalidate_summary()
+    except Exception:  # pylint: disable=broad-except
+        pass
+    entry = result["entry"]
+    message = f"Restored {entry['name']}."
+    if result["problems"]:
+        message += " " + " ".join(result["problems"])
+    return {
+        "success": True,
+        "data": {**result, "message": message},
+        "timestamp": str(int(time.time())),
+    }

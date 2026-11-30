@@ -233,6 +233,9 @@ class LibrarySettings(BaseSettings):
     retention_ignored_queue_days: int = 365
     retention_dismissed_queue_days: int = 365
     retention_gone_queue_days: int = 180
+    # Snapshots of deleted catalog records (services/deleted_records.py, the Activity page's
+    # Deleted list): purged this many days after the delete. 0 keeps them for good.
+    retention_deleted_records_days: int = 180
 
     # Library inventory scan (services/library_inventory_service.py): walks the
     # four category folders, reconciles media_files (new / changed / moved /

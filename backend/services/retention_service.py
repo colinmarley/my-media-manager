@@ -12,6 +12,7 @@ ingress_queue_completed  ``completed``                                     reten
 ingress_queue_ignored  ``ignored`` by a person, file gone from ingest      retention_ignored_queue_days, 365
 ingress_queue_dismissed  ``dismissed``, file gone from ingest              retention_dismissed_queue_days, 365
 ingress_queue_gone     ``ignored`` because the file left (Clear missing)   retention_gone_queue_days, 180
+deleted_records        snapshots of deleted catalog records (Activity)     retention_deleted_records_days, 180
 =====================  ==================================================  ===================================
 
 The window counts from when the row was closed (``processed_at``, else
@@ -39,7 +40,14 @@ from typing import Dict, Optional
 from sqlalchemy import delete, exists, func, or_, select
 
 from config.settings import settings
-from db.models import IngestOperation, IngressProcessingHistory, IngressQueueItem, MobileToken, Session
+from db.models import (
+    DeletedRecord,
+    IngestOperation,
+    IngressProcessingHistory,
+    IngressQueueItem,
+    MobileToken,
+    Session,
+)
 from utils.logging import logger
 
 # Same text as IngressQueueService.MISSING_CLEARED_NOTE: rows closed because the file left the ingest folder.
@@ -75,6 +83,7 @@ def retention_targets(
     ignored_queue_days: Optional[int] = None,
     dismissed_queue_days: Optional[int] = None,
     gone_queue_days: Optional[int] = None,
+    deleted_records_days: Optional[int] = None,
 ) -> Dict[str, tuple]:
     """Return ``{name: (model, where_clause)}`` for every retention target.
 
@@ -121,6 +130,11 @@ def retention_targets(
             & _closed_before(now - timedelta(days=gone_queue_days))
             & _no_undoable_move(),
         )
+    if deleted_records_days and deleted_records_days > 0:
+        targets["deleted_records"] = (
+            DeletedRecord,
+            DeletedRecord.deleted_at < now - timedelta(days=deleted_records_days),
+        )
     return targets
 
 
@@ -139,6 +153,7 @@ async def run_retention(
     dismissed_queue_days: Optional[int] = None,
     gone_queue_days: Optional[int] = None,
     closed_queue_enabled: Optional[bool] = None,
+    deleted_records_days: Optional[int] = None,
 ) -> Dict[str, int]:
     """Run one retention pass and return the row count per target (deleted, or counted when not deleting)."""
     now = now or datetime.now(timezone.utc)
@@ -153,6 +168,7 @@ async def run_retention(
         ignored_queue_days=_pick(ignored_queue_days, settings.retention_ignored_queue_days),
         dismissed_queue_days=_pick(dismissed_queue_days, settings.retention_dismissed_queue_days),
         gone_queue_days=_pick(gone_queue_days, settings.retention_gone_queue_days),
+        deleted_records_days=_pick(deleted_records_days, settings.retention_deleted_records_days),
     )
 
     counts: Dict[str, int] = {}
@@ -194,6 +210,7 @@ async def retention_preview(db_session_factory, **windows: Optional[int]) -> Dic
         "ignored_queue_days": _pick(windows.get("ignored_queue_days"), settings.retention_ignored_queue_days),
         "dismissed_queue_days": _pick(windows.get("dismissed_queue_days"), settings.retention_dismissed_queue_days),
         "gone_queue_days": _pick(windows.get("gone_queue_days"), settings.retention_gone_queue_days),
+        "deleted_records_days": _pick(windows.get("deleted_records_days"), settings.retention_deleted_records_days),
     }
     counts = await run_retention(db_session_factory, dry_run=True, closed_queue_enabled=True, **resolved)
     return {

@@ -24,7 +24,7 @@ from api.catalog import PACKAGING_LOOSE, PACKAGINGS
 from api.mobile_auth import require_any_auth
 from db.database import get_db
 from db.models import Disc, DiscMediaLink, DiscSet, MediaFile, ReleaseContent, Series, Tape
-from services import attention_service, release_coverage
+from services import attention_service, deleted_records, release_coverage
 
 router = APIRouter(prefix="/api/catalog", tags=["Catalog"])
 
@@ -362,7 +362,7 @@ async def update_release(release_id: str, body: dict[str, Any], db: AsyncSession
 async def delete_release(release_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     """Delete an empty release. One that still has discs or tapes is refused
     (409): delete or move those first, so no disc is left without a release."""
-    await _get_release_or_404(db, release_id)
+    row = await _get_release_or_404(db, release_id)
     discs = (await db.execute(select(func.count(Disc.id)).where(Disc.set_id == release_id))).scalar_one()
     tapes = (await db.execute(select(func.count(Tape.id)).where(Tape.set_id == release_id))).scalar_one()
     if discs or tapes:
@@ -375,6 +375,7 @@ async def delete_release(release_id: str, db: AsyncSession = Depends(get_db)) ->
                 "tapeCount": tapes,
             },
         )
+    await deleted_records.record_release(db, row)
     await db.execute(delete(DiscSet).where(DiscSet.id == release_id))
     await db.commit()
     return {"deleted": release_id}
