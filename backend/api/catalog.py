@@ -256,6 +256,13 @@ async def _reject_duplicate_barcode(model, body: dict[str, Any], db: AsyncSessio
         )
 
 
+# ?merge=true changes a stored record; with none stored (deleted elsewhere) it would have
+# created a near-empty "Untitled" one. Every caller (web, phone app, ripper) merges only
+# into records it has loaded; creating stays with POST or a plain PUT.
+MERGE_MISSING_DISC = "This disc is no longer in the catalog. It may have been deleted elsewhere."
+MERGE_MISSING_TAPE = "This tape is no longer in the catalog. It may have been deleted elsewhere."
+
+
 def _merged(row, body: dict[str, Any]) -> dict[str, Any]:
     """body laid over the row's current raw_data — for ?merge=true edits that
     send only the fields that changed (keys sent as null still clear)."""
@@ -836,12 +843,16 @@ async def upsert_disc(
 ) -> dict:
     """Create or replace. ?merge=true lays the body over the stored record
     instead, so an edit that sends only changed fields can't wipe photos or
-    rip-queue state it never loaded. A loan is changed only by a body that
+    rip-queue state it never loaded; with no stored record it is a 404, never
+    a create. A loan is changed only by a body that
     carries loanedTo or returnedAt (services/loans.py)."""
     loan_fields = loan_service.take_loan_fields(body)
     body = await _normalize_physical_body(body, db)
     result = await db.execute(select(Disc).where(Disc.id == disc_id))
     row = result.scalar_one_or_none()
+
+    if row is None and merge:
+        raise HTTPException(status_code=404, detail=MERGE_MISSING_DISC)
 
     previous_set_id = None
     is_new = row is None
@@ -1160,6 +1171,8 @@ async def upsert_tape(
     result = await db.execute(select(Tape).where(Tape.id == tape_id))
     row = result.scalar_one_or_none()
 
+    if row is None and merge:
+        raise HTTPException(status_code=404, detail=MERGE_MISSING_TAPE)
     if row is None:
         row = Tape(id=tape_id)
         db.add(row)

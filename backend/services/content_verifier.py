@@ -602,20 +602,34 @@ async def run_content_verify_loop(
     verifier: Optional[ContentVerifier] = getattr(queue_service, "content_verifier", None)
     if verifier is None or not verifier.runs_automatically:
         return
+    from services.job_status import CONTENT_VERIFY, job_status
+
     interval = max(30, int(settings.content_verify_interval_seconds))
     gave_up: set = set()
     await asyncio.sleep(initial_delay_seconds)
     while True:
         try:
-            if not queue_busy() and not in_quiet_hours(now().time(), settings.content_verify_quiet_hours):
+            if queue_busy():
+                job_status.set_state(CONTENT_VERIFY, note="Waiting: the Inbox is processing files")
+            elif in_quiet_hours(now().time(), settings.content_verify_quiet_hours):
+                job_status.set_state(CONTENT_VERIFY, note="Waiting: quiet hours")
+            else:
+                job_status.set_state(CONTENT_VERIFY, note=None)
                 batch = await queue_service.content_verify_candidates(
                     max(1, int(settings.content_verify_batch_size)), exclude=gave_up
                 )
-                for item_id in batch:
-                    if queue_busy() or in_quiet_hours(now().time(), settings.content_verify_quiet_hours):
-                        break
-                    if await queue_service.refresh_content_verification(item_id, force=False) is None:
-                        gave_up.add(item_id)
+                if batch:
+                    with job_status.track(CONTENT_VERIFY) as run:
+                        checked = skipped = 0
+                        for item_id in batch:
+                            if queue_busy() or in_quiet_hours(now().time(), settings.content_verify_quiet_hours):
+                                break
+                            if await queue_service.refresh_content_verification(item_id, force=False) is None:
+                                gave_up.add(item_id)
+                                skipped += 1
+                            else:
+                                checked += 1
+                        run.summary = f"{checked} checked, {skipped} could not be checked"
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # pylint: disable=broad-except

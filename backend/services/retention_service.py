@@ -206,12 +206,38 @@ async def retention_preview(db_session_factory, **windows: Optional[int]) -> Dic
 
 async def run_retention_loop(db_session_factory, interval_hours: Optional[int] = None):
     """Run retention now, then once per interval, until cancelled."""
+    from services.job_status import RETENTION, job_status
+
     interval_seconds = max(1, interval_hours or settings.retention_interval_hours) * 3600
     while True:
         try:
-            await run_retention(db_session_factory)
+            with job_status.track(RETENTION) as run:
+                counts = await run_retention(db_session_factory)
+                run.summary = retention_summary(
+                    counts,
+                    dry_run=bool(settings.retention_dry_run),
+                    closed_queue_enabled=bool(settings.retention_closed_queue_enabled),
+                )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             logger.error("Retention job failed", error=str(exc))
         await asyncio.sleep(interval_seconds)
+
+
+def retention_summary(counts: Dict[str, int], dry_run: bool = False, closed_queue_enabled: bool = True) -> str:
+    """ "Deleted: 3 sessions, 12 ingress processing history" for Settings; counted-only targets apart."""
+    def words(items) -> str:
+        return ", ".join(f"{int(value)} {name.replace('_', ' ')}" for name, value in items if value)
+
+    if dry_run:
+        listed = words(counts.items())
+        return f"Dry run, would delete: {listed}" if listed else "Dry run, nothing to delete"
+    counted = [(n, v) for n, v in counts.items() if n in CLOSED_QUEUE_TARGETS and not closed_queue_enabled]
+    deleted = [(n, v) for n, v in counts.items() if (n, v) not in counted]
+    parts = []
+    if words(deleted):
+        parts.append(f"Deleted: {words(deleted)}")
+    if words(counted):
+        parts.append(f"counted only (closed-item clean-up is off): {words(counted)}")
+    return "; ".join(parts) if parts else "Nothing to delete"

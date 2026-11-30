@@ -75,10 +75,26 @@ from services.retention_service import run_retention_loop
 from services.library_inventory_service import LibraryInventoryService, run_inventory_loop
 from services import storage_paths
 from api.ingress_operations import (
+    PROCESSING_OFF,
+    PROCESSING_PAUSED_WATCHER_DOWN,
+    PROCESSING_PAUSED_WATCHER_STOPPED,
     apply_runtime_config,
+    auto_process_interval_seconds,
     normalize_config_overrides,
     processing_state,
     watcher_wanted_at_startup,
+)
+from api.system_status import router as system_status_router
+from api.export import router as export_router
+from services.job_status import (
+    CONTENT_VERIFY,
+    INBOX_AUTO_PROCESSOR,
+    MISSING_FILES,
+    PROPOSAL_REFRESH,
+    RETENTION,
+    count_summary,
+    define_standard_jobs,
+    job_status,
 )
 from utils.logging import logger
 
@@ -92,13 +108,27 @@ ingress_auto_processor_task = None
 library_compliance_service = None
 
 
+_PROCESSING_NOTES = {
+    PROCESSING_OFF: "Matching is off (Settings, Ingest: \"Match new files automatically\")",
+    PROCESSING_PAUSED_WATCHER_STOPPED: "Paused: the watcher is stopped",
+    PROCESSING_PAUSED_WATCHER_DOWN: "Paused: the watcher is not running",
+}
+
+
 async def run_ingress_auto_processor(app: FastAPI):
-    """Continuously process pending ingress queue items while watcher is running."""
-    interval_seconds = max(1, settings.ingress_auto_process_interval_seconds)
+    """Continuously process pending ingress queue items while watcher is running.
+
+    Always started; whether it matches files is read on every pass from the live runtime
+    config (the "Match new files automatically" switch), so a change in Settings applies
+    without a restart.
+    """
     _watcher_restart_check_counter = 0
     _retry_check_counter = 0
+    handled = 0
+    job_status.started(INBOX_AUTO_PROCESSOR)
 
     while True:
+        interval_seconds = auto_process_interval_seconds(app.state)
         try:
             watcher_service = app.state.file_watcher_service
             queue_service = app.state.ingress_queue_service
@@ -135,18 +165,28 @@ async def run_ingress_auto_processor(app: FastAPI):
                 await queue_service.flush_unsaved_items()
 
             # Paused while the watcher is stopped; GET /queue/status reports the same state.
-            if queue_service and processing_state(app.state, processor_running=True)["active"]:
+            state = processing_state(app.state, processor_running=True)
+            job_status.set_state(INBOX_AUTO_PROCESSOR, note=_PROCESSING_NOTES.get(state["reason"]))
+            if queue_service and state["active"]:
                 processed = await queue_service.process_next_item()
                 if processed is not None:
+                    handled += 1
+                    job_status.finished(
+                        INBOX_AUTO_PROCESSOR,
+                        f"{handled} file{'' if handled == 1 else 's'} handled since the server started",
+                        still_running=True,
+                    )
                     await asyncio.sleep(0.1)
                     continue
 
             await asyncio.sleep(interval_seconds)
         except asyncio.CancelledError:
             logger.info("Ingress auto processor task cancelled")
+            job_status.stopped(INBOX_AUTO_PROCESSOR)
             raise
         except Exception as exc:
             logger.error("Ingress auto processor loop failed", error=str(exc))
+            job_status.failed(INBOX_AUTO_PROCESSOR, exc, still_running=True)
             await asyncio.sleep(interval_seconds)
 
 def bootstrap_library_folders(library_root: str) -> list:
@@ -308,9 +348,19 @@ async def lifespan(app: FastAPI):
     # written by an older version carry stale paths, and the library may have
     # changed while the service was down. It probes the NAS, so it runs in the
     # background instead of delaying startup.
-    ingress_proposal_refresh_task = asyncio.create_task(
-        ingress_queue_service.refresh_proposals()
-    )
+    define_standard_jobs()
+
+    async def _refresh_proposals_once() -> None:
+        try:
+            with job_status.track(PROPOSAL_REFRESH) as run:
+                changed = await ingress_queue_service.refresh_proposals()
+                run.summary = f"{changed} suggested match{'' if changed == 1 else 'es'} changed"
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Refreshing Inbox proposals at startup failed", error=str(exc))
+
+    ingress_proposal_refresh_task = asyncio.create_task(_refresh_proposals_once())
     app.state.ingress_proposal_refresh_task = ingress_proposal_refresh_task
 
     # Rows whose file left the ingest folder outside the queue (moved or deleted by hand)
@@ -319,10 +369,25 @@ async def lifespan(app: FastAPI):
     # timer. It probes the NAS and walks the library, so it runs in the background.
     async def _close_moved_ingress_rows() -> None:
         interval = max(0, int(settings.ingress_missing_sweep_interval_seconds or 0))
+        if interval <= 0:
+            job_status.set_state(MISSING_FILES, note="Runs once at startup (the timer is off)")
         while True:
             try:
-                await ingress_queue_service.sweep_missing_files()
-                await ingress_queue_service.close_moved_items()
+                with job_status.track(MISSING_FILES) as run:
+                    swept = await ingress_queue_service.sweep_missing_files() or {}
+                    closed = await ingress_queue_service.close_moved_items() or {}
+                    run.summary = (
+                        f"{int(swept.get('checked') or 0)} checked: "
+                        + count_summary(
+                            {
+                                "marked": swept.get("marked"),
+                                "restored": swept.get("restored"),
+                                "closed": closed.get("closed"),
+                            },
+                            {"marked": "newly gone", "restored": "back again", "closed": "closed (already in the library)"},
+                            empty="no changes",
+                        )
+                    )
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -413,13 +478,17 @@ async def lifespan(app: FastAPI):
     # Saved threshold / metadata source / paths onto the live services.
     apply_runtime_config(app.state, persisted_ingress_config)
 
-    if settings.ingress_auto_process_enabled:
-        ingress_auto_processor_task = asyncio.create_task(
-            run_ingress_auto_processor(app)
-        )
-        app.state.ingress_auto_processor_task = ingress_auto_processor_task
+    # Always running: the loop reads the "Match new files automatically" switch on every pass
+    # (MEDIA_LIBRARY_INGRESS_AUTO_PROCESS_ENABLED is only the default until Settings saves one).
+    # Starting it only when the env flag was on is why a change in Settings did nothing.
+    ingress_auto_processor_task = asyncio.create_task(
+        run_ingress_auto_processor(app)
+    )
+    app.state.ingress_auto_processor_task = ingress_auto_processor_task
 
     retention_task = None
+    job_status.set_state(RETENTION, enabled=bool(settings.retention_enabled),
+                         note=None if settings.retention_enabled else "Off on the server")
     if settings.retention_enabled:
         retention_task = asyncio.create_task(run_retention_loop(AsyncSessionLocal))
 
@@ -439,6 +508,9 @@ async def lifespan(app: FastAPI):
 
     # Content verification: on demand in any mode; works through the review queue in shadow mode.
     content_verify_task = None
+    verify_auto = bool(getattr(ingress_queue_service.content_verifier, "runs_automatically", False))
+    job_status.set_state(CONTENT_VERIFY, enabled=verify_auto,
+                         note=None if verify_auto else "Off on the server (runs only when asked from the Inbox)")
     if ingress_queue_service.content_verifier.runs_automatically:
         content_verify_task = asyncio.create_task(
             run_content_verify_loop(ingress_queue_service, _ingest_queue_busy)
@@ -566,6 +638,8 @@ app.include_router(episodes_router)
 app.include_router(attention_router)
 app.include_router(activity_router)
 app.include_router(search_router)
+app.include_router(system_status_router)
+app.include_router(export_router)
 app.include_router(ingress_router, prefix="/api/ingress", tags=["Ingress Operations"], dependencies=SIGNED_IN)
 # Unauthenticated like /health — Prometheus pulls metrics and has no session cookie.
 app.include_router(metrics_router)
