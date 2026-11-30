@@ -48,11 +48,11 @@ export default function TapeSettingsTab() {
             <TextField label="Ingest Folder" size="small" fullWidth value={settings?.ingress_folder ?? ''}
               onChange={(e) => update({ ingress_folder: e.target.value })}
               helperText="Local folder where edited files are dropped before classification. Leave blank to always browse manually."
-              placeholder="/ark/media/ingest" />
+              placeholder="/media/ingest" />
             <TextField label="Library folder for tapes" size="small" fullWidth value={settings?.destination_base ?? ''}
               onChange={(e) => update({ destination_base: e.target.value })}
               helperText="Root under which Movies/, TV Shows/, Home Videos/ etc. will be created."
-              placeholder="/ark/media/jellyfin" />
+              placeholder="/media/library" />
           </Stack>
         </Box>
 

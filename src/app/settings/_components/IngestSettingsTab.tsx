@@ -42,7 +42,8 @@ export default function IngestSettingsTab() {
 
   const DEFAULT_DRAFT: Partial<IngressConfig> = {
     defaultIngressPaths: ['/data/media/encoded'],
-    jellyfinDestBase: '/ark/media/jellyfin',
+    // The server always sends its own library folder; no path is assumed here.
+    jellyfinDestBase: '',
     autoAssignThreshold: 80,
     autoOrganizeEnabled: true,
     autoProcessEnabled: true,
@@ -174,7 +175,7 @@ export default function IngestSettingsTab() {
                 value={draft.jellyfinDestBase ?? ''}
                 onChange={(e) => setField('jellyfinDestBase', e.target.value)}
                 helperText="Root path where movies and shows are organized into Jellyfin‑compliant folder structures."
-                placeholder="/ark/media/jellyfin"
+                placeholder="/media/library"
               />
             </Box>
           </Stack>

@@ -51,7 +51,8 @@ export const useTapeIngestStore = create<TapeIngestState>((set, get) => ({
   scanStatus: 'idle',
   scanError: null,
   items: [],
-  destinationBase: '/ark/media/jellyfin',
+  // Filled from the tape settings when the Tape page opens.
+  destinationBase: '',
   applyFfmpeg: false,
   processTaskId: null,
   processStatus: null,
