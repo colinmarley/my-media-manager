@@ -37,7 +37,10 @@ Prometheus (optional) ── scrapes ──► backend :8082/metrics
 The browser never talks to the ripper directly: the frontend's
 `/api/disc-ripper` proxy holds its address (`DISC_RIPPER_URL`), requires a
 session cookie, transcodes previews with ffmpeg and relays the job-log SSE
-stream. Addresses of the other hosts are configuration only (`DISC_RIPPER_URL`,
+stream. Calls between the stack and the ripper carry the shared
+`RIPPER_SERVICE_TOKEN` as a bearer when it is set, in both directions
+(see [../homelab-deploy.md](../homelab-deploy.md#ripper-service-token)).
+Addresses of the other hosts are configuration only (`DISC_RIPPER_URL`,
 `LOCALAI_URL` in the root `.env`); nothing in the code assumes the stack and the
 ripper share a host.
 

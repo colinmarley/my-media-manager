@@ -41,7 +41,7 @@ from api.library_compliance import router as library_compliance_router
 from api.extras import router as extras_router
 from api.tape_ingest import router as tape_ingest_router
 from api.tape_settings import apply_saved_tape_settings, router as tape_settings_router
-from api.mobile_auth import require_any_auth, router as mobile_auth_router
+from api.mobile_auth import require_any_auth, router as mobile_auth_router, warn_if_ripper_routes_open
 from api.media_images import router as media_images_router
 from api.metadata_search import router as metadata_search_router
 from api.cover_scan import router as cover_scan_router
@@ -193,7 +193,8 @@ async def lifespan(app: FastAPI):
     global file_manager, file_watcher_service, ingress_queue_service, auto_matcher_service, assignment_orchestrator, ingress_auto_processor_task, library_compliance_service
     
     logger.info("Starting Media Library Backend")
-    
+    warn_if_ripper_routes_open()
+
     # Initialize core services in dependency order
     file_manager = FileSystemManager()
     library_compliance_service = LibraryComplianceService(

@@ -278,6 +278,15 @@ class LibrarySettings(BaseSettings):
     # disc-ripper-service, for the mobile app's read-only rip status view.
     # Default reaches the host's port 8083 from inside the backend container.
     disc_ripper_url: str = "http://localhost:8083"  # MEDIA_LIBRARY_DISC_RIPPER_URL (compose: DISC_RIPPER_URL)
+    # Shared secret between this app and disc-ripper-service, sent both ways as
+    # "Authorization: Bearer <token>". Set: the ripper-facing routes
+    # (api/mobile_auth.require_ripper_access) take it or a sign-in, and calls to
+    # the ripper carry it. Empty: those routes stay open (a startup warning says so).
+    ripper_service_token: str = Field(
+        default="",
+        validation_alias=AliasChoices("RIPPER_SERVICE_TOKEN", "MEDIA_LIBRARY_RIPPER_SERVICE_TOKEN"),
+        repr=False,
+    )
 
 
     # Tape ingest

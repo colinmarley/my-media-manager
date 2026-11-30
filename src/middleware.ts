@@ -4,8 +4,9 @@ import { safeNextPath } from '@/service/api/apiClient';
 
 // /api/backend stays public: the backend enforces its own session/bearer auth
 // (and the login call itself goes through it). /api/disc-ripper is NOT public:
-// disc-ripper-service has no auth of its own, so the session check here is its
-// only gate. Nothing unauthenticated uses it (the ripper calls the backend
+// the proxy adds the shared RIPPER_SERVICE_TOKEN to every call it makes, so the
+// session check here is what stands between a browser and the ripper (and the
+// only gate while no token is set). Nothing unauthenticated uses it (the ripper calls the backend
 // directly, the mobile app reads rip status via the backend's ripper proxy).
 const PUBLIC_PATHS = ['/login', '/_next', '/favicon.ico', '/api/backend'];
 const CORRELATION_HEADER = 'X-Correlation-ID';

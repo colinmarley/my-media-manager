@@ -71,6 +71,80 @@ describe('/api/disc-ripper proxy', () => {
   });
 });
 
+describe('/api/disc-ripper proxy: RIPPER_SERVICE_TOKEN', () => {
+  const TOKEN = 'test-service-token';
+  const json = () => new Response('[]', { headers: { 'content-type': 'application/json' } });
+  const sentHeaders = (call = 0) => new Headers((fetchMock.mock.calls[call][1] as RequestInit | undefined)?.headers);
+
+  it('sends the token as a bearer when set', async () => {
+    vi.stubEnv('RIPPER_SERVICE_TOKEN', TOKEN);
+    fetchMock.mockResolvedValue(json());
+    await GET(new NextRequest('http://app.test/api/disc-ripper/jobs'));
+    expect(sentHeaders().get('authorization')).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it('sends no authorization when unset or empty', async () => {
+    vi.stubEnv('RIPPER_SERVICE_TOKEN', '');
+    fetchMock.mockResolvedValue(json());
+    await GET(new NextRequest('http://app.test/api/disc-ripper/jobs'));
+    expect(sentHeaders().get('authorization')).toBeNull();
+  });
+
+  it('drops a client authorization header, with or without a token', async () => {
+    fetchMock.mockImplementation(async () => json());
+    const fromBrowser = () => new NextRequest('http://app.test/api/disc-ripper/jobs/start', {
+      method: 'POST',
+      headers: { authorization: 'Bearer from-the-browser', 'content-type': 'application/json' },
+      body: '{}',
+    });
+
+    vi.stubEnv('RIPPER_SERVICE_TOKEN', '');
+    await POST(fromBrowser());
+    expect(sentHeaders(0).get('authorization')).toBeNull();
+    expect(sentHeaders(0).get('content-type')).toBe('application/json');
+
+    vi.stubEnv('RIPPER_SERVICE_TOKEN', TOKEN);
+    await POST(fromBrowser());
+    expect(sentHeaders(1).get('authorization')).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it('reads the token per request, not at module load', async () => {
+    fetchMock.mockImplementation(async () => json());
+    vi.stubEnv('RIPPER_SERVICE_TOKEN', 'first');
+    await GET(new NextRequest('http://app.test/api/disc-ripper/jobs'));
+    vi.stubEnv('RIPPER_SERVICE_TOKEN', 'second');
+    await GET(new NextRequest('http://app.test/api/disc-ripper/jobs'));
+    expect(sentHeaders(0).get('authorization')).toBe('Bearer first');
+    expect(sentHeaders(1).get('authorization')).toBe('Bearer second');
+  });
+
+  it('never returns the token to the browser', async () => {
+    vi.stubEnv('RIPPER_SERVICE_TOKEN', TOKEN);
+    fetchMock.mockResolvedValue(new Response('[]', {
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+    }));
+    const res = await GET(new NextRequest('http://app.test/api/disc-ripper/jobs'));
+    expect(res.headers.get('authorization')).toBeNull();
+    res.headers.forEach((value) => expect(value).not.toContain(TOKEN));
+  });
+
+  it('sends the token on the preview stream fetch', async () => {
+    vi.stubEnv('RIPPER_SERVICE_TOKEN', TOKEN);
+    fetchMock.mockResolvedValue(new Response('nope', { status: 404 }));
+    const res = await GET(new NextRequest('http://app.test/api/disc-ripper/jobs/j1/files/0/stream'));
+    expect(res.status).toBe(404);
+    expect(sentHeaders().get('authorization')).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it('sends the token on the duration probe fetch', async () => {
+    vi.stubEnv('RIPPER_SERVICE_TOKEN', TOKEN);
+    fetchMock.mockResolvedValue(new Response('nope', { status: 404 }));
+    const res = await GET(new NextRequest('http://app.test/api/disc-ripper/jobs/j1/files/0/metadata'));
+    expect(res.status).toBe(404);
+    expect(sentHeaders().get('authorization')).toBe(`Bearer ${TOKEN}`);
+  });
+});
+
 describe('middleware session gate for /api/disc-ripper', () => {
   it('rejects requests without a session cookie with 401', () => {
     const res = middleware(new NextRequest('http://app.test/api/disc-ripper/jobs'));

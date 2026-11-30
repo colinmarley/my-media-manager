@@ -14,8 +14,9 @@ The ripper calls PUT twice per job: once before it moves any file (status
 ``delivering``, so the files are expected when the watcher sees them) and
 once after (``delivered`` / ``partial``). It is idempotent on the job id.
 
-PUT carries no auth, like ``POST /api/catalog/discs`` and ``/link-source``:
-the ripper is a LAN service without a session.
+PUT takes the ripper's credential, like ``POST /api/catalog/discs`` and
+``/link-source`` (api/mobile_auth.require_ripper_access): open while
+RIPPER_SERVICE_TOKEN is unset, the shared service token or a sign-in once set.
 """
 
 import os
@@ -25,7 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.mobile_auth import require_any_auth
+from api.mobile_auth import require_any_auth, require_ripper_access
 from db.database import get_db
 from db.models import DiscRip, DiscRipTitle
 from services import rip_records
@@ -53,7 +54,7 @@ async def import_manifests(db: AsyncSession = Depends(get_db)) -> dict:
     return summary
 
 
-@router.put("/{job_id}")
+@router.put("/{job_id}", dependencies=[Depends(require_ripper_access)])
 async def put_rip(job_id: str, record: RipRecord, request: Request, db: AsyncSession = Depends(get_db)) -> dict:
     if record.job_id != job_id:
         raise HTTPException(status_code=400, detail="job_id in the body does not match the URL")

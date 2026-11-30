@@ -15,13 +15,19 @@ doesn't fit a phone.
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.mobile_auth import require_any_auth
+from api.mobile_auth import require_any_auth, ripper_service_token
 from config.settings import settings
 
 router = APIRouter(prefix="/api/ripper", tags=["Disc Ripper"])
 
 _TIMEOUT = 10.0
 ACTIVE_STATUSES = {"queued", "ripping", "encoding", "delivering"}
+
+
+def ripper_auth_headers() -> dict[str, str]:
+    """The shared service token for calls to the ripper, when one is set."""
+    token = ripper_service_token()
+    return {"Authorization": f"Bearer {token}"} if token else {}
 
 
 def summarize_job(job: dict) -> dict:
@@ -50,7 +56,7 @@ async def list_ripper_jobs(
     catalog_disc_id: str | None = Query(default=None, alias="catalogDiscId"),
 ) -> dict:
     try:
-        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+        async with httpx.AsyncClient(timeout=_TIMEOUT, headers=ripper_auth_headers()) as client:
             response = await client.get(f"{settings.disc_ripper_url.rstrip('/')}/jobs")
             response.raise_for_status()
     except httpx.HTTPError as exc:
