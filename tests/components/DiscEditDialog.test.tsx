@@ -6,7 +6,7 @@ import DiscEditDialog from '../../src/app/discs/_components/DiscEditDialog';
 import { CatalogDisc } from '../../src/types/catalog/Disc.type';
 
 const createDiscMock = vi.fn();
-const updateDiscMock = vi.fn();
+const mergeDiscMock = vi.fn();
 
 const getReleaseMock = vi.fn();
 const createReleaseMock = vi.fn();
@@ -14,7 +14,7 @@ const searchBoxesMock = vi.fn();
 
 vi.mock('../../src/service/catalog/DiscCatalogService', () => ({
   createDisc: (...args: unknown[]) => createDiscMock(...args),
-  updateDisc: (...args: unknown[]) => updateDiscMock(...args),
+  mergeDisc: (...args: unknown[]) => mergeDiscMock(...args),
   getRelease: (...args: unknown[]) => getReleaseMock(...args),
   createRelease: (...args: unknown[]) => createReleaseMock(...args),
   searchBoxes: (...args: unknown[]) => searchBoxesMock(...args),
@@ -44,7 +44,7 @@ const EXISTING_DISC: CatalogDisc = {
 describe('DiscEditDialog', () => {
   beforeEach(() => {
     createDiscMock.mockReset().mockResolvedValue({ id: 'new-disc', title: 'New Disc' });
-    updateDiscMock.mockReset().mockResolvedValue({ id: 'disc-1', title: 'Updated' });
+    mergeDiscMock.mockReset().mockResolvedValue({ id: 'disc-1', title: 'Updated' });
     getReleaseMock.mockReset().mockResolvedValue(null);
     createReleaseMock.mockReset().mockResolvedValue({ id: 'new-box', title: 'New Box' });
     searchBoxesMock.mockReset().mockResolvedValue([]);
@@ -90,7 +90,7 @@ describe('DiscEditDialog', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('calls updateDisc with the disc id on save in edit mode', async () => {
+  it('calls mergeDisc with the disc id on save in edit mode', async () => {
     const onSaved = vi.fn();
     render(<DiscEditDialog open disc={EXISTING_DISC} onClose={vi.fn()} onSaved={onSaved} />);
 
@@ -98,10 +98,34 @@ describe('DiscEditDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
     await waitFor(() => {
-      expect(updateDiscMock).toHaveBeenCalledTimes(1);
+      expect(mergeDiscMock).toHaveBeenCalledTimes(1);
     });
-    expect(updateDiscMock.mock.calls[0][0]).toBe('disc-1');
-    expect(updateDiscMock.mock.calls[0][1]).toMatchObject({ title: 'The Matrix Reloaded' });
+    expect(mergeDiscMock.mock.calls[0][0]).toBe('disc-1');
+    expect(mergeDiscMock.mock.calls[0][1]).toMatchObject({ title: 'The Matrix Reloaded' });
+  });
+
+  it('sends a partial edit: only its own fields, a cleared one as null', async () => {
+    render(<DiscEditDialog open disc={EXISTING_DISC} onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Barcode'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => expect(mergeDiscMock).toHaveBeenCalledTimes(1));
+    const body = mergeDiscMock.mock.calls[0][1];
+    expect(body.barcode).toBeNull();
+    expect(body.regionCode).toBeNull();
+    expect(body.format).toBe('BLURAY');
+    expect(Object.values(body)).not.toContain(undefined);
+    // Nothing the dialog does not edit (photos, "Rip next", the id) is sent.
+    expect(body).not.toHaveProperty('imageFiles');
+    expect(body).not.toHaveProperty('ripQueuedAt');
+    expect(body).not.toHaveProperty('id');
+  });
+
+  it('says plainly when the disc was deleted elsewhere', async () => {
+    mergeDiscMock.mockRejectedValueOnce(new Error('This disc is no longer in the catalog. It may have been deleted elsewhere.'));
+    render(<DiscEditDialog open disc={EXISTING_DISC} onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(await screen.findByText(/no longer in the catalog/)).toBeInTheDocument();
   });
 
   it('does not save a loan returned before it started', async () => {
@@ -114,7 +138,7 @@ describe('DiscEditDialog', () => {
     await waitFor(() => {
       expect(screen.getByText(/can't be before/)).toBeInTheDocument();
     });
-    expect(updateDiscMock).not.toHaveBeenCalled();
+    expect(mergeDiscMock).not.toHaveBeenCalled();
   });
 
   it('saves who the disc is lent to and since when', async () => {
@@ -124,9 +148,9 @@ describe('DiscEditDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
     await waitFor(() => {
-      expect(updateDiscMock).toHaveBeenCalledTimes(1);
+      expect(mergeDiscMock).toHaveBeenCalledTimes(1);
     });
-    expect(updateDiscMock.mock.calls[0][1]).toMatchObject({
+    expect(mergeDiscMock.mock.calls[0][1]).toMatchObject({
       loanedTo: 'Ana', loanedAt: '2026-01-10', returnedAt: null,
     });
   });
@@ -395,8 +419,8 @@ describe('DiscEditDialog', () => {
       expect(screen.getByLabelText('Storage ID')).toHaveValue('');
       fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
-      await waitFor(() => expect(updateDiscMock).toHaveBeenCalledTimes(1));
-      expect(updateDiscMock.mock.calls[0][1]).toMatchObject({ storageType: null, storageId: null });
+      await waitFor(() => expect(mergeDiscMock).toHaveBeenCalledTimes(1));
+      expect(mergeDiscMock.mock.calls[0][1]).toMatchObject({ storageType: null, storageId: null });
     });
 
     it('keeps an older non-MED#### ID unchanged when only the title is edited', async () => {
@@ -405,8 +429,8 @@ describe('DiscEditDialog', () => {
       fireEvent.change(screen.getByLabelText('Title', { exact: false }), { target: { value: 'Aliens' } });
       fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
-      await waitFor(() => expect(updateDiscMock).toHaveBeenCalledTimes(1));
-      expect(updateDiscMock.mock.calls[0][1]).toMatchObject({ title: 'Aliens', storageType: 'Box', storageId: 'Shelf A' });
+      await waitFor(() => expect(mergeDiscMock).toHaveBeenCalledTimes(1));
+      expect(mergeDiscMock.mock.calls[0][1]).toMatchObject({ title: 'Aliens', storageType: 'Box', storageId: 'Shelf A' });
     });
   });
 
@@ -419,8 +443,8 @@ describe('DiscEditDialog', () => {
       render(<DiscEditDialog open disc={BOXED} onClose={() => {}} onSaved={() => {}} />);
       await waitFor(() => expect(boxInput().value).toBe('Burn Notice: Season 1'));
       fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-      await waitFor(() => expect(updateDiscMock).toHaveBeenCalled());
-      expect(updateDiscMock.mock.calls[0][1]).toMatchObject({ setId: 'box-1', isPartOfSet: true });
+      await waitFor(() => expect(mergeDiscMock).toHaveBeenCalled());
+      expect(mergeDiscMock.mock.calls[0][1]).toMatchObject({ setId: 'box-1', isPartOfSet: true });
       expect(createReleaseMock).not.toHaveBeenCalled();
     });
 
@@ -430,8 +454,8 @@ describe('DiscEditDialog', () => {
       fireEvent.change(boxInput(), { target: { value: 'Burn' } });
       fireEvent.click(await screen.findByText('3 discs'));
       fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-      await waitFor(() => expect(updateDiscMock).toHaveBeenCalled());
-      expect(updateDiscMock.mock.calls[0][1]).toMatchObject({ setId: 'box-2', isPartOfSet: true });
+      await waitFor(() => expect(mergeDiscMock).toHaveBeenCalled());
+      expect(mergeDiscMock.mock.calls[0][1]).toMatchObject({ setId: 'box-2', isPartOfSet: true });
       expect(createReleaseMock).not.toHaveBeenCalled();
     });
 
@@ -439,9 +463,9 @@ describe('DiscEditDialog', () => {
       render(<DiscEditDialog open disc={EXISTING_DISC} onClose={() => {}} onSaved={() => {}} />);
       fireEvent.change(boxInput(), { target: { value: 'New Box' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-      await waitFor(() => expect(updateDiscMock).toHaveBeenCalled());
+      await waitFor(() => expect(mergeDiscMock).toHaveBeenCalled());
       expect(createReleaseMock).toHaveBeenCalledWith({ title: 'New Box', packaging: 'box_set', discs: [] });
-      expect(updateDiscMock.mock.calls[0][1]).toMatchObject({ setId: 'new-box', isPartOfSet: true });
+      expect(mergeDiscMock.mock.calls[0][1]).toMatchObject({ setId: 'new-box', isPartOfSet: true });
     });
 
     it('takes the disc out of its box when the field is cleared', async () => {
@@ -450,8 +474,8 @@ describe('DiscEditDialog', () => {
       await waitFor(() => expect(boxInput().value).toBe('Burn Notice: Season 1'));
       fireEvent.change(boxInput(), { target: { value: '' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-      await waitFor(() => expect(updateDiscMock).toHaveBeenCalled());
-      expect(updateDiscMock.mock.calls[0][1]).toMatchObject({ setId: null, isPartOfSet: false });
+      await waitFor(() => expect(mergeDiscMock).toHaveBeenCalled());
+      expect(mergeDiscMock.mock.calls[0][1]).toMatchObject({ setId: null, isPartOfSet: false });
     });
 
     it('does not put a new disc in a box unless one is chosen', async () => {

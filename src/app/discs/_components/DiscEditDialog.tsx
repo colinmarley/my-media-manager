@@ -5,7 +5,8 @@ import {
   Alert, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle,
   FormControl, FormControlLabel, InputLabel, MenuItem, Select, Stack, TextField,
 } from '@mui/material';
-import { createDisc, createRelease, getRelease, updateDisc } from '@/service/catalog/DiscCatalogService';
+import { createDisc, createRelease, getRelease, mergeDisc } from '@/service/catalog/DiscCatalogService';
+import { clearedAsNull } from '@/utils/partialEdit';
 import { lookupUpc, scanCover } from '@/service/catalog/DiscLookupService';
 import { CatalogDisc } from '@/types/catalog/Disc.type';
 import { DiscFormat, DiscCondition, StorageType } from '@/types/catalog/Common.type';
@@ -253,8 +254,6 @@ export default function DiscEditDialog({
       containsSpecialFeatures,
       ...loanPayload(loan),
       ...storageLocationPayload(storageType, storageId, disc?.storageId),
-      // The edit is a full replace: keep the disc on "Rip next" (set from the phone or the list).
-      ...(isEdit && disc?.ripQueuedAt ? { ripQueuedAt: disc.ripQueuedAt } : {}),
     };
     try {
       if (inBox) {
@@ -266,8 +265,10 @@ export default function DiscEditDialog({
         // An explicit null takes the disc out of the box it was in.
         payload.setId = null;
       }
+      // An edit sends only the fields this dialog has (cleared ones as null), so what
+      // only the phone app sets (photos, "Rip next") stays on the record.
       const saved = isEdit
-        ? await updateDisc(disc!.id, payload)
+        ? await mergeDisc(disc!.id, clearedAsNull(payload) as Partial<CatalogDisc>)
         : await createDisc(payload);
       onSaved(saved);
       if (addAnother) {

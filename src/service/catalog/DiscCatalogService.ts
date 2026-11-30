@@ -73,6 +73,10 @@ export async function createDisc(data: Partial<CatalogDisc>): Promise<CatalogDis
   return api.post<CatalogDisc>('/api/catalog/discs', data);
 }
 
+/**
+ * Create or REPLACE the whole record: fields not sent (photos the phone added) are lost.
+ * Editing an existing disc uses `mergeDisc` instead.
+ */
 export async function updateDisc(id: string, data: Partial<CatalogDisc>): Promise<CatalogDisc> {
   return api.put<CatalogDisc>(`/api/catalog/discs/${id}`, { ...data, id });
 }
@@ -81,7 +85,11 @@ export async function deleteDisc(id: string): Promise<void> {
   await api.delete(`/api/catalog/discs/${id}`);
 }
 
-/** Change only the fields given; everything else on the record is kept. */
+/**
+ * Change only the fields given; everything else on the record is kept, and a field sent
+ * as null is cleared. A disc deleted in the meantime is an error ("no longer in the
+ * catalog"), never a new record.
+ */
 export async function mergeDisc(id: string, data: Partial<CatalogDisc>): Promise<CatalogDisc> {
   return api.put<CatalogDisc>(`/api/catalog/discs/${encodeURIComponent(id)}?merge=true`, data);
 }

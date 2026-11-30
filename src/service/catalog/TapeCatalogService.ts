@@ -19,6 +19,7 @@ export async function createTape(data: Partial<CatalogTape>): Promise<CatalogTap
   return api.post<CatalogTape>('/api/catalog/tapes', data);
 }
 
+/** Create or REPLACE the whole record; editing an existing tape uses `mergeTape` instead. */
 export async function updateTape(id: string, data: Partial<CatalogTape>): Promise<CatalogTape> {
   return api.put<CatalogTape>(`/api/catalog/tapes/${id}`, { ...data, id });
 }

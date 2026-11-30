@@ -5,7 +5,8 @@ import {
   Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle,
   FormControl, InputLabel, MenuItem, Select, Stack, TextField,
 } from '@mui/material';
-import { createTape, updateTape } from '@/service/catalog/TapeCatalogService';
+import { createTape, mergeTape } from '@/service/catalog/TapeCatalogService';
+import { clearedAsNull } from '@/utils/partialEdit';
 import { CatalogTape } from '@/types/catalog/Tape.type';
 import { TapeType, TapeBrand, TapeCondition, RecordingSpeed } from '@/types/tape-ingest/TapeIngest.type';
 import { LoanFields, loanFields, loanPayload, validateLoan } from '@/utils/loanUtils';
@@ -87,8 +88,10 @@ export default function TapeEditDialog({
       ...storageLocationPayload(storageType, storageId, tape?.storageId),
     };
     try {
+      // An edit sends only the fields this dialog has (cleared ones as null), so what
+      // only the phone app sets (photos and the like) stays on the record.
       const saved = isEdit
-        ? await updateTape(tape!.id, payload)
+        ? await mergeTape(tape!.id, clearedAsNull(payload) as Partial<CatalogTape>)
         : await createTape(payload);
       onSaved(saved);
       onClose();

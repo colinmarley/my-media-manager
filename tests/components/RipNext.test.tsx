@@ -103,13 +103,14 @@ describe('Rip next in Discs & Tapes', () => {
     expect(JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string)).toEqual({ ripQueuedAt: null });
   });
 
-  it('keeps the flag when a disc is edited (the edit dialog replaces the record)', async () => {
+  it('keeps the flag when a disc is edited (the edit is partial and does not touch it)', async () => {
     const fetchMock = mockFetch({ id: 'old', title: 'Heat' });
     render(<DiscEditDialog open disc={DISCS[1]} onClose={vi.fn()} onSaved={vi.fn()} />);
     fireEvent.click(screen.getByText('Save Changes'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const put = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PUT');
-    expect(JSON.parse((put![1] as RequestInit).body as string).ripQueuedAt).toBe('2026-11-01T10:00:00Z');
+    expect(put![0]).toBe('/api/backend/api/catalog/discs/old?merge=true');
+    expect(JSON.parse((put![1] as RequestInit).body as string)).not.toHaveProperty('ripQueuedAt');
   });
 });
 

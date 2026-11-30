@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.mobile_auth import require_any_auth
 from db.database import get_db
 from db.models import GenericDataStore
+from services import deleted_records
 
 router = APIRouter(prefix="/api/wishlist", tags=["Wishlist"])
 
@@ -109,10 +110,19 @@ async def update_wishlist_item(item_id: str, body: WishlistItemIn, db: AsyncSess
 
 @router.delete("/{item_id}", dependencies=[Depends(require_any_auth)])
 async def delete_wishlist_item(item_id: str, db: AsyncSession = Depends(get_db)) -> dict:
+    row = (await db.execute(
+        select(GenericDataStore).where(GenericDataStore.collection == COLLECTION, GenericDataStore.id == item_id)
+    )).scalars().first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Wishlist item not found")
+    # Kept on the Activity page (Deleted) so it can be restored.
+    deleted_records.record_document(db, deleted_records.KIND_WISHLIST, row)
     result = await db.execute(
         delete(GenericDataStore).where(GenericDataStore.collection == COLLECTION, GenericDataStore.id == item_id)
     )
-    await db.commit()
     if result.rowcount == 0:
+        # Gone in between: not committed, so no snapshot is kept either.
+        await db.rollback()
         raise HTTPException(status_code=404, detail="Wishlist item not found")
+    await db.commit()
     return {"deleted": item_id}
