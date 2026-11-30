@@ -1,5 +1,16 @@
 import { create } from 'zustand';
-import { api } from '@/service/api/apiClient';
+import { api, type ApiError } from '@/service/api/apiClient';
+
+const DEFAULT_WAIT_MESSAGE = 'Too many wrong passphrases. Wait a few minutes and try again.';
+
+function waitMessage(body: string): string {
+  try {
+    const detail = JSON.parse(body)?.detail;
+    return typeof detail === 'string' && detail ? detail : DEFAULT_WAIT_MESSAGE;
+  } catch {
+    return DEFAULT_WAIT_MESSAGE;
+  }
+}
 
 interface AuthState {
   authenticated: boolean;
@@ -34,7 +45,10 @@ const useAuthenticationStore = create<AuthState>((set) => ({
       set({ authenticated: true });
     } catch (err: any) {
       const message = String(err?.message || 'Sign in failed');
-      if (message.includes('API error 401')) {
+      if ((err as ApiError | undefined)?.status === 429) {
+        // The backend says how long to wait after too many wrong passphrases.
+        set({ error: waitMessage(String((err as ApiError).body ?? '')) });
+      } else if (message.includes('API error 401')) {
         set({ error: 'Incorrect passphrase. Please try again.' });
       } else if (message.toLowerCase().includes('timed out')) {
         set({ error: 'Login timed out. Backend may be starting up; try again in a few seconds.' });

@@ -113,6 +113,26 @@ describe('useAuthenticationStore', () => {
       expect(useAuthenticationStore.getState().loading).toBe(false);
     });
 
+    it('shows how long to wait after too many wrong passphrases', async () => {
+      const tooMany = Object.assign(new Error('API error 429: {"detail":"Too many wrong passphrases. Try again in 5 minutes."}'), {
+        status: 429,
+        body: '{"detail":"Too many wrong passphrases. Try again in 5 minutes."}',
+      });
+      vi.mocked(api.post).mockRejectedValueOnce(tooMany);
+
+      await expect(useAuthenticationStore.getState().login('wrong')).rejects.toThrow('API error 429');
+
+      expect(useAuthenticationStore.getState().error).toBe('Too many wrong passphrases. Try again in 5 minutes.');
+    });
+
+    it('falls back to a plain wait message when the 429 has no detail', async () => {
+      vi.mocked(api.post).mockRejectedValueOnce(Object.assign(new Error('API error 429: '), { status: 429, body: '' }));
+
+      await expect(useAuthenticationStore.getState().login('wrong')).rejects.toThrow();
+
+      expect(useAuthenticationStore.getState().error).toMatch(/Wait a few minutes/);
+    });
+
     it('calls POST /auth/login with the password', async () => {
       vi.mocked(api.post).mockResolvedValueOnce({});
 
