@@ -1,9 +1,17 @@
+import logging
 from typing import Any
 
 from homelab_logging import setup_logging, get_logger
 from homelab_logging.config import LoggingConfig
 
 setup_logging(LoggingConfig(project="my-media-manager", service="backend"))
+
+# httpx logs every request at INFO with its full URL, and the TMDB and OMDb
+# keys travel in the query string. Keep those lines out of the log; warnings
+# and errors from the HTTP client still come through.
+QUIET_HTTP_LOGGERS = ("httpx", "httpcore")
+for _name in QUIET_HTTP_LOGGERS:
+    logging.getLogger(_name).setLevel(logging.WARNING)
 
 logger = get_logger(__name__)
 
