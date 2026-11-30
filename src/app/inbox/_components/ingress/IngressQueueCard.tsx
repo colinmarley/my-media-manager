@@ -7,6 +7,7 @@ import {
   Card,
   CardContent,
   Checkbox,
+  FormControlLabel,
   Paper,
   Table,
   TableBody,
@@ -23,6 +24,14 @@ import type {
 } from '@/service/ingress/IngressAutomationService';
 import { QUEUE_ROWS_PER_PAGE_OPTIONS } from '@/service/ingress/ingressQueueModel';
 import IngressQueueTableRow from './IngressQueueTableRow';
+import IngressQueueItemCard from './IngressQueueItemCard';
+import usePhoneLayout from '@/hooks/shell/usePhoneLayout';
+
+/** Under 600 px the pagination toolbar wraps instead of pushing the page sideways. */
+export const PHONE_PAGINATION_SX = {
+  '& .MuiTablePagination-toolbar': { flexWrap: 'wrap', pl: { xs: 1, sm: 2 } },
+  '& .MuiTablePagination-spacer': { display: { xs: 'none', sm: 'block' } },
+} as const;
 
 type Props = {
   working: boolean;
@@ -85,7 +94,9 @@ const IngressQueueCard: React.FC<Props> = ({
   emptyMessage,
   focusedIndex = -1,
   onFocusRow,
-}) => (
+}) => {
+  const phone = usePhoneLayout();
+  return (
   <Card>
     <CardContent>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 2 }}>
@@ -165,6 +176,49 @@ const IngressQueueCard: React.FC<Props> = ({
         </Box>
       </Box>
       {toolbar}
+      {phone ? (
+        <Paper variant="outlined">
+          <Box sx={{ px: 1, py: 0.5, borderBottom: 1, borderColor: 'divider' }}>
+            <FormControlLabel
+              control={(
+                <Checkbox
+                  size="small"
+                  indeterminate={selectedVisibleCount > 0 && selectedVisibleCount < selectableVisibleItems.length}
+                  checked={selectableVisibleItems.length > 0 && selectedVisibleCount === selectableVisibleItems.length}
+                  disabled={selectableVisibleItems.length === 0}
+                  onChange={onToggleSelectAllVisible}
+                  inputProps={{ 'aria-label': 'Select all files' }}
+                />
+              )}
+              label={<Typography variant="body2">Select all on this page</Typography>}
+            />
+          </Box>
+          {visibleQueueItems.length === 0 ? (
+            <Typography variant="body2" color="text.secondary" sx={{ p: 1.5 }}>
+              {emptyMessage ?? 'No files are waiting. New files show up here when they land in the ingest folder.'}
+            </Typography>
+          ) : (
+            <Box component="ul" aria-label="Files" sx={{ m: 0, p: 0 }}>
+              {visibleQueueItems.map((item, index) => (
+                <IngressQueueItemCard
+                  key={item.id}
+                  item={item}
+                  focused={index === focusedIndex}
+                  onFocusRow={onFocusRow ? () => onFocusRow(index) : undefined}
+                  selected={selectedQueueItemIds.includes(item.id)}
+                  working={working}
+                  onToggleSelection={onToggleItemSelection}
+                  onRetry={onRetry}
+                  onAssign={onOpenAssignDialog}
+                  onMarkDone={onMarkDone}
+                  onMarkFailed={onMarkFailed}
+                  onReclassify={onReclassify}
+                />
+              ))}
+            </Box>
+          )}
+        </Paper>
+      ) : (
       <TableContainer component={Paper} variant="outlined">
         <Table size="small">
           <TableHead>
@@ -215,6 +269,7 @@ const IngressQueueCard: React.FC<Props> = ({
           </TableBody>
         </Table>
       </TableContainer>
+      )}
       <TablePagination
         component="div"
         count={filteredQueueItemsCount}
@@ -226,9 +281,11 @@ const IngressQueueCard: React.FC<Props> = ({
           setQueuePage(0);
         }}
         rowsPerPageOptions={QUEUE_ROWS_PER_PAGE_OPTIONS}
+        sx={PHONE_PAGINATION_SX}
       />
     </CardContent>
   </Card>
-);
+  );
+};
 
 export default IngressQueueCard;

@@ -12,7 +12,11 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import useDiscs from '@/hooks/catalog/useDiscs';
 import useTapes from '@/hooks/catalog/useTapes';
-import { deleteDisc } from '@/service/catalog/DiscCatalogService';
+import { deleteDisc, setRipQueued } from '@/service/catalog/DiscCatalogService';
+import { useNotify } from '@/context/NotificationContext';
+import usePhoneLayout from '@/hooks/shell/usePhoneLayout';
+import { PHONE_PAGINATION_SX } from '@/app/inbox/_components/ingress/IngressQueueCard';
+import { DiscCards, PhoneSortBar, RipNextButton, TapeCards } from './_components/PhysicalMediaCards';
 import { deleteTape } from '@/service/catalog/TapeCatalogService';
 import { CatalogDisc } from '@/types/catalog/Disc.type';
 import { CatalogTape } from '@/types/catalog/Tape.type';
@@ -56,6 +60,15 @@ const TAPE_COLUMNS: Record<TapeColumn, (tape: CatalogTape) => SortValue> = {
   location: locationSortValue,
 };
 
+const DISC_SORT_OPTIONS: Array<{ key: DiscColumn; label: string }> = [
+  { key: 'title', label: 'Title' }, { key: 'format', label: 'Format' }, { key: 'condition', label: 'Condition' },
+  { key: 'region', label: 'Region' }, { key: 'location', label: 'Location' },
+];
+const TAPE_SORT_OPTIONS: Array<{ key: TapeColumn; label: string }> = [
+  { key: 'title', label: 'Title' }, { key: 'type', label: 'Type' }, { key: 'label', label: 'Label' },
+  { key: 'brand', label: 'Brand' }, { key: 'condition', label: 'Condition' }, { key: 'location', label: 'Location' },
+];
+
 type SortState<K extends string> = { sortKey: K; direction: 'asc' | 'desc'; toggleSort: (key: K) => void };
 
 function SortableHead<K extends string>({ label, column, state }: { label: string; column: K; state: SortState<K> }) {
@@ -83,11 +96,14 @@ function ListPagination({ total, page, perPage, onPage, onPerPage }: {
       onRowsPerPageChange={(event) => onPerPage(parseInt(event.target.value, 10))}
       rowsPerPageOptions={TABLE_PAGE_SIZE_OPTIONS}
       labelRowsPerPage="Per page"
+      sx={PHONE_PAGINATION_SX}
     />
   );
 }
 
 export default function PhysicalMediaPage() {
+  const phone = usePhoneLayout();
+  const notify = useNotify();
   const [tab, setTab] = useState<'discs' | 'tapes' | 'sets'>('discs');
   const [needsRippingOnly, setNeedsRippingOnly] = useState(false);
   const { discs: allDiscs, loading: discsLoading, error: discsError, refetch: refetchDiscs } = useDiscs();
@@ -128,6 +144,22 @@ export default function PhysicalMediaPage() {
   const [editingDisc, setEditingDisc] = useState<CatalogDisc | null>(null);
   const [deletingDisc, setDeletingDisc] = useState<CatalogDisc | null>(null);
 
+  // "Rip next" (ripQueuedAt): a partial update, so nothing else on the record is overwritten.
+  const [ripBusyId, setRipBusyId] = useState<string | null>(null);
+  const toggleRipNext = async (disc: CatalogDisc) => {
+    const queue = !disc.ripQueuedAt;
+    setRipBusyId(disc.id);
+    try {
+      await setRipQueued(disc.id, queue);
+      notify(queue ? `Added "${disc.title}" to Rip next` : `Took "${disc.title}" off Rip next`, 'success');
+      await refetchDiscs();
+    } catch (e: unknown) {
+      notify(e instanceof Error ? e.message : 'Could not change Rip next', 'error');
+    } finally {
+      setRipBusyId(null);
+    }
+  };
+
   const [tapeDialogOpen, setTapeDialogOpen] = useState(false);
   const [editingTape, setEditingTape] = useState<CatalogTape | null>(null);
   const [deletingTape, setDeletingTape] = useState<CatalogTape | null>(null);
@@ -139,14 +171,17 @@ export default function PhysicalMediaPage() {
         subtitle={PAGE_PURPOSE.discs}
       />
 
-      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
-        <Tabs value={tab} onChange={(_, v) => setTab(v)}>
+      <Stack
+        direction="row" justifyContent="space-between" alignItems="center" useFlexGap flexWrap="wrap" rowGap={1}
+        sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
+      >
+        <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={{ maxWidth: '100%' }}>
           <Tab label={`Discs (${allDiscs.length})`} value="discs" />
           <Tab label={`Tapes (${allTapes.length})`} value="tapes" />
           <Tab label="Box sets & files" value="sets" />
         </Tabs>
         {tab !== 'sets' && (
-        <Stack direction="row" spacing={2} alignItems="center">
+        <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap" alignItems="center" sx={{ pb: { xs: 1, sm: 0 } }}>
           <FormControl size="small" sx={{ minWidth: 180 }}>
             <InputLabel id="location-filter-label">Location</InputLabel>
             <Select
@@ -204,7 +239,24 @@ export default function PhysicalMediaPage() {
               {emptyNote('discs', allDiscs.length, 'No discs match these filters.')}
             </Typography>
           ))}
-          {discs.length > 0 && (
+          {discs.length > 0 && phone && (
+            <>
+              <PhoneSortBar options={DISC_SORT_OPTIONS} sortKey={discList.sortKey} direction={discList.direction} onSort={discList.toggleSort} />
+              <DiscCards
+                discs={discList.pageItems}
+                ripBusyId={ripBusyId}
+                onEdit={(disc) => { setEditingDisc(disc); setDiscDialogOpen(true); }}
+                onDelete={setDeletingDisc}
+                onToggleRipNext={(disc) => void toggleRipNext(disc)}
+                onReturned={() => refetchDiscs()}
+              />
+              <ListPagination
+                total={discList.total} page={discList.page} perPage={discList.perPage}
+                onPage={discList.setPage} onPerPage={discList.setPerPage}
+              />
+            </>
+          )}
+          {discs.length > 0 && !phone && (
             <TableContainer component={Paper} variant="outlined">
               <Table size="small">
                 <TableHead>
@@ -237,13 +289,17 @@ export default function PhysicalMediaPage() {
                           {!disc.linkedFileCount && (
                             <Chip label="Unripped" size="small" color="warning" variant="outlined" />
                           )}
+                          {disc.ripQueuedAt && (
+                            <Chip label="Rip next" size="small" color="primary" variant="outlined" />
+                          )}
                           {disc.containsSpecialFeatures && (
                             <Chip label="has extras" size="small" color="info" variant="outlined" />
                           )}
                           <LoanChip item={disc} kind="discs" onReturned={() => refetchDiscs()} />
                         </Stack>
                       </TableCell>
-                      <TableCell align="right">
+                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                        <RipNextButton disc={disc} busy={ripBusyId === disc.id} onToggle={(d) => void toggleRipNext(d)} />
                         <Tooltip title="Edit">
                           <IconButton size="small" onClick={() => { setEditingDisc(disc); setDiscDialogOpen(true); }}>
                             <EditIcon fontSize="small" />
@@ -283,7 +339,22 @@ export default function PhysicalMediaPage() {
               {emptyNote('tapes', allTapes.length, 'No tapes match these filters.')}
             </Typography>
           ))}
-          {tapes.length > 0 && (
+          {tapes.length > 0 && phone && (
+            <>
+              <PhoneSortBar options={TAPE_SORT_OPTIONS} sortKey={tapeList.sortKey} direction={tapeList.direction} onSort={tapeList.toggleSort} />
+              <TapeCards
+                tapes={tapeList.pageItems}
+                onEdit={(tape) => { setEditingTape(tape); setTapeDialogOpen(true); }}
+                onDelete={setDeletingTape}
+                onReturned={() => refetchTapes()}
+              />
+              <ListPagination
+                total={tapeList.total} page={tapeList.page} perPage={tapeList.perPage}
+                onPage={tapeList.setPage} onPerPage={tapeList.setPerPage}
+              />
+            </>
+          )}
+          {tapes.length > 0 && !phone && (
             <TableContainer component={Paper} variant="outlined">
               <Table size="small">
                 <TableHead>

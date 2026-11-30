@@ -42,6 +42,8 @@ export interface CatalogDisc extends AuditFields {
   loanedTo?: string | null;
   loanedAt?: string | null;
   returnedAt?: string | null;
+  // "Rip next" queue, kept in raw_data (no column): set by the phone or Discs & Tapes, ISO time it was queued.
+  ripQueuedAt?: string | null;
 }
 
 /** The thing that was bought: one box or case, holding one or more discs. */

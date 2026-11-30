@@ -347,7 +347,10 @@ def test_needs_review_merges_reasons_per_file():
     f2 = items["needs_review:media_file:f2"]
     assert f2["reasons"] == ["extra_unconfirmed"] and f2["severity"] == "low" and f2["dismissible"] is True
     f3 = items["needs_review:media_file:f3"]
-    assert f3["reasons"] == ["duplicate_main_feature", "moved_elsewhere"] and f3["severity"] == "high"
+    # The duplicate main feature is listed under possible_duplicate now.
+    assert f3["reasons"] == ["moved_elsewhere"] and f3["severity"] == "medium"
+    [duplicate] = svc.build_possible_duplicate(inputs)
+    assert duplicate["id"] == "possible_duplicate:finding:d1" and duplicate["mediaId"] == "m1"
 
 
 def test_missing_and_unprobed():
@@ -433,7 +436,8 @@ def test_non_dismissible_items_ignore_dismissals():
 def test_summary_total_excludes_unripped_unprobed_and_name_check():
     items = [{"kind": k} for k in ("needs_rename", "needs_rename", "unprobed", "unripped_disc", "missing_file")]
     summary = svc.summarize(items, T0)
-    assert summary["counts"] == {"needs_assignment": 0, "needs_rename": 2, "needs_review": 0, "missing_file": 1,
+    assert summary["counts"] == {"needs_assignment": 0, "needs_rename": 2, "needs_review": 0, "possible_duplicate": 0,
+                                 "missing_file": 1,
                                  "no_disc_link": 0, "missing_episodes": 0, "name_check": 0, "unprobed": 1,
                                  "upgrade_candidate": 0, "unripped_disc": 1}
     assert summary["total"] == 3 and summary["generatedAt"] == T0.isoformat()

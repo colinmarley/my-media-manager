@@ -8,6 +8,7 @@ import { KeyboardDoubleArrowLeft, KeyboardDoubleArrowRight, VideoLibraryOutlined
 import useShellStore from '@/store/useShellStore';
 import useRipperStatus from '@/hooks/shell/useRipperStatus';
 import useAttentionSummary from '@/hooks/attention/useAttentionSummary';
+import useTapeCaptureVisible, { TAPE_NAV_ID } from '@/hooks/shell/useTapeCaptureVisible';
 import { accent, borders, layout, surfaces, text } from '@/theme/tokens';
 import NavSection, { type NavIndicator } from './NavSection';
 import TopBar from './TopBar';
@@ -134,7 +135,9 @@ export default function AppShell({ children, badges }: AppShellProps) {
   const { collapsed, mobileOpen, toggleCollapsed, setMobileOpen, hydrate, pageName } = useShellStore();
   // On the Rip page the failures on screen count as seen, which clears the red dot.
   const ripper = useRipperStatus(true, pathname === '/rip' || Boolean(pathname?.startsWith('/rip/')));
-  const groups = useMemo(() => getNavGroups(), []);
+  // "Capture a tape" shows once tape capture is set up or in use; /tape works by URL regardless.
+  const tapeVisible = useTapeCaptureVisible(pathname);
+  const groups = useMemo(() => getNavGroups(undefined, tapeVisible ? [] : [TAPE_NAV_ID]), [tapeVisible]);
   const indicators = useMemo(() => ({ 'rip-disc': ripper }), [ripper]);
   // Hidden at 0, while loading, and on a server without the To-Do list (total stays 0).
   const attention = useAttentionSummary();

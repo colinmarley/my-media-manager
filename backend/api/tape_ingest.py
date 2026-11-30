@@ -2,6 +2,7 @@
 Tape Ingest API
 ===============
 Endpoints for the VHS / VHS-C / Mini DV digitization workflow:
+  GET  /availability        — whether tape capture is set up or in use
   GET  /scan-roots          — candidate source directories on this machine
   POST /scan                — scan a directory for video files (ffprobe metadata)
   GET  /thumbnail           — generate a JPEG thumbnail for a video file
@@ -41,6 +42,28 @@ _service = TapeIngestService()
 async def list_scan_roots():
     """Return candidate source directories (ingress folder + allowed_base_paths that exist)."""
     return _service.list_scan_roots()
+
+
+# ---------------------------------------------------------------------------
+# Is tape capture set up?
+# ---------------------------------------------------------------------------
+
+@router.get("/availability")
+async def tape_capture_availability(db: AsyncSession = Depends(get_db)) -> Dict[str, bool]:
+    """Whether tape capture is in use: a tape ingest folder is set, or a tape
+    or a tape session exists. The web sidebar shows "Capture a tape" only then;
+    the page itself always works."""
+    from db.models import Tape
+
+    folder_set = bool((settings.tape_ingest_ingress_folder or "").strip())
+    has_tapes = (await db.execute(select(Tape.id).limit(1))).first() is not None
+    has_sessions = (await db.execute(select(TapeSession.id).limit(1))).first() is not None
+    return {
+        "inUse": folder_set or has_tapes or has_sessions,
+        "folderSet": folder_set,
+        "hasTapes": has_tapes,
+        "hasSessions": has_sessions,
+    }
 
 
 # ---------------------------------------------------------------------------

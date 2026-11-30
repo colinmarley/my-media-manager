@@ -14,6 +14,7 @@ import DiscScanStep from './_components/DiscScanStep';
 import ConfigureStep from './_components/ConfigureStep';
 import MonitorStep from './_components/MonitorStep';
 import ResultsStep from './_components/ResultsStep';
+import RipNextList from './_components/RipNextList';
 import { RIPPER_UNREACHABLE_MESSAGE, ripperErrorMessage } from './_components/discRipperUtils';
 import { useNotify } from '@/context/NotificationContext';
 
@@ -92,7 +93,10 @@ export default function DiscRipperPage() {
         </Alert>
       )}
 
-      <Stepper nonLinear activeStep={activeStep} sx={{ mb: 4 }}>
+      <RipNextList />
+
+      {/* On a phone the four steps are wider than the screen: scroll the steps, not the page. */}
+      <Stepper nonLinear activeStep={activeStep} sx={{ mb: 4, overflowX: 'auto', pb: 0.5 }}>
         {STEPS.map((label, i) => (
           <Step
             key={label}

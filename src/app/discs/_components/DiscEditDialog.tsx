@@ -32,11 +32,17 @@ function asFormat(value?: string | null): DiscFormat | undefined {
 export default function DiscEditDialog({
   open,
   disc,
+  initial,
+  allowAddAnother = true,
   onClose,
   onSaved,
 }: {
   open: boolean;
   disc?: CatalogDisc | null;
+  /** For a new disc: the fields it starts with (the wishlist's "I bought it"). */
+  initial?: Partial<CatalogDisc> | null;
+  /** Offer "Save & add another" for a new disc. */
+  allowAddAnother?: boolean;
   onClose: () => void;
   onSaved: (disc: CatalogDisc) => void;
 }) {
@@ -84,7 +90,7 @@ export default function DiscEditDialog({
   };
 
   // Per-disc fields; format and condition carry over between "add another" entries.
-  const resetPerDiscFields = (from?: CatalogDisc | null) => {
+  const resetPerDiscFields = (from?: Partial<CatalogDisc> | null) => {
     setTitle(from?.title ?? '');
     setBarcode(from?.barcode ?? '');
     setRegionCode(from?.regionCode ?? '');
@@ -102,11 +108,12 @@ export default function DiscEditDialog({
 
   useEffect(() => {
     if (!open) return;
-    resetPerDiscFields(disc);
-    setFormat(disc?.format ?? '');
-    setCondition(disc?.condition ?? '');
-    setStorageType(disc?.storageType ?? '');
-    setStorageId(disc?.storageId ?? '');
+    const start = disc ?? initial ?? null;
+    resetPerDiscFields(start);
+    setFormat(start?.format ?? '');
+    setCondition(start?.condition ?? '');
+    setStorageType(start?.storageType ?? '');
+    setStorageId(start?.storageId ?? '');
     setStorageError('');
     setError('');
     setInfo('');
@@ -125,7 +132,7 @@ export default function DiscEditDialog({
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, disc]);
+  }, [open, disc, initial]);
 
   const setters: Record<SuggestionKey, (v: string) => void> = {
     title: setTitle,
@@ -246,6 +253,8 @@ export default function DiscEditDialog({
       containsSpecialFeatures,
       ...loanPayload(loan),
       ...storageLocationPayload(storageType, storageId, disc?.storageId),
+      // The edit is a full replace: keep the disc on "Rip next" (set from the phone or the list).
+      ...(isEdit && disc?.ripQueuedAt ? { ripQueuedAt: disc.ripQueuedAt } : {}),
     };
     try {
       if (inBox) {
@@ -373,7 +382,7 @@ export default function DiscEditDialog({
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={saving}>Cancel</Button>
-        {!isEdit && (
+        {!isEdit && allowAddAnother && (
           <Button onClick={() => handleSave(true)} disabled={saving}>Save &amp; add another</Button>
         )}
         <Button variant="contained" onClick={() => handleSave()} disabled={saving || boxLoading}>

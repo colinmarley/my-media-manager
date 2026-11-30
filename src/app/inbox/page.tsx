@@ -80,6 +80,8 @@ function InboxPage() {
         <ToggleButtonGroup
           exclusive size="small" value={view} aria-label="Which files are listed, and how"
           onChange={(_, next: InboxView | null) => changeView(next)}
+          // Under 600 px the three choices wrap instead of pushing the page sideways.
+          sx={{ flexWrap: 'wrap', maxWidth: '100%', justifyContent: 'flex-end' }}
         >
           <ToggleButton value="list"><ViewListOutlined fontSize="small" sx={{ mr: 0.75 }} />One list</ToggleButton>
           <ToggleButton value="folders"><FolderOutlined fontSize="small" sx={{ mr: 0.75 }} />Group by folder</ToggleButton>

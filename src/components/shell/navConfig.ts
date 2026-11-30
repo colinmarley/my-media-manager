@@ -92,9 +92,11 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-/** The sidebar groups, without any that are empty. */
-export function getNavGroups(groups: NavGroup[] = NAV_GROUPS): NavGroup[] {
-  return groups.filter((group) => group.items.length > 0);
+/** The sidebar groups, without any that are empty, and without the items in `hidden`. */
+export function getNavGroups(groups: NavGroup[] = NAV_GROUPS, hidden: readonly string[] = []): NavGroup[] {
+  return groups
+    .map((group) => (hidden.length ? { ...group, items: group.items.filter((item) => !hidden.includes(item.id)) } : group))
+    .filter((group) => group.items.length > 0);
 }
 
 function pathOf(href: string): string {

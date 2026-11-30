@@ -8,6 +8,7 @@ export type AttentionKind =
   | 'needs_assignment'
   | 'needs_rename'
   | 'needs_review'
+  | 'possible_duplicate'
   | 'missing_file'
   | 'no_disc_link'
   | 'missing_episodes'
@@ -66,6 +67,8 @@ export interface AttentionItem {
   queue: AttentionQueueInfo | null;
   /** missing_episodes only: the seasons with gaps that still count. */
   seasons: AttentionSeasonGap[] | null;
+  /** possible_duplicate disc items only: the discs that look like copies, oldest entry first. Older servers omit it. */
+  discIds?: string[] | null;
 }
 
 export interface AttentionSeasonGap {

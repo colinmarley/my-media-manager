@@ -13,3 +13,10 @@ export function focusedRowSx(focused: boolean) {
     }
     : {};
 }
+
+/** The same look for a list row shown as a card (phone width): the accent bar on the card's left edge. */
+export function focusedCardSx(focused: boolean) {
+  return focused
+    ? { bgcolor: accent.tint, boxShadow: `inset 3px 0 0 ${accent.main}`, scrollMarginBlock: '64px' }
+    : {};
+}

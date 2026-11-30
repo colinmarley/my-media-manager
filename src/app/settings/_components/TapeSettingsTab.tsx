@@ -2,7 +2,9 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Divider, FormControl, FormLabel, MenuItem, Select, Slider, Stack, TextField, Typography } from '@mui/material';
 import { Save as SaveIcon } from '@mui/icons-material';
+import Link from 'next/link';
 import TapeIngestService from '@/service/tape-ingest/TapeIngestService';
+import { refreshTapeCaptureVisible } from '@/hooks/shell/useTapeCaptureVisible';
 import { TapeIngestSettings } from '@/types/tape-ingest/TapeIngest.type';
 
 const FFMPEG_PRESETS = ['ultrafast','superfast','veryfast','faster','fast','medium','slow','slower','veryslow'];
@@ -25,7 +27,7 @@ export default function TapeSettingsTab() {
   const handleSave = async () => {
     if (!settings) return;
     setSaving(true); setError(null); setSaved(false);
-    try { await TapeIngestService.saveSettings(settings); setSaved(true); setTimeout(() => setSaved(false), 3000); }
+    try { await TapeIngestService.saveSettings(settings); setSaved(true); setTimeout(() => setSaved(false), 3000); void refreshTapeCaptureVisible(); }
     catch { setError('Failed to save settings.'); }
     finally { setSaving(false); }
   };
@@ -36,6 +38,10 @@ export default function TapeSettingsTab() {
     <Box sx={{ maxWidth: 600 }}>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
         Configure default paths and encoding quality for tape ingest.
+      </Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }} data-testid="tape-capture-turn-on">
+        Turn on tape capture: set the ingest folder below and save, and Capture a tape appears in the sidebar
+        (it also appears once a tape is catalogued). You can always <Link href="/tape">open Capture a tape</Link> directly.
       </Typography>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
