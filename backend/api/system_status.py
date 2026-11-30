@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, Request
 
 from api.mobile_auth import require_any_auth
 from config.settings import settings
-from services import connection_checks, episode_sync
+from services import connection_checks, episode_sync, tmdb_backfill
 from services.job_status import count_summary, define_standard_jobs, job_status
 
 router = APIRouter(prefix="/api/system", tags=["System status"], dependencies=[Depends(require_any_auth)])
@@ -88,9 +88,39 @@ def episodes_job(status: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "id": "episode_fetch",
         "label": "Fetch episodes for all series",
-        "description": "Runs in the background when started from Settings > Episodes.",
+        "description": "Runs in the background when started from Settings > Metadata.",
         "enabled": episode_sync.tmdb_configured(),
         "note": None if episode_sync.tmdb_configured() else "Needs a TMDB key on the server",
+        "running": state == "running",
+        "lastStartedAt": status.get("startedAt"),
+        "lastFinishedAt": status.get("finishedAt"),
+        "result": result,
+        "summary": summary,
+        "lastError": error,
+        "lastErrorAt": status.get("finishedAt") if error else None,
+    }
+
+
+def tmdb_backfill_job(status: Dict[str, Any]) -> Dict[str, Any]:
+    """The "Fill in missing TMDB IDs" run (Settings > Metadata) as a job row."""
+    state = status.get("state")
+    result = {"done": "ok", "failed": "failed", "stopped": "stopped"}.get(state)
+    summary = None
+    if state in ("done", "failed", "running", "stopped"):
+        summary = (
+            f"{status.get('done', 0)} of {status.get('total', 0)} titles: "
+            f"{status.get('filled', 0) + status.get('copied', 0)} filled in, "
+            f"{status.get('undecided', 0) + status.get('notFound', 0)} left for you, "
+            f"{status.get('failed', 0)} failed"
+        )
+    error = status.get("error")
+    configured = episode_sync.tmdb_configured()
+    return {
+        "id": "tmdb_backfill",
+        "label": "Fill in missing TMDB IDs",
+        "description": "Runs in the background when started from Settings > Metadata.",
+        "enabled": configured,
+        "note": None if configured else "Needs a TMDB key on the server",
         "running": state == "running",
         "lastStartedAt": status.get("startedAt"),
         "lastFinishedAt": status.get("finishedAt"),
@@ -108,4 +138,5 @@ async def get_jobs(request: Request) -> Dict[str, List[Dict[str, Any]]]:
     inventory = getattr(request.app.state, "library_inventory_service", None)
     jobs.append(inventory_job(inventory.status() if inventory is not None else None))
     jobs.append(episodes_job(episode_sync.runner.status()))
+    jobs.append(tmdb_backfill_job(tmdb_backfill.runner.status()))
     return {"jobs": jobs}
