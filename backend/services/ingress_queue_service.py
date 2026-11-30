@@ -454,10 +454,10 @@ class IngressQueueService:
                     return declaration
                 # Ingest folders are named "Title (Year) [imdbid-tt...]": the brackets must not be
                 # read as a glob character class.
-                manifests = [
-                    path for path in glob.glob(os.path.join(glob.escape(source_root), rip_records.MANIFEST_GLOB))
-                    if path not in self._rip_manifests_seen
-                ]
+                found = await asyncio.to_thread(
+                    glob.glob, os.path.join(glob.escape(source_root), rip_records.MANIFEST_GLOB)
+                )
+                manifests = [path for path in found if path not in self._rip_manifests_seen]
                 if not manifests:
                     return None
                 self._rip_manifests_seen.update(manifests)
@@ -649,8 +649,10 @@ class IngressQueueService:
                 )
                 return candidate
 
+            # Everything below that reads the NAS (MediaInfo, folder listings) or calls OMDb/TMDB runs in a
+            # worker thread: on the event loop it stalled every request while a file was matched.
             if candidate.media_duration_ms is None:
-                candidate.media_duration_ms = _get_file_duration(candidate.file_path)
+                candidate.media_duration_ms = await asyncio.to_thread(_get_file_duration, candidate.file_path)
 
             source_root = self._resolve_source_root(candidate)
             context_folder_name = os.path.basename(source_root.rstrip(os.sep)) or os.path.basename(os.path.dirname(candidate.file_path))
@@ -667,7 +669,7 @@ class IngressQueueService:
             if hold_reason:
                 parsed_info[HOLD_REASON_KEY] = hold_reason
 
-            inferred_media_type = self._infer_source_media_type(source_root)
+            inferred_media_type = await asyncio.to_thread(self._infer_source_media_type, source_root)
             if inferred_media_type == "episode":
                 parsed_info["media_type"] = "episode"
             # What the ripper declared this file to be (title ids, episode, feature or extra) beats
@@ -693,7 +695,7 @@ class IngressQueueService:
             # rip is matched as a set: series from the folder, episodes from
             # track order and durations. Such a mapping is a guess, so it is
             # always held for review with the proposal pre-filled.
-            track_result = self._match_track_set(candidate, parsed_info)
+            track_result = await asyncio.to_thread(self._match_track_set, candidate, parsed_info)
             force_review_reason: Optional[str] = None
             if track_result is not None:
                 match_result, parsed_info["track_mapping"], force_review_reason = track_result
@@ -701,8 +703,8 @@ class IngressQueueService:
                 parsed_info.pop("track_mapping", None)
                 # The matcher compares the file duration with the provider runtime;
                 # it is passed alongside, not stored in parsed_info.
-                match_result = self._run_matcher(
-                    {**parsed_info, "media_duration_ms": candidate.media_duration_ms}
+                match_result = await asyncio.to_thread(
+                    self._run_matcher, {**parsed_info, "media_duration_ms": candidate.media_duration_ms}
                 )
             # A held file is matched (so the proposal is pre-filled) but never
             # auto-assigned: the same forced-review path as a track-set guess.
@@ -1227,9 +1229,9 @@ class IngressQueueService:
 
         for member in members:
             if member.media_duration_ms is None:
-                member.media_duration_ms = _get_file_duration(member.file_path)
+                member.media_duration_ms = await asyncio.to_thread(_get_file_duration, member.file_path)
 
-        main_exists, _, main_duration_ms, _ = self._scan_movie_folder_state(best_match)
+        main_exists, _, main_duration_ms, _ = await asyncio.to_thread(self._scan_movie_folder_state, best_match)
         group = [
             {
                 "id": member.id,
@@ -3066,8 +3068,9 @@ class IngressQueueService:
         # destination and organizing the file.
         self._organizing_ids.add(item.id)
         try:
-            self._repair_missing_source_path(item)
-            self._prime_organization_hints_for_item(item)
+            # Both read the NAS (the item's folder, the destination folder, MediaInfo): off the loop.
+            await asyncio.to_thread(self._repair_missing_source_path, item)
+            await asyncio.to_thread(self._prime_organization_hints_for_item, item)
             queue_payload = item.to_dict()
             queue_payload["manual_assignment"] = bool(manual_action)
             return await self.assignment_orchestrator.auto_assign(
@@ -4054,6 +4057,10 @@ class IngressQueueService:
         return moved_count
 
     async def _finalize_source_folder(self, item: IngressQueueItem) -> None:
+        """``_finalize_source_folder_sync`` in a worker thread: it walks and moves files on the NAS."""
+        await asyncio.to_thread(self._finalize_source_folder_sync, item)
+
+    def _finalize_source_folder_sync(self, item: IngressQueueItem) -> None:
         """Clean up source folder after successful organization.
 
         Behavior:

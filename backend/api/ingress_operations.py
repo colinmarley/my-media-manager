@@ -4,6 +4,7 @@ Provides endpoints for controlling the file watcher and processing queue used
 by the automated encoded-media ingress pipeline.
 """
 
+import asyncio
 import time
 from typing import Any, Dict, List, Optional
 import os
@@ -888,7 +889,9 @@ async def manual_assign_ingress_item(
             "Type": "series" if payload.mediaType in ("episode", "series") else "movie",
         }
 
-    raw_data = metadata_enrichment_service.enrich_payload(
+    # Blocking OMDb/TMDB requests: in a worker thread, not on the event loop.
+    raw_data = await asyncio.to_thread(
+        metadata_enrichment_service.enrich_payload,
         source=payload.source,
         media_type=payload.mediaType,
         title=payload.title,
