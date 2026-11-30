@@ -19,7 +19,7 @@ from typing import Any
 
 from db.database import get_db
 from db.models import Movie, Series, Disc, DiscSet, DiscMediaLink, Loan, Tape, TapeMediaLink, MediaFile, ReleaseContent
-from api.mobile_auth import require_any_auth
+from api.mobile_auth import require_any_auth, require_ripper_access, require_sign_in_once_ripper_token_set
 from services.catalog_stats import RECENT_DAYS_DEFAULT, build_catalog_stats
 from config.settings import settings
 from services import loans as loan_service
@@ -751,7 +751,7 @@ async def list_discs(db: AsyncSession = Depends(get_db)) -> list[dict]:
     ]
 
 
-@router.get("/discs/search")
+@router.get("/discs/search", dependencies=[Depends(require_ripper_access)])
 async def search_discs(
     title: str | None = Query(default=None),
     barcode: str | None = Query(default=None),
@@ -779,7 +779,7 @@ async def search_discs(
     return [_row_to_dict(row) for row in result.scalars().all()]
 
 
-@router.post("/discs")
+@router.post("/discs", dependencies=[Depends(require_ripper_access)])
 async def create_disc(
     body: dict[str, Any],
     check_duplicates: bool = Query(default=False),
@@ -790,13 +790,10 @@ async def create_disc(
     (which requires the caller to supply an id, awkward for service-to-service
     creation from disc-ripper-service), this is a plain create.
 
-    Deliberately NOT behind require_any_auth: this endpoint's primary caller
-    is disc-ripper-service (a trusted LAN service with no browser session or
-    mobile token), and this codebase has no service-to-service auth
-    mechanism (API keys, etc.) to build on. This matches the existing trust
-    model of the read endpoints (GET /discs, GET /discs/{id} are also
-    unauthenticated) rather than the require_any_auth pattern used for
-    browser/mobile-driven mutations (PUT/DELETE).
+    Not behind require_any_auth: this endpoint's primary caller is
+    disc-ripper-service, which has no browser session or mobile token.
+    require_ripper_access keeps it open while RIPPER_SERVICE_TOKEN is unset
+    and, once it is set, takes the shared service token or any sign-in.
     """
     if check_duplicates and not body.get("allowDuplicateBarcode"):
         await _reject_duplicate_barcode(Disc, body, db)
@@ -814,7 +811,7 @@ async def create_disc(
     return await _with_loan(db, "disc", row)
 
 
-@router.get("/discs/{disc_id}")
+@router.get("/discs/{disc_id}", dependencies=[Depends(require_ripper_access)])
 async def get_disc(disc_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     result = await db.execute(select(Disc).where(Disc.id == disc_id))
     row = result.scalar_one_or_none()
@@ -1107,16 +1104,17 @@ async def search_tapes(
     return [_row_to_dict(row) for row in result.scalars().all()]
 
 
-@router.post("/tapes")
+@router.post("/tapes", dependencies=[Depends(require_sign_in_once_ripper_token_set)])
 async def create_tape(
     body: dict[str, Any],
     check_duplicates: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """
-    Create a new tape record with a server-generated id. Deliberately NOT
-    behind require_any_auth — matches the discs endpoints' trust model
-    (see create_disc's docstring).
+    Create a new tape record with a server-generated id. Open while
+    RIPPER_SERVICE_TOKEN is unset, like POST /discs; once it is set, a web
+    session or phone token. disc-ripper-service does not create tapes, so
+    the service token does not open this one.
     """
     if check_duplicates and not body.get("allowDuplicateBarcode"):
         await _reject_duplicate_barcode(Tape, body, db)
@@ -1334,7 +1332,7 @@ async def discs_and_tapes_for_media(db: AsyncSession, media_type: str, media_id:
 # Source Media Linking
 # ---------------------------------------------------------------------------
 
-@router.post("/link-source")
+@router.post("/link-source", dependencies=[Depends(require_ripper_access)])
 async def link_source_media(body: dict[str, Any], db: AsyncSession = Depends(get_db)) -> dict:
     """
     Link delivered file paths to the disc/tape they were ripped/digitized from.
