@@ -1,5 +1,15 @@
+import { readFileSync } from 'node:fs';
+
+// Shown in the top bar's menu. A build can pass its own (a release tag, say); else package.json's.
+const appVersion = process.env.NEXT_PUBLIC_APP_VERSION
+  || JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
+  || '';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  env: {
+    NEXT_PUBLIC_APP_VERSION: appVersion,
+  },
   output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
   serverExternalPackages: ['pino'],
   eslint: {

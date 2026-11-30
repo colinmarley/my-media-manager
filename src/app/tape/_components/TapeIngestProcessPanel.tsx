@@ -47,7 +47,8 @@ export default function TapeIngestProcessPanel() {
 
       <TextField label="Library folder for tapes" size="small" fullWidth value={destinationBase}
         onChange={(e) => setDestinationBase(e.target.value)} sx={{ mb: 2 }}
-        helperText="Base path under which Movies/, TV Shows/, Home Videos/ etc. will be created" />
+        placeholder="/media/library"
+        helperText={destinationBase.trim() ? "Base path under which Movies/, TV Shows/, Home Videos/ etc. will be created" : "Enter the library folder (or set it in Settings > Tape) before processing."} />
 
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
         <FormControlLabel control={
@@ -61,7 +62,7 @@ export default function TapeIngestProcessPanel() {
       </Stack>
 
       <Button variant="contained" size="large" startIcon={<ProcessIcon />} onClick={processAll}
-        disabled={processableCount === 0 || isRunning}>
+        disabled={processableCount === 0 || isRunning || !destinationBase.trim()}>
         {isRunning ? 'Processing…' : 'Process All'}
       </Button>
 

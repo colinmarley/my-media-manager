@@ -436,7 +436,7 @@ export default function DiskReassignDialog({
           {isFolderMode ? <FolderOpenIcon color="warning" /> : <DriveFileMoveIcon color="warning" />}
           <Box>
             <Typography variant="h6">
-              {isFolderMode ? 'Reassign Folder to Different Title' : 'Reassign File to Different Title'}
+              Move files to another title
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
               {sourceLabel || sourcePath}

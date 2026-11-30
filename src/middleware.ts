@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { safeNextPath } from '@/service/api/apiClient';
 
 // /api/backend stays public: the backend enforces its own session/bearer auth
 // (and the login call itself goes through it). /api/disc-ripper is NOT public:
@@ -22,7 +23,8 @@ export function middleware(request: NextRequest) {
   // (Cookie presence doesn't guarantee the session is still valid server-side, but
   // that's handled by the API calls within the dashboard itself.)
   if (sessionCookie && (pathname === '/' || pathname === '/login')) {
-    const response = NextResponse.redirect(new URL('/dashboard', request.url));
+    const next = pathname === '/login' ? safeNextPath(request.nextUrl.searchParams.get('next')) : null;
+    const response = NextResponse.redirect(new URL(next ?? '/dashboard', request.url));
     response.headers.set(CORRELATION_HEADER, correlationId);
     return response;
   }
@@ -42,7 +44,11 @@ export function middleware(request: NextRequest) {
     return response;
   }
   if (!sessionCookie) {
-    const response = NextResponse.redirect(new URL('/login', request.url));
+    // Remember the page so signing in returns to it (the root is the dashboard anyway).
+    const next = pathname === '/' ? null : safeNextPath(`${pathname}${request.nextUrl.search}`);
+    const loginUrl = new URL('/login', request.url);
+    if (next) loginUrl.searchParams.set('next', next);
+    const response = NextResponse.redirect(loginUrl);
     response.headers.set(CORRELATION_HEADER, correlationId);
     return response;
   }

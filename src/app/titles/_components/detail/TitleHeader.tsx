@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 
 import PageHeader from '@/components/ui/PageHeader';
 import StatTile from '@/components/ui/StatTile';
+import useShellPageName from '@/hooks/shell/useShellPageName';
 import { PLACEHOLDER_POSTER } from '@/service/library/mediaDetailModel';
 import { borders } from '@/theme/tokens';
 import { MediaFileSummary } from '@/types/library/MediaFile.type';
@@ -92,6 +93,9 @@ const TitleHeader = ({
   actions,
   attentionBanner,
 }: Props) => {
+  // The top bar reads "Titles / <this title>" rather than "Titles" twice.
+  useShellPageName(media ? media.title || 'Untitled' : null);
+
   if (loading && !media) {
     return (
       <Stack direction="row" spacing={2} sx={{ mb: 3 }} aria-busy="true" aria-label="Loading title">

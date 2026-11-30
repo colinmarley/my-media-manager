@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Chip, CircularProgress, LinearProgress, Paper, Stack, Typography } from '@mui/material';
-import { api } from '@/service/api/apiClient';
+import { api, apiErrorStatus } from '@/service/api/apiClient';
 
 // Shape returned by the backend's read-only ripper proxy (GET /api/ripper/jobs).
 interface RipperJobSummary {
@@ -48,7 +48,7 @@ export default function DiscRipStatusPanel({ discId }: { discId: string }) {
         if (cancelled) return;
         const message = e instanceof Error ? e.message : 'Unknown error';
         // The proxy answers 503 when the ripper service isn't running.
-        setState(message.startsWith('API error 503') ? { kind: 'unavailable' } : { kind: 'error', message });
+        setState(apiErrorStatus(e) === 503 ? { kind: 'unavailable' } : { kind: 'error', message });
       });
     return () => { cancelled = true; };
   }, [discId]);

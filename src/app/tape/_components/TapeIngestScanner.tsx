@@ -7,7 +7,7 @@ import TapeIngestService from '@/service/tape-ingest/TapeIngestService';
 import { TapeType } from '@/types/tape-ingest/TapeIngest.type';
 
 export default function TapeIngestScanner() {
-  const { sourcePath, tapeType, scanStatus, scanError, items, setSourcePath, setTapeType, scan } = useTapeIngestStore();
+  const { sourcePath, tapeType, scanStatus, scanError, items, setSourcePath, setTapeType, scan, destinationBase, setDestinationBase } = useTapeIngestStore();
   const [scanRoots, setScanRoots] = useState<string[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerPath, setPickerPath] = useState('');
@@ -19,6 +19,8 @@ export default function TapeIngestScanner() {
     TapeIngestService.listScanRoots().then(setScanRoots).catch(() => {});
     TapeIngestService.getSettings().then((s) => {
       if (s.ingress_folder && !sourcePath) setSourcePath(s.ingress_folder);
+      // The library folder comes from Settings > Tape (the server's default when unset there).
+      if (s.destination_base && !destinationBase) setDestinationBase(s.destination_base);
     }).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -60,7 +62,7 @@ export default function TapeIngestScanner() {
                 {scanRoots.map((r) => <MenuItem key={r} value={r}>{r}</MenuItem>)}
               </Select>
             )}
-            <TextField size="small" placeholder="/ark/media/ingest" value={sourcePath} onChange={(e) => setSourcePath(e.target.value)} sx={{ flex: 1 }} />
+            <TextField size="small" placeholder="/media/ingest" value={sourcePath} onChange={(e) => setSourcePath(e.target.value)} sx={{ flex: 1 }} />
             <Button variant="outlined" size="small" onClick={openPicker}>Browse</Button>
           </Stack>
         </FormControl>

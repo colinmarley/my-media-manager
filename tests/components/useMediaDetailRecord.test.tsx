@@ -96,7 +96,7 @@ describe('useMediaDetailRecord', () => {
 
     const { result } = renderHook(() => useMediaDetailRecord({ mediaTypeFromRoute: 'movie', mediaIdFromRoute: 'movie-1' }));
 
-    await waitFor(() => expect(result.current.error).toMatch(/API error 500/));
+    await waitFor(() => expect(result.current.error).toBe('boom'));
     expect(urls(fetchMock).some((u) => u.endsWith('/api/catalog/movies'))).toBe(false);
 
     fail = false;

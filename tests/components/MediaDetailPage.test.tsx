@@ -234,7 +234,7 @@ describe('LibraryMediaDetailPage', () => {
     stubFetch((url) => (url.endsWith('/detail') && fail ? json({ detail: 'boom' }, 500) : undefined));
     render(<LibraryMediaDetailPage />);
 
-    expect(await screen.findByText(/Unable to load this title: API error 500/)).toBeInTheDocument();
+    expect(await screen.findByText(/Unable to load this title: boom/)).toBeInTheDocument();
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 

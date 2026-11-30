@@ -23,15 +23,16 @@ interface ActiveNav {
   activeId: string | null;
   section: string | null;
   title: string;
+  href: string | null;
 }
 
 function resolveActive(groups: NavGroup[], pathname: string | null, view: string | null): ActiveNav {
   const activeId = findActiveNavItem(groups, pathname, view);
   for (const group of groups) {
     const item = group.items.find((i) => i.id === activeId);
-    if (item) return { activeId, section: group.label ?? null, title: item.label };
+    if (item) return { activeId, section: group.label ?? null, title: item.label, href: item.href };
   }
-  return { activeId: null, section: null, title: 'Media Manager' };
+  return { activeId: null, section: null, title: 'Media Manager', href: null };
 }
 
 /** Reads `?view=`; must sit under <Suspense> (Next requires it for useSearchParams). */
@@ -130,8 +131,9 @@ export default function AppShell({ children, badges }: AppShellProps) {
   // Desktop-first: assume a wide screen during SSR so desktop never flashes the mobile layout.
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'), { defaultMatches: true });
   const pathname = usePathname();
-  const { collapsed, mobileOpen, toggleCollapsed, setMobileOpen, hydrate } = useShellStore();
-  const ripper = useRipperStatus();
+  const { collapsed, mobileOpen, toggleCollapsed, setMobileOpen, hydrate, pageName } = useShellStore();
+  // On the Rip page the failures on screen count as seen, which clears the red dot.
+  const ripper = useRipperStatus(true, pathname === '/rip' || Boolean(pathname?.startsWith('/rip/')));
   const groups = useMemo(() => getNavGroups(), []);
   const indicators = useMemo(() => ({ 'rip-disc': ripper }), [ripper]);
   // Hidden at 0, while loading, and on a server without the To-Do list (total stays 0).
@@ -203,10 +205,13 @@ export default function AppShell({ children, badges }: AppShellProps) {
         <ViewAware>
           {(view) => {
             const active = resolveActive(groups, pathname, view);
+            // On a detail page (a title, say): "Titles / Alien", the first part linking back.
+            const crumb = pageName && active.href && pathname !== active.href.split('?')[0] ? pageName : null;
             return (
               <TopBar
-                section={active.section}
-                title={active.title}
+                section={crumb ? active.title : active.section}
+                sectionHref={crumb ? active.href : null}
+                title={crumb ?? active.title}
                 showMenuButton={!isDesktop}
                 onOpenMenu={() => setMobileOpen(true)}
               />
