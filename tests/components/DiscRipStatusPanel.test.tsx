@@ -6,7 +6,8 @@ import DiscRipStatusPanel from '@/app/discs/_components/DiscRipStatusPanel';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn() }));
 
-vi.mock('@/service/api/apiClient', () => ({
+vi.mock('@/service/api/apiClient', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/api/apiClient')>()),
   api: { get: mocks.get },
 }));
 
@@ -61,6 +62,14 @@ describe('DiscRipStatusPanel', () => {
 
   it('shows a ripper-unavailable message on 503', async () => {
     mocks.get.mockRejectedValue(new Error('API error 503: {"detail":"Disc ripper is not reachable."}'));
+    render(<DiscRipStatusPanel discId="disc-1" />);
+
+    expect(await screen.findByText(/disc ripper is unavailable/i)).toBeInTheDocument();
+  });
+
+  it('shows the ripper-unavailable message for an ApiError 503 (its message is readable text now)', async () => {
+    const { ApiError } = await import('@/service/api/apiClient');
+    mocks.get.mockRejectedValue(new ApiError(503, '{"detail":"Disc ripper is not reachable."}'));
     render(<DiscRipStatusPanel discId="disc-1" />);
 
     expect(await screen.findByText(/disc ripper is unavailable/i)).toBeInTheDocument();

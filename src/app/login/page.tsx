@@ -7,6 +7,13 @@ import { VideoLibraryOutlined } from '@mui/icons-material';
 import { accent, borders, radii, shadows, surfaces } from '@/theme/tokens';
 import useAuthenticationStore from '@/store/useAuthenticationStore';
 import { useDocumentTitle } from '@/components/ui/PageHeader';
+import { safeNextPath } from '@/service/api/apiClient';
+
+/** The page to open after signing in: `?next=` when it is a path on this site, else the dashboard. */
+function afterSignIn(): string {
+  if (typeof window === 'undefined') return '/dashboard';
+  return safeNextPath(new URLSearchParams(window.location.search).get('next')) ?? '/dashboard';
+}
 
 export default function LoginPage() {
   useDocumentTitle('Sign in');
@@ -16,10 +23,10 @@ export default function LoginPage() {
   const { login, loading, error, authenticated } = useAuthenticationStore();
   const router = useRouter();
 
-  // If the session is already valid (e.g. user navigated back to /login), go straight to the dashboard.
+  // If the session is already valid (e.g. user navigated back to /login), go straight on.
   useEffect(() => {
     if (authenticated) {
-      router.replace('/dashboard');
+      router.replace(afterSignIn());
     }
   }, [authenticated, router]);
 
@@ -52,7 +59,7 @@ export default function LoginPage() {
       // Next's client router cache holds a stale "redirect to /login" entry
       // for them from before this login. router.push would reuse that stale
       // entry and never leave /login despite a valid session cookie.
-      window.location.assign('/dashboard');
+      window.location.assign(afterSignIn());
     } catch {
       // error is already in store
     }

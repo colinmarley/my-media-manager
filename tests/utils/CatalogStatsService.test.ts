@@ -80,6 +80,6 @@ describe('CatalogStatsService (QA probes)', () => {
   it('rejects instead of returning zeroes when the endpoint fails', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(mockResponse({ detail: 'nope' }, 500));
 
-    await expect(getCatalogStats()).rejects.toThrow('API error 500');
+    await expect(getCatalogStats()).rejects.toThrow('nope');
   });
 });
