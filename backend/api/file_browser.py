@@ -582,8 +582,14 @@ async def _sync_media_file_index(
             )
             if row is not None:
                 relocated.append(row)
+        before = {row.series_id for row in relocated if row.series_id}
         if imdb_id and relocated:
             await _link_rows_by_imdb(db, relocated, media_type, imdb_id)
+        touched = before | {row.series_id for row in relocated if row.series_id}
+        if touched:
+            # Stored episode file flags; best effort, never raises.
+            from services import episode_sync
+            await episode_sync.refresh_series_files(db, touched)
         await db.commit()
     except Exception as exc:  # pylint: disable=broad-except
         logger.warning("Could not update media_files after a library move; the next scan heals it", error=str(exc))

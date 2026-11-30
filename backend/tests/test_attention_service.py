@@ -434,7 +434,8 @@ def test_summary_total_excludes_unripped_unprobed_and_name_check():
     items = [{"kind": k} for k in ("needs_rename", "needs_rename", "unprobed", "unripped_disc", "missing_file")]
     summary = svc.summarize(items, T0)
     assert summary["counts"] == {"needs_assignment": 0, "needs_rename": 2, "needs_review": 0, "missing_file": 1,
-                                 "no_disc_link": 0, "name_check": 0, "unprobed": 1, "unripped_disc": 1}
+                                 "no_disc_link": 0, "missing_episodes": 0, "name_check": 0, "unprobed": 1,
+                                 "upgrade_candidate": 0, "unripped_disc": 1}
     assert summary["total"] == 3 and summary["generatedAt"] == T0.isoformat()
 
 
