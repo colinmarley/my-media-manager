@@ -1478,3 +1478,32 @@ async def update_ingress_config(
         "data": runtime_config,
         "timestamp": str(int(time.time())),
     }
+
+
+@router.get("/retention/preview")
+async def preview_ingress_retention(
+    completedDays: Optional[int] = Query(default=None, ge=0),
+    ignoredDays: Optional[int] = Query(default=None, ge=0),
+    dismissedDays: Optional[int] = Query(default=None, ge=0),
+    goneDays: Optional[int] = Query(default=None, ge=0),
+    historyDays: Optional[int] = Query(default=None, ge=0),
+):
+    """How many rows a retention pass would delete, with the configured windows or the ones given.
+
+    Nothing is deleted. The closed-row targets are counted as if
+    MEDIA_LIBRARY_RETENTION_CLOSED_QUEUE_ENABLED were on, so the counts show what turning it
+    on (or a shorter window) would remove. A closed-row window (ignored, dismissed, gone) of 0
+    leaves that state alone.
+    """
+    from db.database import AsyncSessionLocal
+    from services.retention_service import retention_preview
+
+    data = await retention_preview(
+        AsyncSessionLocal,
+        completed_queue_days=completedDays,
+        ignored_queue_days=ignoredDays,
+        dismissed_queue_days=dismissedDays,
+        gone_queue_days=goneDays,
+        history_days=historyDays,
+    )
+    return {"success": True, "data": data, "timestamp": str(int(time.time()))}

@@ -592,6 +592,9 @@ class IngressQueueItem(Base):
     created_at        = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at        = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
+    # Listings, the missing-file sweep and retention all filter by status (migration e59b1c2d3f4a).
+    __table_args__ = (sa.Index("ix_ingress_queue_status", "status"),)
+
 
 class IngestOperation(Base):
     """One filesystem step of executing a queue item's plan (redesign 6.3 / 6.7).
