@@ -20,8 +20,8 @@ function BlockedHelp() {
 }
 
 /**
- * Settings > Notifications: the browser's own notifications, per browser. They only work while
- * Media Manager is open in a tab (there is no background push).
+ * Settings > Notifications: the browser's own notifications, per browser. They work while
+ * Media Manager is open in a tab, also in the background (there is no push once it is closed).
  */
 export default function NotificationsSection() {
   const { prefs, hydrate, setEnabled, setKind } = useNotificationPrefsStore();
@@ -71,8 +71,9 @@ export default function NotificationsSection() {
       <Typography variant="h5" component="h2">Browser notifications</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, maxWidth: '72ch' }}>
         Media Manager can tell you when a rip finishes, when new files wait in the Inbox, or when a background
-        job fails, even while you are on another page. Only while Media Manager is open in a tab: closing the tab
-        stops them. These switches are kept in this browser only.
+        job fails, even while you are on another page or another tab (in the background it checks about once a
+        minute). Only while Media Manager is open in a tab: closing the tab stops them. These switches are kept
+        in this browser only.
       </Typography>
 
       {unsupported ? (

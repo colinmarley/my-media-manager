@@ -7,7 +7,10 @@ import {
   INBOX_BATCH_MAX_MS,
   detectJobNotices,
   detectRipNotices,
+  HIDDEN_POLL_MS,
+  NOTIFICATION_POLL_MS,
   needsServerPoll,
+  pollDue,
   parseAnnounced,
   parsePrefs,
   rememberAnnounced,
@@ -231,5 +234,20 @@ describe('announced log', () => {
     expect(parseAnnounced('[1]')).toEqual({});
     expect(parseAnnounced('{')).toEqual({});
     expect(parseAnnounced(null)).toEqual({});
+  });
+});
+
+describe('pollDue', () => {
+  it('checks on every tick while the tab is visible', () => {
+    expect(pollDue(false, null, 0)).toBe(true);
+    expect(pollDue(false, 0, NOTIFICATION_POLL_MS)).toBe(true);
+  });
+
+  it('checks about once a minute while hidden, starting at once', () => {
+    expect(pollDue(true, null, 5)).toBe(true);
+    expect(pollDue(true, 0, NOTIFICATION_POLL_MS)).toBe(false);
+    expect(pollDue(true, 0, HIDDEN_POLL_MS)).toBe(true);
+    // A background timer firing slightly early still counts.
+    expect(pollDue(true, 0, HIDDEN_POLL_MS - 1_000)).toBe(true);
   });
 });

@@ -14,6 +14,8 @@
  *     INBOX_BATCH_MAX_MS of steady arrivals).
  *   - A background job is announced when a failure appears that the baseline did not have
  *     (each failure is told apart by its time).
+ *   - The watcher checks every 30 s while the tab is visible and about once a minute while it is
+ *     hidden (pollDue), so events are announced in a background tab too.
  *   - Every announced event is remembered by key (kept in the browser), so a reload or a second
  *     tab does not announce it again.
  */
@@ -260,4 +262,21 @@ export function rememberAnnounced(log: AnnouncedLog, keys: string[], now: number
 /** Whether any source needs the shell's light queue/jobs poll. */
 export function needsServerPoll(prefs: NotificationPrefs): boolean {
   return prefs.enabled && (prefs.kinds.inbox || prefs.kinds.jobs);
+}
+
+// ---------------------------------------------------------------------------
+// how often the watcher checks
+// ---------------------------------------------------------------------------
+
+/** The watcher's tick, and its pace while the tab is visible. */
+export const NOTIFICATION_POLL_MS = 30_000;
+/** Its slower pace while the tab is in the background. */
+export const HIDDEN_POLL_MS = 60_000;
+/** Timers in a background tab fire a little late or early; a tick this close counts. */
+const TICK_SLACK_MS = 2_000;
+
+/** Whether a check is due now: every tick while visible, about once a minute while hidden. */
+export function pollDue(hidden: boolean, lastRunAt: number | null, now: number): boolean {
+  if (!hidden || lastRunAt === null) return true;
+  return now - lastRunAt >= HIDDEN_POLL_MS - TICK_SLACK_MS;
 }

@@ -16,6 +16,9 @@ vi.mock('@/service/system/SystemStatusService', async (importOriginal) => {
   return { ...actual, getBackgroundJobs: system.getBackgroundJobs };
 });
 
+const ripper = vi.hoisted(() => ({ listJobs: vi.fn() }));
+vi.mock('@/service/disc-ripper/DiscRipperService', () => ({ DiscRipperService: ripper }));
+
 import NotificationWatcher, { NOTIFICATION_POLL_MS } from '@/components/shell/NotificationWatcher';
 import { publishRipperJobs, resetRipperJobsStore } from '@/store/useRipperJobsStore';
 import { resetNotificationPrefsStore } from '@/store/useNotificationPrefsStore';
@@ -63,6 +66,7 @@ describe('NotificationWatcher', () => {
     resetRipperJobsStore();
     ingress.getQueueStatus.mockReset().mockResolvedValue(queue(0));
     system.getBackgroundJobs.mockReset().mockResolvedValue([]);
+    ripper.listJobs.mockReset().mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -78,6 +82,7 @@ describe('NotificationWatcher', () => {
     expect(shown).toHaveLength(0);
     expect(ingress.getQueueStatus).not.toHaveBeenCalled();
     expect(system.getBackgroundJobs).not.toHaveBeenCalled();
+    expect(ripper.listJobs).not.toHaveBeenCalled();
   });
 
   it('does nothing without the browser\'s permission', async () => {
@@ -154,18 +159,70 @@ describe('NotificationWatcher', () => {
     expect(push).toHaveBeenCalledWith('/inbox');
   });
 
-  it('skips the poll while the tab is hidden', async () => {
-    enable({ rips: false, inbox: true, jobs: false });
+  it('keeps checking slowly in a background tab, and announces what happens there', async () => {
+    enable();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    ripper.listJobs
+      .mockResolvedValueOnce([rip('a', 'ripping')])
+      .mockResolvedValue([rip('a', 'done', 't2')]);
+    ingress.getQueueStatus.mockResolvedValueOnce(queue(1)).mockResolvedValueOnce(queue(3)).mockResolvedValue(queue(3));
+
+    render(<NotificationWatcher />);
+    await flush(); // first hidden check: the baselines
+    expect(ripper.listJobs).toHaveBeenCalledTimes(1);
+    expect(ingress.getQueueStatus).toHaveBeenCalledTimes(1);
+    expect(shown).toHaveLength(0);
+
+    // Hidden, a 30 s tick is skipped: about once a minute only.
+    await act(async () => { await vi.advanceTimersByTimeAsync(NOTIFICATION_POLL_MS); });
+    expect(ripper.listJobs).toHaveBeenCalledTimes(1);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(NOTIFICATION_POLL_MS); });
+    expect(ripper.listJobs).toHaveBeenCalledTimes(2);
+    expect(shown.map((n) => n.title)).toEqual(['Rip finished']);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(NOTIFICATION_POLL_MS * 2); });
+    expect(shown.map((n) => n.title)).toEqual(['Rip finished', 'New files in the Inbox']);
+    expect(shown[1].options.body).toBe('2 new files need review.');
+    visibility.mockRestore();
+  });
+
+  it('polls nothing in a background tab while notifications are off', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     render(<NotificationWatcher />);
-    await act(async () => { await vi.advanceTimersByTimeAsync(NOTIFICATION_POLL_MS * 3); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(NOTIFICATION_POLL_MS * 6); });
+    expect(ripper.listJobs).not.toHaveBeenCalled();
     expect(ingress.getQueueStatus).not.toHaveBeenCalled();
     expect(system.getBackgroundJobs).not.toHaveBeenCalled();
+    visibility.mockRestore();
+  });
 
-    visibility.mockReturnValue('visible');
+  it('carries the baseline from a visible tab into a background one: no repeat, nothing missed', async () => {
+    enable({ rips: true, inbox: false, jobs: false });
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    render(<NotificationWatcher />);
+    // Visible: the sidebar's poll feeds it; the watcher does not read the ripper itself.
+    act(() => publishRipperJobs([rip('old', 'done'), rip('a', 'ripping'), rip('b', 'ripping')]));
+    act(() => publishRipperJobs([rip('old', 'done'), rip('a', 'done', 't2'), rip('b', 'ripping')]));
     await act(async () => { await vi.advanceTimersByTimeAsync(NOTIFICATION_POLL_MS); });
-    expect(ingress.getQueueStatus).toHaveBeenCalledTimes(1);
-    expect(system.getBackgroundJobs).not.toHaveBeenCalled();
+    expect(ripper.listJobs).not.toHaveBeenCalled();
+    expect(shown.map((n) => n.options.tag)).toEqual(['rip:a:done:t2']);
+
+    // Hidden: the same jobs come back, then b fails.
+    visibility.mockReturnValue('hidden');
+    ripper.listJobs
+      .mockResolvedValueOnce([rip('old', 'done'), rip('a', 'done', 't2'), rip('b', 'ripping')])
+      .mockResolvedValue([rip('old', 'done'), rip('a', 'done', 't2'), rip('b', 'failed', 't3')]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(NOTIFICATION_POLL_MS); });
+    expect(ripper.listJobs).toHaveBeenCalledTimes(1);
+    expect(shown).toHaveLength(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(NOTIFICATION_POLL_MS * 2); });
+    expect(shown.map((n) => n.options.tag)).toEqual(['rip:a:done:t2', 'rip:b:failed:t3']);
+
+    // Visible again: the sidebar's next answer repeats nothing.
+    visibility.mockReturnValue('visible');
+    act(() => publishRipperJobs([rip('old', 'done'), rip('a', 'done', 't2'), rip('b', 'failed', 't3')]));
+    expect(shown).toHaveLength(2);
     visibility.mockRestore();
   });
 

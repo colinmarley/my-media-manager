@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import IngressAutomationService from '@/service/ingress/IngressAutomationService';
 import { getBackgroundJobs } from '@/service/system/SystemStatusService';
-import useRipperJobsStore from '@/store/useRipperJobsStore';
+import { DiscRipperService } from '@/service/disc-ripper/DiscRipperService';
+import useRipperJobsStore, { publishRipperJobs } from '@/store/useRipperJobsStore';
 import useNotificationPrefsStore, {
   browserPermission,
   readAnnouncedLog,
@@ -14,7 +15,8 @@ import {
   EMPTY_INBOX_WATCH,
   detectJobNotices,
   detectRipNotices,
-  needsServerPoll,
+  NOTIFICATION_POLL_MS,
+  pollDue,
   rememberAnnounced,
   stepInbox,
   unannounced,
@@ -24,18 +26,22 @@ import {
   type RipBaseline,
 } from '@/service/notifications/notificationModel';
 
-/** The Inbox and background-job check. Light: two small reads, only while notifications want them. */
-export const NOTIFICATION_POLL_MS = 30_000;
+export { NOTIFICATION_POLL_MS };
 
 const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
 /**
  * Mounted once in the app shell, so it works on every page. Turns changes in data the app
  * already polls into browser notifications (see notificationModel.ts for the rules):
- *   - rips: the sidebar's ripper poll (useRipperJobsStore), no request of its own;
- *   - the Inbox and background jobs: one 30 s poll of the queue status and the job list, run
- *     only while those notifications are on and skipped while the tab is hidden.
- * Renders nothing. Notifications only work while the app is open in a tab.
+ *   - rips: while the tab is visible, the sidebar's ripper poll (useRipperJobsStore), with no
+ *     request of its own; while it is hidden (that poll pauses), the watcher reads the ripper's
+ *     job list itself about once a minute and shares it through the same store;
+ *   - the Inbox and background jobs: the queue status and the job list, every 30 s while the
+ *     tab is visible and about once a minute while it is hidden.
+ * All of it runs only while notifications are on and the browser has allowed them; with them
+ * off nothing here polls. The baselines carry over between visible and hidden, so an event is
+ * announced once, whichever side of the switch it happens on. Renders nothing; notifications
+ * only work while the app is open in a tab.
  */
 export default function NotificationWatcher() {
   const router = useRouter();
@@ -76,6 +82,9 @@ export default function NotificationWatcher() {
       }
     }
   }, [router]);
+  // The poll below reads the latest `show` without restarting on every render.
+  const showRef = useRef(show);
+  showRef.current = show;
 
   // Switching a kind off (or everything) forgets its baseline, so switching it back on starts
   // from what is true then, not from what changed while it was off.
@@ -93,22 +102,34 @@ export default function NotificationWatcher() {
     show(notices);
   }, [active, prefs.kinds.rips, ripJobs, ripUpdatedAt, show]);
 
-  // The Inbox and background jobs.
+  // The Inbox and background jobs, and the ripper while the tab is hidden.
+  const wantRips = active && prefs.kinds.rips;
   const wantInbox = active && prefs.kinds.inbox;
   const wantJobs = active && prefs.kinds.jobs;
   useEffect(() => {
-    if (!active || !needsServerPoll(prefs)) return undefined;
+    if (!wantRips && !wantInbox && !wantJobs) return undefined;
     let cancelled = false;
     let inFlight = false;
+    let lastRunAt: number | null = null;
     const check = async () => {
-      if (inFlight || isHidden()) return;
+      if (inFlight) return;
+      const hidden = isHidden();
+      const now = Date.now();
+      if (!pollDue(hidden, lastRunAt, now)) return;
+      // Visible, the sidebar's own ripper poll feeds the rip notices; hidden, it pauses, so the
+      // watcher reads the ripper itself at the slow pace and shares the answer the same way.
+      const readRipper = hidden && wantRips;
+      if (!readRipper && !wantInbox && !wantJobs) return;
+      lastRunAt = now;
       inFlight = true;
       try {
-        const [queue, jobs] = await Promise.all([
+        const [queue, jobs, ripJobsNow] = await Promise.all([
           wantInbox ? IngressAutomationService.getQueueStatus().catch(() => null) : Promise.resolve(null),
           wantJobs ? getBackgroundJobs().catch(() => null) : Promise.resolve(null),
+          readRipper ? DiscRipperService.listJobs().catch(() => null) : Promise.resolve(undefined),
         ]);
         if (cancelled) return;
+        if (ripJobsNow !== undefined) publishRipperJobs(ripJobsNow);
         const notices: AppNotice[] = [];
         if (wantInbox && queue) {
           const waiting = Number(queue.counts?.needs_review) || 0;
@@ -121,7 +142,7 @@ export default function NotificationWatcher() {
           jobBaseline.current = next;
           notices.push(...failed);
         }
-        show(notices);
+        showRef.current(notices);
       } finally {
         inFlight = false;
       }
@@ -132,7 +153,7 @@ export default function NotificationWatcher() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [active, prefs, wantInbox, wantJobs, show]);
+  }, [wantRips, wantInbox, wantJobs]);
 
   return null;
 }
