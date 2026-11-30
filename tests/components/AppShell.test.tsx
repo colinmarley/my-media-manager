@@ -179,6 +179,22 @@ describe('AppShell', () => {
     expect(within(nav()).getByRole('link', { name: /^Wishlist$/ })).toHaveAttribute('href', '/wishlist');
   });
 
+  it('links the Glossary from the sidebar footer, also in the collapsed rail', () => {
+    mockPathname = '/glossary';
+    const { unmount } = renderShell();
+    const help = screen.getByRole('navigation', { name: 'Help' });
+    const link = within(help).getByRole('link', { name: 'Glossary' });
+    expect(link).toHaveAttribute('href', '/glossary');
+    expect(link).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('shell-page-title')).toHaveTextContent('Glossary');
+    unmount();
+
+    window.localStorage.setItem(SHELL_COLLAPSED_STORAGE_KEY, '1');
+    useShellStore.setState({ hydrated: false });
+    renderShell();
+    expect(within(screen.getByRole('navigation', { name: 'Help' })).getByRole('link', { name: 'Glossary' })).toHaveAttribute('href', '/glossary');
+  });
+
   it('shows the ripper status dot on Rip a disc', async () => {
     listJobs.mockResolvedValue([{ status: 'ripping' }]);
     renderShell();
