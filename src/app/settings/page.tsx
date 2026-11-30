@@ -9,6 +9,7 @@ import IngestSettingsTab from './_components/IngestSettingsTab';
 import IngestWatcherSection from './_components/IngestWatcherSection';
 import TapeSettingsTab from './_components/TapeSettingsTab';
 import SecurityTab from './_components/SecurityTab';
+import EpisodesSettingsTab from './_components/EpisodesSettingsTab';
 
 /** The watcher's on/off switch, then the settings it runs with. */
 function IngestPanel() {
@@ -23,6 +24,7 @@ function IngestPanel() {
 const SETTINGS_TABS = [
   { value: 'ingest', label: 'Ingest', Panel: IngestPanel },
   { value: 'tape', label: 'Tape', Panel: TapeSettingsTab },
+  { value: 'episodes', label: 'Episodes', Panel: EpisodesSettingsTab },
   { value: 'security', label: 'Security', Panel: SecurityTab },
 ] as const;
 

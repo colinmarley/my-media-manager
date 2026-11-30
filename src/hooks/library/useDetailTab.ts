@@ -1,7 +1,8 @@
 import { useCallback } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
-export const DETAIL_TABS = ['files', 'discs', 'metadata', 'artwork'] as const;
+/** `episodes` is shown for a series only; the page falls back to Files for anything else. */
+export const DETAIL_TABS = ['files', 'episodes', 'discs', 'metadata', 'artwork'] as const;
 export type DetailTab = (typeof DETAIL_TABS)[number];
 
 export const isDetailTab = (value: string | null | undefined): value is DetailTab =>

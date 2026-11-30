@@ -14,6 +14,7 @@ import MediaDetailHeaderBar from '../../_components/detail/MediaDetailHeaderBar'
 import TitleHeader from '../../_components/detail/TitleHeader';
 import FilesTab from '../../_components/detail/FilesTab';
 import DiscsTapesTab from '../../_components/detail/DiscsTapesTab';
+import EpisodesTab from '../../_components/detail/EpisodesTab';
 import MetadataTab from '../../_components/detail/MetadataTab';
 import ArtworkTab from '../../_components/detail/ArtworkTab';
 import MediaFolderFileList from '../../_components/detail/MediaFolderFileList';
@@ -41,6 +42,7 @@ import { TitleEditResult } from '@/service/library/TitleEditService';
 
 const TAB_LABELS: Record<DetailTab, string> = {
   files: 'Files',
+  episodes: 'Episodes',
   discs: 'Discs & Tapes',
   metadata: 'Metadata',
   artwork: 'Artwork',
@@ -65,9 +67,13 @@ const LibraryMediaDetailPage = () => {
   const mediaIdFromRoute = decodeURIComponent(params?.mediaId || '');
   const notify = useNotify();
   const router = useRouter();
-  const { tab, setTab } = useDetailTab();
+  const { tab: requestedTab, setTab } = useDetailTab();
 
   const record = useMediaDetailRecord({ mediaTypeFromRoute, mediaIdFromRoute });
+  // Episodes is a series tab: a movie (or a title still loading) shows Files instead.
+  const seriesId = record.catalogType === 'series' ? record.detail?.record.id ?? null : null;
+  const tab: DetailTab = requestedTab === 'episodes' && !seriesId ? 'files' : requestedTab;
+  const visibleTabs = (Object.keys(TAB_LABELS) as DetailTab[]).filter((key) => key !== 'episodes' || seriesId);
   const hasInventory = record.source === 'detail';
   const poster = useMediaPoster({ mediaTypeFromRoute, mediaIdFromRoute, currentPosterSource: record.currentPosterSource });
   // The on-disk listing is only the fallback for a title with no inventory rows.
@@ -235,7 +241,7 @@ const LibraryMediaDetailPage = () => {
             aria-label="Title sections"
             sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
           >
-            {(Object.keys(TAB_LABELS) as DetailTab[]).map((key) => (
+            {visibleTabs.map((key) => (
               <Tab
                 key={key}
                 value={key}
@@ -257,6 +263,12 @@ const LibraryMediaDetailPage = () => {
                 scanning={scan.scanning}
                 onReassignFolder={reassignFolder}
                 folderFallback={folderFallback}
+              />
+            )}
+            {tab === 'episodes' && seriesId && (
+              <EpisodesTab
+                seriesId={seriesId}
+                onEdit={hasInventory && mediaTypeFromRoute ? () => setEditOpen(true) : undefined}
               />
             )}
             {tab === 'discs' && (

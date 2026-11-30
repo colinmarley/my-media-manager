@@ -63,7 +63,8 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, timeoutMs = 
 
 export const api = {
   get:    <T>(path: string)                => apiFetch<T>(path),
-  post:   <T>(path: string, body: unknown) => apiFetch<T>(path, { method: 'POST',   body: JSON.stringify(body) }),
+  post:   <T>(path: string, body: unknown, timeoutMs?: number) =>
+    apiFetch<T>(path, { method: 'POST', body: JSON.stringify(body) }, timeoutMs),
   put:    <T>(path: string, body: unknown) => apiFetch<T>(path, { method: 'PUT',    body: JSON.stringify(body) }),
   patch:  <T>(path: string, body: unknown) => apiFetch<T>(path, { method: 'PATCH',  body: JSON.stringify(body) }),
   delete: <T>(path: string)               => apiFetch<T>(path, { method: 'DELETE' }),
