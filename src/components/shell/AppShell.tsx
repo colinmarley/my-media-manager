@@ -131,7 +131,8 @@ export default function AppShell({ children, badges }: AppShellProps) {
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'), { defaultMatches: true });
   const pathname = usePathname();
   const { collapsed, mobileOpen, toggleCollapsed, setMobileOpen, hydrate } = useShellStore();
-  const ripper = useRipperStatus();
+  // On the Rip page the failures on screen count as seen, which clears the red dot.
+  const ripper = useRipperStatus(true, pathname === '/rip' || Boolean(pathname?.startsWith('/rip/')));
   const groups = useMemo(() => getNavGroups(), []);
   const indicators = useMemo(() => ({ 'rip-disc': ripper }), [ripper]);
   // Hidden at 0, while loading, and on a server without the To-Do list (total stays 0).
