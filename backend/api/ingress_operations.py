@@ -1148,13 +1148,23 @@ async def reset_completed_items_to_encoded(req: Request, db: AsyncSession = Depe
 
 
 @router.get("/queue/status-map")
-async def get_queue_status_map(req: Request):
-    """Return a file_path -> {status, confidence, title, queue_item_id} map for all queue items."""
+async def get_queue_status_map(
+    req: Request,
+    filePath: Optional[List[str]] = Query(default=None, description="only these file paths (repeatable)"),
+):
+    """Return a file_path -> {status, confidence, title, queue_item_id} map for the queue items.
+
+    With ``filePath`` (repeatable) only those paths are answered, so a page that follows a few
+    files (the rip results) does not download the whole queue on every refresh.
+    """
     queue_service = req.app.state.ingress_queue_service
     all_items: List[Dict[str, Any]] = queue_service.get_queue_items()
+    wanted = set(filePath) if filePath else None
 
     status_map: Dict[str, Any] = {}
     for item in all_items:
+        if wanted is not None and item["file_path"] not in wanted:
+            continue
         best_match = item.get("best_match") or {}
         status_map[item["file_path"]] = {
             "status": item["status"],

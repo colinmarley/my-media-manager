@@ -564,8 +564,12 @@ class IngressAutomationService {
     return result.data;
   }
 
-  async getQueueStatusMap(): Promise<Record<string, QueueItemStatus>> {
-    const result = await this.request('/queue/status-map');
+  /** file path -> status for the queue; with `filePaths`, only for those files. */
+  async getQueueStatusMap(filePaths?: string[]): Promise<Record<string, QueueItemStatus>> {
+    const params = new URLSearchParams();
+    for (const path of filePaths ?? []) params.append('filePath', path);
+    const query = params.toString();
+    const result = await this.request(`/queue/status-map${query ? `?${query}` : ''}`);
     return result.data;
   }
 

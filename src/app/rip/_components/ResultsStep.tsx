@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, Collapse,
   Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
@@ -10,10 +10,14 @@ import {
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
 import ReplayIcon from '@mui/icons-material/Replay';
 import { DiscRipperService } from '@/service/disc-ripper/DiscRipperService';
+import IngressAutomationService from '@/service/ingress/IngressAutomationService';
 import type { JobAnalysis, RipJob } from '@/types/disc-ripper/DiscRipper.type';
 import { fmtDur } from './discRipperUtils';
 import RipJobHealth from './RipJobHealth';
 import { borders, surfaces, text } from '@/theme/tokens';
+
+/** How often the Inbox status of a job's files is checked while any of them is still being filed. */
+export const QUEUE_STATUS_POLL_MS = 5000;
 
 export default function ResultsStep({
   jobs,
@@ -117,24 +121,24 @@ export default function ResultsStep({
   const [batchSaving, setBatchSaving] = useState(false);
   const [batchSaveMsg, setBatchSaveMsg] = useState('');
 
-  const checkQueueStatuses = async (paths: string[]) => {
-    if (!paths.length) return;
-    setQueueCheckLoading(true);
+  const queueCheckInFlight = useRef(false);
+
+  /** The Inbox status of just these files (not the whole queue). `quiet` skips the spinner on a background refresh. */
+  const checkQueueStatuses = async (paths: string[], quiet = false) => {
+    if (!paths.length || queueCheckInFlight.current) return;
+    queueCheckInFlight.current = true;
+    if (!quiet) setQueueCheckLoading(true);
     try {
-      const res = await fetch('/api/backend/api/ingress/queue');
-      if (!res.ok) return;
-      const data = await res.json();
-      const items: Array<{ file_path: string; status: string }> = data?.data?.items ?? data?.data ?? [];
+      const found = await IngressAutomationService.getQueueStatusMap(paths);
       const statusMap: Record<string, string> = {};
-      for (const item of items) {
-        if (paths.includes(item.file_path)) {
-          statusMap[item.file_path] = item.status;
-        }
+      for (const path of paths) {
+        if (found?.[path]) statusMap[path] = found[path].status;
       }
       setQueueStatuses(statusMap);
     } catch {
-      // leave queueStatuses null — show fallback button
+      // leave queueStatuses as they were — the fallback button stays available
     } finally {
+      queueCheckInFlight.current = false;
       setQueueCheckLoading(false);
     }
   };
@@ -179,7 +183,10 @@ export default function ResultsStep({
       return !s || (s !== 'completed' && s !== 'failed');
     });
     if (!hasNonTerminal) return;
-    const interval = setInterval(() => checkQueueStatuses(localPaths), 5000);
+    // Paused while the tab is hidden; a tick is skipped while the previous check is in flight.
+    const interval = setInterval(() => {
+      if (document.visibilityState !== 'hidden') void checkQueueStatuses(localPaths, true);
+    }, QUEUE_STATUS_POLL_MS);
     return () => clearInterval(interval);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [localPaths, queueStatuses]);
