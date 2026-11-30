@@ -377,6 +377,10 @@ class AssignmentOrchestrator:
                     await self._relocate_one(
                         session, op, op is primary, media_file, catalog_id, is_series, assignment_doc
                     )
+            if is_series and catalog_id:
+                # Stored episode file flags; best effort, never raises.
+                from services import episode_sync
+                await episode_sync.refresh_series_files(session, [catalog_id])
         except Exception as exc:  # pylint: disable=broad-except
             logger.warning(
                 "Could not relocate media_files rows after organize; the inventory scan will heal them",

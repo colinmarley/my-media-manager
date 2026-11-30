@@ -13,11 +13,16 @@ Kinds, in display order:
   files an ingest step put somewhere other than planned;
 - ``missing_file`` — rows whose file is gone (``is_available`` false);
 - ``no_disc_link`` — titles with linked discs whose main files name no disc;
+- ``missing_episodes`` — one item per series with aired episodes that have no
+  file (specials not counted; see :func:`build_missing_episodes`);
 - ``name_check`` — what the last "Check names" run (the compliance scan) found
   in each library folder and a rename item does not already cover: folder and
   episode names, specials and extras in the wrong folder (listed, not in the
   badge total);
 - ``unprobed`` — library files without technical metadata (or whose probe failed);
+- ``upgrade_candidate`` — titles whose files are all standard definition while
+  a Blu-ray / 4K / HD DVD of them is owned and not ripped (listed, not in the
+  badge total; see :func:`build_upgrade_candidate`);
 - ``unripped_disc`` — discs no file came from (listed, not in the badge total).
 
 The builders (``build_*``) are pure functions over rows (ORM objects or
@@ -35,8 +40,8 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from datetime import date, datetime, timezone
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from services import canonical_path, media_file_index, release_coverage
 from services.canonical_path import TitleIdentity
@@ -49,12 +54,15 @@ NO_DISC_LINK = "no_disc_link"
 NAME_CHECK = "name_check"
 UNPROBED = "unprobed"
 UNRIPPED_DISC = "unripped_disc"
+MISSING_EPISODES = "missing_episodes"
+UPGRADE_CANDIDATE = "upgrade_candidate"
 
 KINDS = (
-    NEEDS_ASSIGNMENT, NEEDS_RENAME, NEEDS_REVIEW, MISSING_FILE, NO_DISC_LINK, NAME_CHECK, UNPROBED, UNRIPPED_DISC,
+    NEEDS_ASSIGNMENT, NEEDS_RENAME, NEEDS_REVIEW, MISSING_FILE, NO_DISC_LINK, MISSING_EPISODES, NAME_CHECK, UNPROBED,
+    UPGRADE_CANDIDATE, UNRIPPED_DISC,
 )
 # Listed, but left out of the badge total.
-EXCLUDED_FROM_TOTAL = (UNRIPPED_DISC, UNPROBED, NAME_CHECK)
+EXCLUDED_FROM_TOTAL = (UNRIPPED_DISC, UNPROBED, NAME_CHECK, UPGRADE_CANDIDATE)
 
 SUBJECT_FILE = "media_file"
 SUBJECT_QUEUE = "queue_item"
@@ -79,6 +87,8 @@ ITEM_KEYS = (
     "queueItemId", "discId", "file", "createdAt", "dismissible",
     # Additive context.
     "catalogType", "fingerprint", "reasons", "queue",
+    # missing_episodes only: [{seasonNumber, missing, aired}] for the seasons still counted.
+    "seasons",
 )
 
 
@@ -129,6 +139,14 @@ class TitleInfo:
         return self.identity.title
 
 
+@dataclass(frozen=True)
+class EpisodeRow:
+    series_id: str
+    season_number: Optional[int]
+    episode_number: Optional[int]
+    air_date: Optional[str] = None
+
+
 @dataclass
 class AttentionInputs:
     files: List[Any] = field(default_factory=list)  # media_files rows
@@ -143,6 +161,9 @@ class AttentionInputs:
     disc_links: List[Any] = field(default_factory=list)  # disc_media_links rows
     release_contents: List[Any] = field(default_factory=list)  # release_contents rows
     episode_titles: Dict[Tuple[str, int, int], str] = field(default_factory=dict)
+    # Catalogued episodes of series with files: rows with series_id, season_number, episode_number, air_date.
+    episodes: List[Any] = field(default_factory=list)
+    today: Optional[date] = None  # "aired before today" is judged on this day (default: the real today)
     threshold: int = 80
 
     # Lookups, built on first use.
@@ -209,6 +230,7 @@ def make_item(
     dismissible: bool = True,
     reasons: Optional[List[str]] = None,
     queue: Optional[Dict[str, Any]] = None,
+    seasons: Optional[List[Dict[str, int]]] = None,
 ) -> Dict[str, Any]:
     item = {
         "id": item_id(kind, subject_type, subject_id),
@@ -236,6 +258,7 @@ def make_item(
         "fingerprint": None if fingerprint is None else str(fingerprint),
         "reasons": list(reasons or []),
         "queue": queue,
+        "seasons": seasons,
     }
     if file_row is not None:
         item["_file_row"] = file_row
@@ -802,6 +825,231 @@ def build_unripped_disc(inputs: AttentionInputs) -> List[Dict[str, Any]]:
     return items
 
 
+# -- missing_episodes ---------------------------------------------------------
+#
+# Worked out live from the loaded media_files rows and the catalogued episodes,
+# with the episode catalogue's own rules (services.episode_sync: a file covers
+# its season / episode number and a multi-episode range; an episode is missing
+# only once it aired before today). Nothing here reads the stored
+# ``episodes.has_file`` flags, so the list cannot lag behind the files.
+
+SPECIALS_SEASON = 0
+SEASONS_PREFIX = "seasons:"
+
+
+def season_set(fingerprint: Any) -> Set[int]:
+    """The season numbers in a missing_episodes fingerprint ("seasons:1,3")."""
+    text = str(fingerprint or "")
+    if not text.startswith(SEASONS_PREFIX):
+        return set()
+    out: Set[int] = set()
+    for part in text[len(SEASONS_PREFIX):].split(","):
+        part = part.strip()
+        if part.lstrip("-").isdigit():
+            out.add(int(part))
+    return out
+
+
+def seasons_fingerprint(seasons: Iterable[int]) -> str:
+    return SEASONS_PREFIX + ",".join(str(n) for n in sorted(set(seasons)))
+
+
+def _episodes_word(n: int) -> str:
+    return "episode" if n == 1 else "episodes"
+
+
+def _join(parts: List[str]) -> str:
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def missing_episodes_item(info: TitleInfo, counts: Dict[int, Tuple[int, int]], fingerprint: str) -> Optional[Dict[str, Any]]:
+    """The item for a series from ``{season: (aired, missing)}``; None when nothing is missing."""
+    affected = sorted(n for n, (_, missing) in counts.items() if missing > 0)
+    if not affected:
+        return None
+    missing_total = sum(counts[n][1] for n in counts)
+    aired_total = sum(counts[n][0] for n in counts)
+    where = _join([f"season {n} ({counts[n][1]} of {counts[n][0]})" for n in affected])
+    return make_item(
+        MISSING_EPISODES, SUBJECT_TITLE, info.id,
+        title=f"Missing {missing_total} of {aired_total} {_episodes_word(aired_total)}",
+        detail=(
+            f"Missing from {where}. Specials and episodes that have not aired yet are not counted. "
+            "Find the files, or dismiss this if you are not collecting them."
+        ),
+        severity="low",
+        fingerprint=fingerprint,
+        title_info=info,
+        reasons=["missing_episodes"],
+        seasons=[{"seasonNumber": n, "missing": counts[n][1], "aired": counts[n][0]} for n in affected],
+    ) | {"_season_counts": dict(counts), "_info": info}
+
+
+def build_missing_episodes(inputs: AttentionInputs) -> List[Dict[str, Any]]:
+    """One item per series with aired, numbered episodes that no available episode file covers.
+
+    A series with no episodes catalogued (never fetched) or with no episode
+    file at all gives no item: the first is "not fetched", the second is a
+    show the library does not hold (an unripped disc, if anything).
+    """
+    from services.episode_sync import covered_episodes, episode_state, today
+
+    on = inputs.today or today()
+    have: Dict[str, Set[Tuple[int, int]]] = {}
+    for f in inputs.files:
+        if not f.series_id or f.role != "episode" or not _available(f):
+            continue
+        if f.season_number is None or f.episode_number is None:
+            continue
+        bucket = have.setdefault(f.series_id, set())
+        for number in covered_episodes(f.episode_number, f.episode_end_number):
+            bucket.add((f.season_number, number))
+
+    counts: Dict[str, Dict[int, List[int]]] = {}  # series -> season -> [aired, missing]
+    for ep in inputs.episodes:
+        owned = have.get(ep.series_id)
+        if owned is None or ep.season_number is None or ep.episode_number is None:
+            continue
+        if ep.season_number == SPECIALS_SEASON:
+            continue  # people rarely own specials; the Episodes tab still lists them
+        state = episode_state((ep.season_number, ep.episode_number) in owned, ep.air_date, on)
+        if state == "upcoming":
+            continue
+        entry = counts.setdefault(ep.series_id, {}).setdefault(ep.season_number, [0, 0])
+        entry[0] += 1
+        if state == "missing":
+            entry[1] += 1
+
+    items = []
+    for series_id, seasons in counts.items():
+        info = inputs.titles.get(("series", series_id))
+        if info is None:
+            continue
+        frozen = {n: (aired, missing) for n, (aired, missing) in seasons.items()}
+        affected = [n for n, (_, missing) in frozen.items() if missing > 0]
+        item = missing_episodes_item(info, frozen, seasons_fingerprint(affected))
+        if item is not None:
+            items.append(item)
+    return items
+
+
+def narrow_missing_episodes(item: Dict[str, Any], ignored: Set[int]) -> Optional[Dict[str, Any]]:
+    """The item without the seasons a person said they do not collect; None when nothing is left."""
+    counts = {n: c for n, c in (item.get("_season_counts") or {}).items() if n not in ignored}
+    info = item.get("_info")
+    if info is None:
+        return None
+    narrowed = missing_episodes_item(info, counts, item["fingerprint"])
+    if narrowed is not None:
+        narrowed["reasons"] = narrowed["reasons"] + ["seasons_dismissed"]
+    return narrowed
+
+
+# -- upgrade_candidate --------------------------------------------------------
+#
+# Conservative on purpose. A title (or the season a disc holds) is a candidate
+# only when every one of its counted files has been probed and is standard
+# definition (height 576 or less and narrower than 1100: release_coverage's SD
+# tier, which also keeps a cropped 1280x534 HD rip out), and a disc of it is
+# Blu-ray / 4K / HD DVD (release_coverage.format_tier), meant to be ripped
+# (not ``rip_intent == "skip"``, not a bonus disc) and named by no file.
+
+SD_MAX_HEIGHT = 576
+HIGHER_TIERS = (release_coverage.TIER_HD, release_coverage.TIER_UHD)
+
+
+def disc_format_label(disc_format: Any) -> str:
+    tier = release_coverage.format_tier(disc_format)
+    if tier == release_coverage.TIER_UHD:
+        return "4K Blu-ray"
+    text = str(disc_format or "").lower().replace("-", " ").replace("_", " ")
+    return "HD DVD" if "hd dvd" in text else "Blu-ray"
+
+
+def _is_sd(row: Any) -> Optional[bool]:
+    """True for a standard-definition file, False for HD or better, None when its resolution is unknown."""
+    tier = release_coverage.file_tier(row)
+    if tier is None:
+        return None
+    return tier == release_coverage.TIER_SD and (getattr(row, "height", None) or 0) <= SD_MAX_HEIGHT
+
+
+def _upgrade_scope_files(index: Any, target: Any) -> List[Any]:
+    roles = ("main", "version") if target.media_type == "movie" else ("episode",)
+    return [
+        f for f in index.files_by_title.get(target.title_key, [])
+        if getattr(f, "role", None) in roles and target.holds(f)
+    ]
+
+
+def build_upgrade_candidate(inputs: AttentionInputs) -> List[Dict[str, Any]]:
+    index = release_coverage.CoverageIndex(discs=inputs.discs, disc_links=inputs.disc_links, files=inputs.files)
+    named = {f.disc_id for f in inputs.files if getattr(f, "disc_id", None)}  # missing files count: it was ripped
+    by_release: Dict[str, List[Any]] = {}
+    for content in inputs.release_contents:
+        target = release_coverage._target(content)  # pylint: disable=protected-access
+        if target is not None:
+            by_release.setdefault(content.release_id, []).append(target)
+
+    found: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for disc in inputs.discs:
+        if release_coverage.format_tier(disc.format) not in HIGHER_TIERS:
+            continue
+        if disc.id in named or getattr(disc, "rip_intent", None) == "skip" or getattr(disc, "content_role", None) == "bonus":
+            continue
+        targets = index.disc_targets.get(disc.id) or by_release.get(getattr(disc, "set_id", None) or "", [])
+        for target in targets:
+            info = inputs.titles.get(target.title_key)
+            files = _upgrade_scope_files(index, target)
+            if info is None or not files:
+                continue
+            verdicts = [_is_sd(f) for f in files]
+            if not all(v is True for v in verdicts):
+                continue  # an HD file, or one not probed yet (the unprobed kind lists it)
+            entry = found.setdefault(target.title_key, {"info": info, "discs": [], "seasons": set(), "files": {}})
+            if disc not in entry["discs"]:
+                entry["discs"].append(disc)
+            if target.media_type == "series" and target.season_number is not None:
+                entry["seasons"].add(target.season_number)
+            elif target.media_type == "series":
+                entry["seasons"].add(None)
+            for f in files:
+                entry["files"][f.id] = f
+
+    items = []
+    for key, entry in found.items():
+        info, discs = entry["info"], sorted(entry["discs"], key=lambda d: str(d.title or ""))
+        files = list(entry["files"].values())
+        labels = sorted({disc_format_label(d.format) for d in discs}, key=lambda s: (s != "4K Blu-ray", s))
+        label = " and ".join(labels)
+        seasons = sorted(n for n in entry["seasons"] if n is not None)
+        if key[0] == "series" and seasons and None not in entry["seasons"]:
+            what = ("season " if len(seasons) == 1 else "seasons ") + _join([str(n) for n in seasons])
+            subject = f"You own {what} on {label}"
+        else:
+            subject = f"You own this on {label}"
+        plural = len(files) != 1
+        names = ", ".join(str(d.title) for d in discs[:3]) + ("…" if len(discs) > 3 else "")
+        heights = sorted({f.height for f in files if getattr(f, "height", None)})
+        items.append(make_item(
+            UPGRADE_CANDIDATE, SUBJECT_TITLE, info.id,
+            title=f"{subject}, but the {'files are' if plural else 'file is'} DVD quality",
+            detail=(
+                f"{'These discs are' if len(discs) != 1 else 'This disc is'} not ripped yet: {names}. "
+                f"Rip {'them' if len(discs) != 1 else 'it'} for a sharper copy, or dismiss this to keep what you have."
+            ),
+            severity="low",
+            fingerprint="|".join(sorted(d.id for d in discs)),
+            title_info=info,
+            disc_id=discs[0].id,
+            current=f"{heights[-1]}p" if heights else None,
+            expected=names,
+            created_at=min((d.created_at for d in discs if getattr(d, "created_at", None)), default=None),
+            reasons=["upgrade"] + (["uhd"] if "4K Blu-ray" in labels else []),
+        ))
+    return items
+
+
 BUILDERS: Dict[str, Callable[[AttentionInputs], List[Dict[str, Any]]]] = {
     NEEDS_ASSIGNMENT: build_needs_assignment,
     NEEDS_RENAME: build_needs_rename,
@@ -811,6 +1059,8 @@ BUILDERS: Dict[str, Callable[[AttentionInputs], List[Dict[str, Any]]]] = {
     NAME_CHECK: build_name_check,
     UNPROBED: build_unprobed,
     UNRIPPED_DISC: build_unripped_disc,
+    MISSING_EPISODES: build_missing_episodes,
+    UPGRADE_CANDIDATE: build_upgrade_candidate,
 }
 
 
@@ -851,10 +1101,19 @@ def dismissal_applies(dismissal: Any, item: Dict[str, Any], now: datetime) -> bo
         return False
     if not item.get("dismissible", True):
         return False
-    until = _aware(dismissal.dismissed_until)
-    if until is not None and until <= now:
+    if not dismissal_active(dismissal, now):
         return False
+    if item["kind"] == MISSING_EPISODES:
+        # "Not collecting these seasons": hidden while every season with a gap
+        # is one that was dismissed. A season filling up never brings it back.
+        return season_set(item.get("fingerprint")) <= season_set(dismissal.fingerprint)
     return (dismissal.fingerprint or None) == (item.get("fingerprint") or None)
+
+
+def dismissal_active(dismissal: Any, now: datetime) -> bool:
+    """Not expired (a dismissal "until it changes" never expires)."""
+    until = _aware(dismissal.dismissed_until)
+    return until is None or until > now
 
 
 def apply_dismissals(items: List[Dict[str, Any]], dismissals: Iterable[Any], now: Optional[datetime] = None) -> List[Dict[str, Any]]:
@@ -869,6 +1128,11 @@ def apply_dismissals(items: List[Dict[str, Any]], dismissals: Iterable[Any], now
             d = by_fact.get((item["kind"], item.get("fingerprint")))
         if d is not None and dismissal_applies(d, item, moment):
             continue
+        if d is not None and item["kind"] == MISSING_EPISODES and dismissal_active(d, moment):
+            # Some seasons were dismissed and another one has a gap now: list only the others.
+            item = narrow_missing_episodes(item, season_set(d.fingerprint))
+            if item is None:
+                continue
         kept.append(item)
     return kept
 
@@ -989,13 +1253,17 @@ async def load_inputs(session: Any, *, threshold: Optional[int] = None) -> Atten
     inputs.release_contents = await _all(session, select(ReleaseContent))
     series_ids = sorted({f.series_id for f in inputs.files if f.series_id})
     if series_ids:
+        # One query serves both the rename titles and missing_episodes.
         rows = (await session.execute(
-            select(Episode.series_id, Episode.season_number, Episode.episode_number, Episode.title)
+            select(Episode.series_id, Episode.season_number, Episode.episode_number, Episode.title, Episode.air_date)
             .where(Episode.series_id.in_(series_ids))
         )).all()
         inputs.episode_titles = {
             (r[0], r[1], r[2]): r[3] for r in rows if r[3] and r[1] is not None and r[2] is not None
         }
+        inputs.episodes = [
+            EpisodeRow(series_id=r[0], season_number=r[1], episode_number=r[2], air_date=r[4]) for r in rows
+        ]
     return inputs
 
 

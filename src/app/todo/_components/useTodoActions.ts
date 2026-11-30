@@ -172,11 +172,14 @@ export default function useTodoActions({ refetch }: { refetch: () => Promise<unk
   );
 
   const dismiss = useCallback(
-    async (item: AttentionItem, days: number | null, note?: string) => {
+    async (item: AttentionItem, days: number | null, note?: string, seasons?: number[]) => {
       setBusy(true);
       try {
-        const dismissal = await AttentionService.dismiss({ kind: item.kind, subjectType: item.subjectType, subjectId: item.subjectId, days, note });
-        notify(days ? `Dismissed for ${days} days.` : 'Dismissed until it changes.', 'success', {
+        const dismissal = await AttentionService.dismiss({ kind: item.kind, subjectType: item.subjectType, subjectId: item.subjectId, days, note, seasons });
+        const done = seasons?.length
+          ? `Season ${seasons.join(', ')} no longer counts.`
+          : days ? `Dismissed for ${days} days.` : 'Dismissed until it changes.';
+        notify(done, 'success', {
           action: {
             label: 'Undo',
             onClick: () => {
@@ -205,7 +208,7 @@ export default function useTodoActions({ refetch }: { refetch: () => Promise<unk
   const onDismiss = useCallback(
     (item: AttentionItem, choice: DismissChoice) => {
       if (choice.withNote) setDialog({ type: 'dismiss-note', item });
-      else void dismiss(item, choice.days);
+      else void dismiss(item, choice.days, undefined, choice.seasons);
     },
     [dismiss],
   );

@@ -85,8 +85,10 @@ async def test_summary_counts_and_total(app):
         "needs_review": 0,
         "missing_file": 1,
         "no_disc_link": 0,
+        "missing_episodes": 0,
         "name_check": 0,
         "unprobed": 1,
+        "upgrade_candidate": 0,
         "unripped_disc": 1,
     }
     assert body["total"] == 5

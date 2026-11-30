@@ -25,8 +25,12 @@ Files (``recompute_series_files``)
     file (``S01E01-E02``: the ingest stores ``episode_end_number``) counts for
     every episode in its range. ``episodes.has_file`` / ``file_count`` /
     ``file_id`` and the season roll-ups are stored copies, rewritten by this
-    function; the read (``series_episodes``) works them out live from the
-    files, so it is right even before the next recompute.
+    function; the read (``series_episodes``) and the To-Do list's
+    ``missing_episodes`` work them out live from the files, so they are right
+    even before the next recompute. Besides a sync, ``refresh_series_files``
+    (best effort, per affected series) runs it after ingest organizes a file,
+    after the library check links, moves or marks files missing, after a
+    reset back to ingest, and after a library move links files by IMDb id.
 
 Requests are spaced ``MIN_INTERVAL`` apart per client; 429 / 5xx / timeouts
 are retried ``MAX_RETRIES`` times with backoff (or the server's Retry-After).
@@ -40,7 +44,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
 
 import httpx
 from sqlalchemy import select
@@ -263,6 +267,53 @@ async def recompute_series_files(db: AsyncSession, series_id: str) -> Dict[str, 
     }
 
 
+async def refresh_series_files(db: AsyncSession, series_ids: Iterable[Optional[str]]) -> int:
+    """Best-effort :func:`recompute_series_files` for the given series, after their files changed.
+
+    Only series with episodes catalogued are recomputed (one query finds
+    them), each in its own SAVEPOINT, so a failure rolls back only that
+    recompute and is logged: it never raises and never fails the caller's
+    write. Flushes; the caller commits. Returns how many series were rewritten.
+    The To-Do list does not depend on this (it works out missing episodes from
+    the files live); it keeps the stored copies honest for anything else.
+    """
+    from services.media_file_index import savepoint
+
+    ids = sorted({sid for sid in series_ids if sid})
+    if not ids:
+        return 0
+    try:
+        async with savepoint(db):
+            rows = (await db.execute(select(Episode.series_id).where(Episode.series_id.in_(ids)).distinct())).all()
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.warning("Could not look up series to refresh episode files", error=str(exc))
+        return 0
+    done = 0
+    for (series_id,) in rows:
+        try:
+            async with savepoint(db):
+                await recompute_series_files(db, series_id)
+            done += 1
+        except Exception as exc:  # pylint: disable=broad-except
+            logger.warning("Could not refresh a series' episode files", series_id=series_id, error=str(exc))
+    return done
+
+
+async def refresh_series_files_in_new_session(session_factory: Callable[[], Any], series_ids: Iterable[Optional[str]]) -> int:
+    """:func:`refresh_series_files` in a session of its own, committed; never raises."""
+    ids = sorted({sid for sid in series_ids if sid})
+    if not ids:
+        return 0
+    try:
+        async with session_factory() as db:
+            done = await refresh_series_files(db, ids)
+            await db.commit()
+            return done
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.warning("Could not refresh episode files", series=len(ids), error=str(exc))
+        return 0
+
+
 def _set(row: Any, **values: Any) -> bool:
     """Assign only what differs; True when anything did."""
     changed = False
@@ -413,6 +464,7 @@ async def _sync_series(db: AsyncSession, series_id: str, client: TmdbClient) -> 
     series.episodes_synced_at = datetime.now(timezone.utc)
     files = await recompute_series_files(db, series_id)
     await db.commit()
+    _invalidate_todo_summary()  # new or changed episodes change the missing_episodes items
 
     totals = (await series_episodes(db, series))["totals"]
     result = {
@@ -430,6 +482,14 @@ async def _sync_series(db: AsyncSession, series_id: str, client: TmdbClient) -> 
     }
     logger.info("Episode sync done", **{k: v for k, v in result.items() if k != "failedSeasons"}, failed_seasons=len(failed))
     return result
+
+
+def _invalidate_todo_summary() -> None:
+    try:
+        from services import attention_service
+        attention_service.invalidate_summary()
+    except Exception:  # pylint: disable=broad-except
+        logger.warning("Could not invalidate the To-Do summary after an episode sync")
 
 
 def _store_tmdb_id(series: Series, show_id: str) -> None:

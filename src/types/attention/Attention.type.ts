@@ -10,15 +10,17 @@ export type AttentionKind =
   | 'needs_review'
   | 'missing_file'
   | 'no_disc_link'
+  | 'missing_episodes'
   | 'name_check'
   | 'unprobed'
+  | 'upgrade_candidate'
   | 'unripped_disc';
 
 export type AttentionSubjectType = 'media_file' | 'queue_item' | 'disc' | 'title' | 'finding';
 
 export type AttentionSeverity = 'high' | 'medium' | 'low';
 
-/** GET /api/attention/summary. `total` leaves out `name_check`, `unprobed` and `unripped_disc`. */
+/** GET /api/attention/summary. `total` leaves out `name_check`, `unprobed`, `upgrade_candidate` and `unripped_disc`. */
 export interface AttentionSummary {
   counts: Record<AttentionKind, number>;
   total: number;
@@ -62,6 +64,16 @@ export interface AttentionItem {
   fingerprint: string | null;
   reasons: string[];
   queue: AttentionQueueInfo | null;
+  /** missing_episodes only: the seasons with gaps that still count. */
+  seasons: AttentionSeasonGap[] | null;
+}
+
+export interface AttentionSeasonGap {
+  seasonNumber: number;
+  /** Aired episodes of the season without a file. */
+  missing: number;
+  /** Aired episodes of the season (specials and unaired episodes are not counted). */
+  aired: number;
 }
 
 /** GET /api/attention/items */
@@ -88,6 +100,8 @@ export interface DismissRequest {
   /** null / omitted: until the underlying fact changes. */
   days?: number | null;
   note?: string;
+  /** missing_episodes only: dismiss just these seasons ("not collecting season 2"). */
+  seasons?: number[];
 }
 
 export interface AttentionDismissal {
