@@ -3,6 +3,7 @@ import { spawn } from 'child_process';
 import { Readable } from 'stream';
 import type { ChildProcess } from 'child_process';
 import { longGet } from '../longGet';
+import { ripperAuthHeaders } from '../ripperAuth';
 
 // Server-side only: the browser never talks to disc-ripper-service directly, it
 // goes through this proxy (behind the session check in middleware.ts). Read per
@@ -18,13 +19,18 @@ function discRipperBaseUrl(): string {
 
 export const dynamic = 'force-dynamic';
 
+// Request headers passed on from the browser. Not authorization: the only
+// credential the ripper gets is the service token added here.
+const FORWARD_REQUEST_HEADERS = ['content-type', 'accept', 'last-event-id'];
+
 // Response headers that must not be copied from the upstream fetch: hop-by-hop
 // headers, and content-encoding/length because fetch() has already decoded the
 // body (forwarding them would make the browser try to decode it again).
+// authorization is dropped in case the ripper ever echoes it.
 const DROP_RESPONSE_HEADERS = new Set([
   'connection', 'keep-alive', 'transfer-encoding', 'upgrade',
   'proxy-authenticate', 'proxy-authorization', 'te', 'trailer',
-  'content-encoding', 'content-length',
+  'content-encoding', 'content-length', 'authorization',
 ]);
 
 // Matches /jobs/<id>/files/<n>/stream
@@ -98,7 +104,7 @@ function ffmpegToWebStream(
 async function transcodeStream(upstreamUrl: string): Promise<NextResponse> {
   let upstream: Response;
   try {
-    upstream = await fetch(upstreamUrl);
+    upstream = await fetch(upstreamUrl, { headers: ripperAuthHeaders() });
   } catch {
     return new NextResponse('Disc ripper unreachable', { status: 502 });
   }
@@ -141,7 +147,7 @@ async function transcodeStream(upstreamUrl: string): Promise<NextResponse> {
 async function getFileMetadata(streamUrl: string): Promise<NextResponse> {
   let upstream: Response;
   try {
-    upstream = await fetch(streamUrl);
+    upstream = await fetch(streamUrl, { headers: ripperAuthHeaders() });
   } catch {
     return NextResponse.json({ error: 'disc ripper unreachable' }, { status: 502 });
   }
@@ -187,10 +193,11 @@ async function plainProxy(request: NextRequest, path: string): Promise<NextRespo
   let upstream: Response;
   try {
     const forwardHeaders: Record<string, string> = {};
-    for (const k of ['content-type', 'accept', 'authorization', 'last-event-id']) {
+    for (const k of FORWARD_REQUEST_HEADERS) {
       const v = request.headers.get(k);
       if (v) forwardHeaders[k] = v;
     }
+    Object.assign(forwardHeaders, ripperAuthHeaders());
     const init: RequestInit = { method: request.method, headers: forwardHeaders, signal: request.signal };
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       // Request bodies here are small JSON payloads; buffering avoids Node
@@ -231,7 +238,7 @@ async function handler(request: NextRequest): Promise<NextResponse> {
     return transcodeStream(`${base}${path}`);
   }
   if (request.method === 'GET' && SCAN_PATH_RE.test(path)) {
-    return longGet(`${base}${path}${request.nextUrl.search}`, request.signal, SCAN_PROXY_TIMEOUT_MS);
+    return longGet(`${base}${path}${request.nextUrl.search}`, request.signal, SCAN_PROXY_TIMEOUT_MS, ripperAuthHeaders());
   }
   if (METADATA_PATH_RE.test(path)) {
     const streamUrl = `${base}${path.replace('/metadata', '/stream')}`;

@@ -9,7 +9,12 @@ import https from 'https';
  * after 300 s without response headers and cannot be told otherwise without the
  * undici package. Meant for small JSON answers (the body is buffered).
  */
-export function longGet(url: string, signal: AbortSignal, timeoutMs: number): Promise<NextResponse> {
+export function longGet(
+  url: string,
+  signal: AbortSignal,
+  timeoutMs: number,
+  extraHeaders: Record<string, string> = {},
+): Promise<NextResponse> {
   const target = new URL(url);
   const client = target.protocol === 'https:' ? https : http;
   return new Promise((resolve) => {
@@ -21,7 +26,7 @@ export function longGet(url: string, signal: AbortSignal, timeoutMs: number): Pr
     };
     const upstream = client.get(
       target,
-      { headers: { accept: 'application/json', 'accept-encoding': 'identity' }, timeout: timeoutMs },
+      { headers: { accept: 'application/json', 'accept-encoding': 'identity', ...extraHeaders }, timeout: timeoutMs },
       (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (chunk: Buffer) => chunks.push(chunk));

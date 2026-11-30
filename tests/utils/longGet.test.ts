@@ -36,6 +36,30 @@ describe('longGet (disc scans through the disc-ripper proxy)', () => {
     expect(await response.json()).toEqual({ titles: [1, 2], url: '/disc/info?min_length=0' });
   });
 
+  it('sends the extra headers (the ripper service token) upstream', async () => {
+    let seen: string | undefined;
+    const base = await upstream((req, res) => {
+      seen = req.headers.authorization;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{}');
+    });
+    const response = await longGet(`${base}/disc/info`, new AbortController().signal, 5_000, {
+      authorization: 'Bearer test-service-token',
+    });
+    expect(response.status).toBe(200);
+    expect(seen).toBe('Bearer test-service-token');
+  });
+
+  it('sends no authorization by default', async () => {
+    let seen: string | undefined = 'unset';
+    const base = await upstream((req, res) => {
+      seen = req.headers.authorization;
+      res.end('{}');
+    });
+    await longGet(`${base}/disc/info`, new AbortController().signal, 5_000);
+    expect(seen).toBeUndefined();
+  });
+
   it('gives up with 504 once the limit passes without an answer', async () => {
     const base = await upstream(() => { /* never answers */ });
     const response = await longGet(`${base}/disc/info`, new AbortController().signal, 200);
