@@ -336,6 +336,28 @@ def _set(row: Any, name: str, value: Any) -> bool:
     return False
 
 
+def episode_key(row: Any) -> Tuple[Any, ...]:
+    """What decides which episode a file covers (services/episode_sync.py)."""
+    return (
+        getattr(row, "series_id", None), getattr(row, "role", None), getattr(row, "season_number", None),
+        getattr(row, "episode_number", None), getattr(row, "episode_end_number", None),
+        getattr(row, "is_available", None) is not False,
+    )
+
+
+def changed_series(before: Dict[str, Tuple[Any, ...]], rows: Iterable[Any]) -> Set[str]:
+    """Series (old and new) of rows whose :func:`episode_key` changed or that are new."""
+    touched: Set[str] = set()
+    for row in rows:
+        old, new = before.get(row.id), episode_key(row)
+        if old == new:
+            continue
+        for key in (old, new):
+            if key and key[0] and (key[1] == "episode"):
+                touched.add(key[0])
+    return touched
+
+
 # ---------------------------------------------------------------------------
 # Service
 # ---------------------------------------------------------------------------
@@ -642,6 +664,7 @@ class LibraryInventoryService:
                     known_rows[path] = row
             counts["knownFiles"] = len(known_rows)
             known_available = sum(1 for row in known_rows.values() if row.is_available is not False)
+            episode_keys_before = {row.id: episode_key(row) for row in known_rows.values()}
 
             diff = diff_inventory(
                 {path: (row.file_size, row.modified_date) for path, row in known_rows.items()}, seen
@@ -751,6 +774,11 @@ class LibraryInventoryService:
             vanished_ids = [
                 known_rows[path].id for path in vanished if known_rows[path].is_available is not False
             ]
+            # Series whose episode files changed (new, relinked, renumbered, back from missing).
+            touched = changed_series(episode_keys_before, present.values())
+            if touched:
+                from services import episode_sync
+                await episode_sync.refresh_series_files(session, touched)
             await session.commit()
 
         return {"to_probe": to_probe, "vanished_ids": vanished_ids, "known_available": known_available}
@@ -833,6 +861,7 @@ class LibraryInventoryService:
             return 0
         marked = 0
         now = self.clock()
+        touched: set = set()
         async with self.db_session_factory() as session:
             for start in range(0, len(row_ids), _CHUNK):
                 result = await session.execute(
@@ -841,6 +870,11 @@ class LibraryInventoryService:
                 for row in result.scalars().all():
                     if media_file_index.mark_missing(row, now=now):
                         marked += 1
+                        if row.series_id and row.role == "episode":
+                            touched.add(row.series_id)
+            if touched:
+                from services import episode_sync
+                await episode_sync.refresh_series_files(session, touched)
             await session.commit()
         return marked
 

@@ -2,13 +2,15 @@
 The To-Do (attention) list.
 
 - ``GET /api/attention/summary`` — ``{counts: {<kind>: n}, total, generatedAt}``;
-  ``total`` leaves out ``unripped_disc`` and ``unprobed``. Cached in process
+  ``total`` leaves out ``name_check``, ``unprobed``, ``upgrade_candidate`` and ``unripped_disc``. Cached in process
   for about a minute; dismiss, review and rename writes clear it.
 - ``GET /api/attention/items?kind=&mediaType=&mediaId=&limit=&offset=`` —
   ``{items, total}``. ``mediaType`` + ``mediaId`` narrow it to one title, with
   the same id forms as ``/api/catalog/media/{type}/{id}/detail``.
 - ``POST /api/attention/dismiss`` ``{kind, subjectType, subjectId, days?, note?}``
   — hides the item until its fact changes (``days`` null) or for ``days`` days.
+  A ``missing_episodes`` item also takes ``seasons`` (some of the seasons it
+  lists): those seasons stop counting and the item lists only the others.
 - ``DELETE /api/attention/dismiss/{id}`` — undo a dismissal.
 - ``GET /api/attention/dismissals`` — every stored dismissal.
 
@@ -121,6 +123,9 @@ class DismissRequest(BaseModel):
     subjectId: str
     days: Optional[float] = None
     note: Optional[str] = None
+    # missing_episodes only: dismiss just these seasons ("not collecting season 2");
+    # omitted = every season the item lists now.
+    seasons: Optional[List[int]] = None
 
 
 @router.post("/dismiss")
@@ -149,8 +154,20 @@ async def dismiss(body: DismissRequest, req: Request, db: AsyncSession = Depends
             AttentionDismissal.subject_id == body.subjectId,
         )
     )).scalar_one_or_none()
+    fingerprint = item.get("fingerprint")
+    if body.seasons is not None and body.kind != attention_service.MISSING_EPISODES:
+        raise _error(422, "SEASONS_NOT_ALLOWED", "seasons only goes with missing_episodes items")
+    if body.kind == attention_service.MISSING_EPISODES:
+        listed = attention_service.season_set(fingerprint)
+        wanted_seasons = set(body.seasons) if body.seasons is not None else listed
+        if not wanted_seasons or not wanted_seasons <= listed:
+            raise _error(422, "UNKNOWN_SEASON", f"seasons must be some of the seasons with missing episodes: {sorted(listed)}")
+        # Seasons dismissed before (and not expired) stay dismissed.
+        if existing is not None and attention_service.dismissal_active(existing, now):
+            wanted_seasons |= attention_service.season_set(existing.fingerprint)
+        fingerprint = attention_service.seasons_fingerprint(wanted_seasons)
     row = existing or AttentionDismissal(kind=body.kind, subject_type=body.subjectType, subject_id=body.subjectId)
-    row.fingerprint = item.get("fingerprint")
+    row.fingerprint = fingerprint
     row.dismissed_until = until
     row.note = body.note
     row.created_at = now

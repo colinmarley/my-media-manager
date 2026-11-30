@@ -227,6 +227,7 @@ async def _relocate_reset_files(db: AsyncSession, reset_results: List[Dict[str, 
     Best effort: the files are already back, a DB failure must not undo or
     fail the reset (the inventory scan reconciles the rows later).
     """
+    unlinked_series = set()
     for result in reset_results:
         if not result.get("success"):
             continue
@@ -234,6 +235,8 @@ async def _relocate_reset_files(db: AsyncSession, reset_results: List[Dict[str, 
             async with media_file_index.savepoint(db):
                 row = await media_file_index.relocate(db, result["source"], result["destination"])
                 if row is not None:
+                    if row.series_id:
+                        unlinked_series.add(row.series_id)
                     media_file_index.clear_title_links(row)
         except Exception as exc:  # pylint: disable=broad-except
             logger.warning(
@@ -242,6 +245,10 @@ async def _relocate_reset_files(db: AsyncSession, reset_results: List[Dict[str, 
                 destination=result.get("destination"),
                 error=str(exc),
             )
+    if unlinked_series:
+        # Stored episode file flags; best effort, never raises.
+        from services import episode_sync
+        await episode_sync.refresh_series_files(db, unlinked_series)
 
 
 def _queue_existing_files_background(
