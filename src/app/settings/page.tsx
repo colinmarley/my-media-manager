@@ -11,6 +11,19 @@ import TapeSettingsTab from './_components/TapeSettingsTab';
 import SecurityTab from './_components/SecurityTab';
 import PhonesSection from './_components/PhonesSection';
 import EpisodesSettingsTab from './_components/EpisodesSettingsTab';
+import ConnectionsCard from './_components/ConnectionsCard';
+import BackgroundJobsCard from './_components/BackgroundJobsCard';
+import ExportSection from './_components/ExportSection';
+
+/** What the app depends on, then what its background jobs did last. */
+function StatusPanel() {
+  return (
+    <>
+      <ConnectionsCard />
+      <BackgroundJobsCard />
+    </>
+  );
+}
 
 /** The watcher's on/off switch, then the settings it runs with. */
 function IngestPanel() {
@@ -37,6 +50,8 @@ const SETTINGS_TABS = [
   { value: 'tape', label: 'Tape', Panel: TapeSettingsTab },
   { value: 'episodes', label: 'Episodes', Panel: EpisodesSettingsTab },
   { value: 'security', label: 'Security', Panel: SecurityPanel },
+  { value: 'status', label: 'Status', Panel: StatusPanel },
+  { value: 'export', label: 'Export', Panel: ExportSection },
 ] as const;
 
 type SettingsTab = (typeof SETTINGS_TABS)[number]['value'];
@@ -57,6 +72,8 @@ function SettingsTabs() {
         value={tab}
         onChange={(_event, next: SettingsTab) => router.replace(`${pathname}?tab=${next}`, { scroll: false })}
         aria-label="Settings sections"
+        variant="scrollable"
+        allowScrollButtonsMobile
         sx={{ mb: 3 }}
       >
         {SETTINGS_TABS.map((t) => (

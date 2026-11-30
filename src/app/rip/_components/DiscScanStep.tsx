@@ -10,7 +10,7 @@ import { DiscRipperService } from '@/service/disc-ripper/DiscRipperService';
 import type { DiscScanInfo, DiscTitle } from '@/types/disc-ripper/DiscRipper.type';
 import { findRipsByFingerprint } from '@/service/catalog/DiscCatalogService';
 import type { StoredRip } from '@/types/disc-ripper/DiscRipper.type';
-import { audioSummary, describeStoredRip, fmtDur, subtitleSummary } from './discRipperUtils';
+import { audioSummary, describeStoredRip, fmtDur, ripperErrorMessage, subtitleSummary } from './discRipperUtils';
 
 export default function DiscScanStep({
   titles,
@@ -61,7 +61,7 @@ export default function DiscScanStep({
         }
       }
     } catch (e: unknown) {
-      setScanError(e instanceof Error ? e.message : 'Scan failed — is the ripper service running?');
+      setScanError(ripperErrorMessage(e, 'Scan failed — is the ripper service running?'));
     } finally {
       setScanning(false);
     }
