@@ -4,13 +4,13 @@
  * unsupported states.
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const nav = vi.hoisted(() => ({ search: '', replace: vi.fn() }));
+const nav = vi.hoisted(() => ({ search: '', replace: vi.fn(), push: vi.fn() }));
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: nav.replace, refresh: vi.fn(), prefetch: vi.fn() }),
+  useRouter: () => ({ push: nav.push, replace: nav.replace, refresh: vi.fn(), prefetch: vi.fn() }),
   useSearchParams: () => new URLSearchParams(nav.search),
   usePathname: () => '/todo',
 }));
@@ -191,6 +191,46 @@ describe('To-Do page', () => {
     expect(await screen.findByText('Dismissed until it changes.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(calls().some((c) => c.method === 'DELETE' && c.url.endsWith('/api/attention/dismiss/dis-1'))).toBe(true));
+  });
+
+  it('works the list from the keyboard: j / k, Enter, o, x, d and the help popover', async () => {
+    nav.push.mockReset();
+    renderPage();
+    const table = await screen.findByRole('table', { name: 'Needs renaming' });
+    const focused = () => within(table).getAllByRole('row').find((row) => row.getAttribute('aria-current') === 'true');
+    const key = (k: string, target: Element = document.body) => act(() => { fireEvent.keyDown(target, { key: k }); });
+
+    key('j');
+    expect(focused()).toHaveAttribute('data-item-id', RENAME_A.id);
+    key('ArrowDown');
+    expect(focused()).toHaveAttribute('data-item-id', RENAME_B.id);
+    key('k');
+    expect(focused()).toHaveAttribute('data-item-id', RENAME_A.id);
+
+    key('x');
+    expect(screen.getByRole('checkbox', { name: `Select ${RENAME_A.title}` })).toBeChecked();
+
+    key('o');
+    expect(nav.push).toHaveBeenCalledWith('/titles/movie/m1?tab=files');
+
+    // Typing in the search field is text, not a shortcut.
+    const search = screen.getByLabelText('Search titles and files');
+    act(() => search.focus());
+    key('j', search);
+    expect(focused()).toHaveAttribute('data-item-id', RENAME_A.id);
+    act(() => search.blur());
+
+    key('Enter');
+    expect(await screen.findByRole('dialog', { name: 'Rename to standard name' })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Rename to standard name' })).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    key('d');
+    await waitFor(() => expect(calls().some((c) => c.method === 'POST' && c.url.endsWith('/api/attention/dismiss'))).toBe(true));
+
+    key('?');
+    const help = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(within(help).getByText('Open the title')).toBeInTheDocument();
   });
 
   it('dismisses for 30 days', async () => {

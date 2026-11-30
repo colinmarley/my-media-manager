@@ -228,6 +228,41 @@ export function sortActiveQueueItems(items: IngressQueueItem[]): IngressQueueIte
     });
 }
 
+/** The flat list's status filter: every open file, or one status. */
+export const QUEUE_LIST_STATUS_FILTERS = ['all', 'needs_review', 'pending', 'processing', 'auto_assigned'] as const;
+export type QueueListStatusFilter = (typeof QUEUE_LIST_STATUS_FILTERS)[number];
+
+/**
+ * The open files that pass the flat list's filters: one status (or all), and every word of the
+ * search found in the file name, the title read from it, the matched title or the proposed path.
+ */
+export function filterQueueItems(
+  items: IngressQueueItem[],
+  status: QueueListStatusFilter,
+  query: string,
+): IngressQueueItem[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return items.filter((item) => {
+    if (status !== 'all' && item.status !== status) return false;
+    if (words.length === 0) return true;
+    const haystack = [
+      item.file_name,
+      item.parsed_info?.title,
+      item.best_match?.title,
+      item.proposed_path,
+    ].filter(Boolean).join('\n').toLowerCase();
+    return words.every((word) => haystack.includes(word));
+  });
+}
+
+/** How many open files have each status, for the filter's menu. */
+export function countQueueStatuses(items: IngressQueueItem[]): Record<string, number> {
+  return items.reduce<Record<string, number>>((counts, item) => {
+    counts[item.status] = (counts[item.status] ?? 0) + 1;
+    return counts;
+  }, {});
+}
+
 export function getSelectableQueueItemIds(items: IngressQueueItem[]): string[] {
   return items.filter((item) => isQueueItemSelectable(item)).map((item) => item.id);
 }

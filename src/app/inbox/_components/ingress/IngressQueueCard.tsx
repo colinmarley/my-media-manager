@@ -48,6 +48,13 @@ type Props = {
   onMarkDone: (itemId: string) => void;
   onMarkFailed: (itemId: string) => void;
   onToggleItemSelection: (itemId: string, shiftKey: boolean) => void;
+  /** Filters and the shortcuts button, shown between the heading and the table. */
+  toolbar?: React.ReactNode;
+  /** Shown instead of the "no files are waiting" line when filters hide every file. */
+  emptyMessage?: string;
+  /** The row the keyboard shortcuts act on (index into `visibleQueueItems`). */
+  focusedIndex?: number;
+  onFocusRow?: (index: number) => void;
 };
 
 const IngressQueueCard: React.FC<Props> = ({
@@ -74,6 +81,10 @@ const IngressQueueCard: React.FC<Props> = ({
   onMarkDone,
   onMarkFailed,
   onToggleItemSelection,
+  toolbar,
+  emptyMessage,
+  focusedIndex = -1,
+  onFocusRow,
 }) => (
   <Card>
     <CardContent>
@@ -153,6 +164,7 @@ const IngressQueueCard: React.FC<Props> = ({
           </Button>
         </Box>
       </Box>
+      {toolbar}
       <TableContainer component={Paper} variant="outlined">
         <Table size="small">
           <TableHead>
@@ -179,14 +191,16 @@ const IngressQueueCard: React.FC<Props> = ({
             {visibleQueueItems.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={8} sx={{ color: 'text.secondary' }}>
-                  No files are waiting. New files show up here when they land in the ingest folder.
+                  {emptyMessage ?? 'No files are waiting. New files show up here when they land in the ingest folder.'}
                 </TableCell>
               </TableRow>
             ) : (
-              visibleQueueItems.map((item) => (
+              visibleQueueItems.map((item, index) => (
                 <IngressQueueTableRow
                   key={item.id}
                   item={item}
+                  focused={index === focusedIndex}
+                  onFocusRow={onFocusRow ? () => onFocusRow(index) : undefined}
                   selected={selectedQueueItemIds.includes(item.id)}
                   working={working}
                   onToggleSelection={onToggleItemSelection}

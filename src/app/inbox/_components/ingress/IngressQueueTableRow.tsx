@@ -38,6 +38,7 @@ import {
 } from '@/service/ingress/ingressQueueModel';
 import { IngressConfidenceWithExplanation } from './IngressMatchExplanation';
 import StatusChip from '@/components/ui/StatusChip';
+import { focusedRowSx } from '@/components/ui/focusedRow';
 
 type Props = {
   item: IngressQueueItem;
@@ -49,6 +50,10 @@ type Props = {
   onMarkDone: (itemId: string) => void;
   onMarkFailed: (itemId: string) => void;
   onReclassify: (itemIds: string[], classification: QueueClassificationOverride) => void;
+  /** The row the keyboard shortcuts act on. */
+  focused?: boolean;
+  /** A click on the row makes it the focused one. */
+  onFocusRow?: () => void;
 };
 
 const IngressQueueTableRow: React.FC<Props> = ({
@@ -61,8 +66,15 @@ const IngressQueueTableRow: React.FC<Props> = ({
   onMarkDone,
   onMarkFailed,
   onReclassify,
+  focused = false,
+  onFocusRow,
 }) => (
-  <TableRow>
+  <TableRow
+    data-focused={focused ? 'true' : undefined}
+    aria-current={focused ? 'true' : undefined}
+    onClick={onFocusRow}
+    sx={focusedRowSx(focused)}
+  >
     <TableCell padding="checkbox">
       <Checkbox
         checked={selected}
