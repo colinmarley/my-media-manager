@@ -5,12 +5,14 @@ import {
   attentionCountLabel,
   countByKind,
   defaultKind,
+  dismissibleSeasons,
   filterItems,
   hasFindingFix,
   groupByTitle,
   isRenamableFile,
   itemActions,
   itemFile,
+  itemTitleTab,
   kindMeta,
   kindsWithItems,
   summarizeItems,
@@ -20,20 +22,22 @@ import {
 import { attentionItem } from './attentionFixtures';
 
 describe('attention kind metadata', () => {
-  it('lists the eight kinds in order with plain labels', () => {
+  it('lists the ten kinds in order with plain labels', () => {
     expect(ATTENTION_KINDS.map((k) => k.label)).toEqual([
       'Needs assignment',
       'Needs renaming',
       'Needs a second look',
       'Missing files',
       'No source disc',
+      'Missing episodes',
       'Name check',
       'No technical details',
+      'Better copy owned',
       'Unripped discs',
     ]);
-    expect(ATTENTION_KINDS.map((k) => k.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(ATTENTION_KINDS.map((k) => k.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(kindMeta('needs_rename').emptyText).toBe('Nothing needs renaming');
-    expect(ATTENTION_KINDS.filter((k) => !k.inBadge).map((k) => k.kind)).toEqual(['name_check', 'unprobed', 'unripped_disc']);
+    expect(ATTENTION_KINDS.filter((k) => !k.inBadge).map((k) => k.kind)).toEqual(['name_check', 'unprobed', 'upgrade_candidate', 'unripped_disc']);
     for (const meta of ATTENTION_KINDS) expect(meta.icon).toBeTruthy();
   });
 
@@ -130,6 +134,33 @@ describe('itemActions', () => {
     const disc = itemActions(attentionItem({ kind: 'unripped_disc', subjectType: 'disc', subjectId: 'd9', discId: 'd9', mediaId: null }));
     expect(disc.primary).toMatchObject({ type: 'link', href: '/discs/discs/d9' });
     expect(disc.secondary[0]).toMatchObject({ href: '/rip' });
+  });
+
+  it('opens the Episodes tab for missing episodes and offers seasons to dismiss one by one', () => {
+    const item = attentionItem({
+      id: 'missing_episodes:title:s1', kind: 'missing_episodes', subjectType: 'title', subjectId: 's1',
+      mediaType: 'series', catalogType: 'series', mediaId: 's1', mediaTitle: 'The Show', current: null, expected: null,
+      title: 'Missing 4 of 22 episodes', fingerprint: 'seasons:1,3',
+      seasons: [{ seasonNumber: 1, missing: 1, aired: 10 }, { seasonNumber: 3, missing: 3, aired: 12 }],
+    });
+    expect(itemActions(item)).toEqual({ primary: { type: 'link', label: 'Open episodes', href: '/titles/series/s1?tab=episodes' }, secondary: [] });
+    expect(itemTitleTab(item)).toBe('episodes');
+    expect(itemTitleTab(attentionItem())).toBe('files');
+    expect(dismissibleSeasons(item)).toEqual([1, 3]);
+    expect(dismissibleSeasons({ ...item, seasons: [{ seasonNumber: 2, missing: 1, aired: 5 }] })).toEqual([]);
+    expect(dismissibleSeasons(attentionItem())).toEqual([]);
+    expect(summarizeItems([item])).toBe('4 episodes missing');
+  });
+
+  it('opens the disc for an upgrade candidate, with the title files and the rip page', () => {
+    const item = attentionItem({ kind: 'upgrade_candidate', subjectType: 'title', subjectId: 'm1', discId: 'd1', current: '480p' });
+    const actions = itemActions(item);
+    expect(actions.primary).toEqual({ type: 'link', label: 'Open disc', href: '/discs/discs/d1' });
+    expect(actions.secondary).toEqual([
+      { type: 'link', label: 'Open title files', href: '/titles/movie/m1?tab=files' },
+      { type: 'link', label: 'Rip a disc', href: '/rip' },
+    ]);
+    expect(summarizeItems([item])).toBe('A better disc is not ripped yet');
   });
 
   it('builds a MediaFile from the item when the FileDTO is absent', () => {

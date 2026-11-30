@@ -19,7 +19,7 @@ import { ArrowForward } from '@mui/icons-material';
 
 import FileTechChips from '@/components/ui/FileTechChips';
 import StatusChip from '@/components/ui/StatusChip';
-import { itemActions, SEVERITY_META, titleHref, type AttentionAction } from '@/service/attention/attentionModel';
+import { itemActions, itemTitleTab, SEVERITY_META, titleHref, type AttentionAction } from '@/service/attention/attentionModel';
 import { borders, fontFamilies, surfaces } from '@/theme/tokens';
 import type { AttentionItem } from '@/types/attention/Attention.type';
 import { formatBytes } from '@/utils/format';
@@ -56,7 +56,7 @@ const CurrentExpected = ({ current, expected }: { current: string | null; expect
 const TodoItemRow = ({ item, selectable, selected, onToggle, busy, onAction, onDismiss }: Omit<Props, 'items' | 'label' | 'onToggleAll' | 'selectable'> & { item: AttentionItem; selectable: boolean }) => {
   const actions = itemActions(item);
   const severity = SEVERITY_META[item.severity] ?? SEVERITY_META.low;
-  const href = titleHref(item);
+  const href = titleHref(item, itemTitleTab(item));
   const file = item.file;
 
   return (

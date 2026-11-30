@@ -5,10 +5,11 @@ import Link from 'next/link';
 import { Button, Divider, IconButton, ListItemText, Menu, MenuItem, Stack, Tooltip } from '@mui/material';
 import { MoreVert } from '@mui/icons-material';
 
-import type { AttentionAction, ItemActions } from '@/service/attention/attentionModel';
+import { dismissibleSeasons, type AttentionAction, type ItemActions } from '@/service/attention/attentionModel';
 import type { AttentionItem } from '@/types/attention/Attention.type';
 
-export type DismissChoice = { days: number | null; withNote?: boolean };
+/** `seasons`: missing episodes only, dismiss just these seasons. */
+export type DismissChoice = { days: number | null; withNote?: boolean; seasons?: number[] };
 
 interface Props {
   item: AttentionItem;
@@ -80,9 +81,14 @@ const TodoRowActions = ({ item, actions, busy, onAction, onDismiss }: Props) => 
               ),
             )}
             {secondary.length > 0 && item.dismissible && <Divider />}
+            {dismissibleSeasons(item).map((season) => (
+              <MenuItem key={`season-${season}`} onClick={() => dismiss({ days: null, seasons: [season] })}>
+                <ListItemText primary={`Not collecting season ${season}`} />
+              </MenuItem>
+            ))}
             {item.dismissible && [
               <MenuItem key="until" onClick={() => dismiss({ days: null })}>
-                <ListItemText primary="Dismiss until it changes" />
+                <ListItemText primary={item.kind === 'missing_episodes' ? 'Not collecting the missing episodes' : 'Dismiss until it changes'} />
               </MenuItem>,
               <MenuItem key="30" onClick={() => dismiss({ days: 30 })}>
                 <ListItemText primary="Dismiss for 30 days" />

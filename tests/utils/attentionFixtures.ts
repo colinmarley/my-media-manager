@@ -25,13 +25,15 @@ export const attentionItem = (overrides: Partial<AttentionItem> = {}): Attention
   fingerprint: 'fp',
   reasons: ['file_name'],
   queue: null,
+  seasons: null,
   ...overrides,
 });
 
 export const attentionSummary = (counts: Partial<AttentionSummary['counts']> = {}): AttentionSummary => {
   const full = {
-    needs_assignment: 0, needs_rename: 0, needs_review: 0, missing_file: 0, no_disc_link: 0, unprobed: 0, unripped_disc: 0, ...counts,
+    needs_assignment: 0, needs_rename: 0, needs_review: 0, missing_file: 0, no_disc_link: 0, missing_episodes: 0,
+    name_check: 0, unprobed: 0, upgrade_candidate: 0, unripped_disc: 0, ...counts,
   };
-  const total = full.needs_assignment + full.needs_rename + full.needs_review + full.missing_file + full.no_disc_link;
+  const total = full.needs_assignment + full.needs_rename + full.needs_review + full.missing_file + full.no_disc_link + full.missing_episodes;
   return { counts: full, total, generatedAt: '2026-11-11T12:00:00Z' };
 };

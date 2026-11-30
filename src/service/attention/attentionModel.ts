@@ -7,7 +7,9 @@ import {
   AlbumOutlined,
   AssignmentIndOutlined,
   DriveFileRenameOutlineOutlined,
+  HighQualityOutlined,
   LinkOffOutlined,
+  PlaylistRemoveOutlined,
   ReportProblemOutlined,
   SpellcheckOutlined,
   SearchOffOutlined,
@@ -83,13 +85,23 @@ export const ATTENTION_KINDS: AttentionKindMeta[] = [
     inBadge: true,
   },
   {
+    kind: 'missing_episodes',
+    label: 'Missing episodes',
+    description: 'Shows with episodes that have aired but have no file. Specials are not counted. Dismiss a show or a season you are not collecting.',
+    emptyText: 'No episodes are missing',
+    icon: PlaylistRemoveOutlined,
+    tone: 'info',
+    order: 5,
+    inBadge: true,
+  },
+  {
     kind: 'name_check',
     label: 'Name check',
     description: 'What the last name check found: wrong episode and folder names, and specials or extras in the wrong folder.',
     emptyText: 'The last name check found nothing else',
     icon: SpellcheckOutlined,
     tone: 'neutral',
-    order: 5,
+    order: 6,
     inBadge: false,
   },
   {
@@ -99,7 +111,17 @@ export const ATTENTION_KINDS: AttentionKindMeta[] = [
     emptyText: 'Every file has its technical details',
     icon: SearchOffOutlined,
     tone: 'neutral',
-    order: 6,
+    order: 7,
+    inBadge: false,
+  },
+  {
+    kind: 'upgrade_candidate',
+    label: 'Better copy owned',
+    description: 'Titles whose files are DVD quality while you own a Blu-ray or 4K disc of them that is not ripped yet.',
+    emptyText: 'No title has a better disc waiting to be ripped',
+    icon: HighQualityOutlined,
+    tone: 'neutral',
+    order: 8,
     inBadge: false,
   },
   {
@@ -109,7 +131,7 @@ export const ATTENTION_KINDS: AttentionKindMeta[] = [
     emptyText: 'Every disc has been ripped',
     icon: AlbumOutlined,
     tone: 'neutral',
-    order: 7,
+    order: 9,
     inBadge: false,
   },
 ];
@@ -169,8 +191,13 @@ export function todoHref(params: { kind?: string | null; mediaType?: string | nu
   return `${TODO_PATH}${qs ? `?${qs}` : ''}`;
 }
 
+export type TitleTab = 'files' | 'discs' | 'episodes';
+
+/** The tab an item's title link opens: Episodes for missing episodes, else Files. */
+export const itemTitleTab = (item: Pick<AttentionItem, 'kind'>): TitleTab => (item.kind === 'missing_episodes' ? 'episodes' : 'files');
+
 /** The title detail page of the item's title, on the given tab; null without a title. */
-export function titleHref(item: Pick<AttentionItem, 'mediaType' | 'catalogType' | 'mediaId'>, tab: 'files' | 'discs' = 'files'): string | null {
+export function titleHref(item: Pick<AttentionItem, 'mediaType' | 'catalogType' | 'mediaId'>, tab: TitleTab = 'files'): string | null {
   const type = item.mediaType || item.catalogType;
   if (!type || !item.mediaId) return null;
   return `/titles/${encodeURIComponent(type)}/${encodeURIComponent(item.mediaId)}?tab=${tab}`;
@@ -226,7 +253,7 @@ export function itemFile(item: AttentionItem): MediaFile | null {
 export const isHandFlagged = (item: AttentionItem): boolean =>
   item.kind === 'needs_review' && (item.reasons.includes('flagged') || !item.dismissible);
 
-const openTitle = (item: AttentionItem, label = 'Open title', tab: 'files' | 'discs' = 'files'): AttentionAction | null => {
+const openTitle = (item: AttentionItem, label = 'Open title', tab: TitleTab = 'files'): AttentionAction | null => {
   const href = titleHref(item, tab);
   return href ? { type: 'link', label, href } : null;
 };
@@ -300,6 +327,15 @@ export function itemActions(item: AttentionItem): ItemActions {
     }
     case 'unprobed':
       return { primary: openTitle(item, 'Open title files'), secondary: [{ type: 'rescan', label: 'Check library' }] };
+    case 'missing_episodes':
+      return { primary: openTitle(item, 'Open episodes', 'episodes'), secondary: [] };
+    case 'upgrade_candidate': {
+      const disc = item.discId ? { type: 'link' as const, label: 'Open disc', href: discHref(item.discId) } : null;
+      return {
+        primary: disc ?? openTitle(item, 'Open title', 'discs'),
+        secondary: compact([openTitle(item, 'Open title files'), { type: 'link', label: 'Rip a disc', href: RIP_DISC_PATH }]),
+      };
+    }
     case 'unripped_disc': {
       const discId = item.discId || item.subjectId;
       return {
@@ -310,6 +346,16 @@ export function itemActions(item: AttentionItem): ItemActions {
     default:
       return { primary: openTitle(item), secondary: [] };
   }
+}
+
+/**
+ * Seasons a missing-episodes item can be dismissed one by one ("Not collecting season 2").
+ * Empty with a single season: dismissing the item already means that season.
+ */
+export function dismissibleSeasons(item: AttentionItem): number[] {
+  if (item.kind !== 'missing_episodes' || !item.dismissible) return [];
+  const seasons = (item.seasons ?? []).map((season) => season.seasonNumber);
+  return seasons.length > 1 ? seasons : [];
 }
 
 /** Files that can go through the rename dialog (bulk "Rename selected"). */
@@ -381,6 +427,12 @@ function phrase(kind: AttentionKind, items: AttentionItem[]): string {
       return `${n} file${s(n)} missing`;
     case 'no_disc_link':
       return 'no files linked to its disc';
+    case 'missing_episodes': {
+      const missing = items.reduce((sum, item) => sum + (item.seasons ?? []).reduce((acc, season) => acc + season.missing, 0), 0);
+      return missing > 0 ? `${missing} episode${s(missing)} missing` : 'episodes missing';
+    }
+    case 'upgrade_candidate':
+      return 'a better disc is not ripped yet';
     case 'name_check':
       return `${n} found by the name check`;
     case 'unprobed':

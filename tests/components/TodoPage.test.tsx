@@ -204,6 +204,34 @@ describe('To-Do page', () => {
     });
   });
 
+  it('lists missing episodes per show, links the Episodes tab and dismisses one season', async () => {
+    const show = attentionItem({
+      id: 'missing_episodes:title:s1', kind: 'missing_episodes', subjectType: 'title', subjectId: 's1',
+      mediaType: 'series', catalogType: 'series', mediaId: 's1', mediaTitle: 'The Show', current: null, expected: null,
+      title: 'Missing 4 of 22 episodes', detail: 'Missing from season 1 (1 of 10) and season 3 (3 of 12).', severity: 'low',
+      fingerprint: 'seasons:1,3', reasons: ['missing_episodes'],
+      seasons: [{ seasonNumber: 1, missing: 1, aired: 10 }, { seasonNumber: 3, missing: 3, aired: 12 }],
+    });
+    state.summary = attentionSummary({ missing_episodes: 1 });
+    state.items = [show];
+    nav.search = 'kind=missing_episodes';
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Missing episodes' });
+    expect(screen.getByRole('tab', { name: /Missing episodes \(1\)/ })).toHaveAttribute('aria-selected', 'true');
+    expect(within(table).getByRole('rowheader', { name: /Missing 4 of 22 episodes/ })).toBeInTheDocument();
+    expect(within(table).getByRole('link', { name: 'The Show' })).toHaveAttribute('href', '/titles/series/s1?tab=episodes');
+    expect(within(table).getByRole('link', { name: 'Open episodes' })).toHaveAttribute('href', '/titles/series/s1?tab=episodes');
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Missing 4 of 22 episodes' }));
+    expect(await screen.findByRole('menuitem', { name: 'Not collecting the missing episodes' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Not collecting season 3' }));
+    await waitFor(() => expect(calls().some((c) => c.method === 'POST' && c.url.endsWith('/api/attention/dismiss'))).toBe(true));
+    const post = calls().find((c) => c.method === 'POST' && c.url.endsWith('/api/attention/dismiss'))!;
+    expect(JSON.parse(String(post.body))).toEqual({ kind: 'missing_episodes', subjectType: 'title', subjectId: 's1', days: null, seasons: [3] });
+    expect(await screen.findByText('Season 3 no longer counts.')).toBeInTheDocument();
+  });
+
   it('clears a hand flag with the review endpoint (no Dismiss for it)', async () => {
     nav.search = 'kind=needs_review';
     renderPage();

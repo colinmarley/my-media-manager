@@ -23,8 +23,10 @@ export const ATTENTION_KIND_KEYS: AttentionKind[] = [
   'needs_review',
   'missing_file',
   'no_disc_link',
+  'missing_episodes',
   'name_check',
   'unprobed',
+  'upgrade_candidate',
   'unripped_disc',
 ];
 
@@ -70,6 +72,7 @@ function normalizeItem(raw: Partial<AttentionItem>): AttentionItem {
     fingerprint: raw.fingerprint ?? null,
     reasons: Array.isArray(raw.reasons) ? raw.reasons : [],
     queue: raw.queue ?? null,
+    seasons: Array.isArray(raw.seasons) ? raw.seasons : null,
   };
 }
 
@@ -108,6 +111,7 @@ export async function dismissAttentionItem(request: DismissRequest): Promise<Att
   };
   const note = request.note?.trim();
   if (note) body.note = note;
+  if (request.seasons && request.seasons.length > 0) body.seasons = request.seasons;
   return api.post<AttentionDismissal>('/api/attention/dismiss', body);
 }
 
