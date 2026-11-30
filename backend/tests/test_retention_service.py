@@ -40,6 +40,10 @@ def _compiled(stmt):
     return stmt.compile(dialect=postgresql.dialect())
 
 
+# The original four targets only: the closed-row windows (D10) set to 0 leave those targets out.
+NO_CLOSED = {"ignored_queue_days": 0, "dismissed_queue_days": 0, "gone_queue_days": 0}
+
+
 def _by_table(executed):
     out = {}
     for stmt in executed:
@@ -58,7 +62,7 @@ class TestRunRetention:
 
         factory, db, executed = _session_factory(rowcount=3)
         counts = await run_retention(
-            factory, now=NOW, dry_run=False, history_days=180, completed_queue_days=90
+            factory, now=NOW, dry_run=False, history_days=180, completed_queue_days=90, **NO_CLOSED
         )
 
         assert counts == {
@@ -76,7 +80,9 @@ class TestRunRetention:
         from services.retention_service import run_retention
 
         factory, _db, executed = _session_factory()
-        await run_retention(factory, now=NOW, dry_run=False, history_days=180, completed_queue_days=90)
+        await run_retention(
+            factory, now=NOW, dry_run=False, history_days=180, completed_queue_days=90, **NO_CLOSED
+        )
         stmts = _by_table(executed)
 
         assert set(stmts) == {"sessions", "mobile_tokens", "ingress_processing_history", "ingress_queue"}
@@ -90,13 +96,17 @@ class TestRunRetention:
         from services.retention_service import run_retention
 
         factory, _db, executed = _session_factory()
-        await run_retention(factory, now=NOW, dry_run=False, history_days=180, completed_queue_days=90)
+        await run_retention(
+            factory, now=NOW, dry_run=False, history_days=180, completed_queue_days=90, **NO_CLOSED
+        )
         compiled = _compiled(_by_table(executed)["ingress_queue"])
         sql = str(compiled)
 
         assert "ingress_queue.status = " in sql
         statuses = [v for v in compiled.params.values() if isinstance(v, str)]
-        assert statuses == ["completed"]
+        # "completed", plus the undo guard on ingest_operations (op 'move', status 'done').
+        assert statuses == ["completed", "move", "done"]
+        assert "NOT (EXISTS" in sql and "ingest_operations.undone_at IS NULL" in sql
         assert "needs_review" not in sql and "failed" not in sql
 
     @pytest.mark.asyncio
@@ -105,7 +115,7 @@ class TestRunRetention:
 
         factory, db, executed = _session_factory(rowcount=7)
         counts = await run_retention(
-            factory, now=NOW, dry_run=True, history_days=180, completed_queue_days=90
+            factory, now=NOW, dry_run=True, history_days=180, completed_queue_days=90, closed_queue_enabled=True
         )
 
         assert set(counts.values()) == {7}
@@ -126,9 +136,13 @@ class TestRunRetention:
         assert log.info.call_args.kwargs["dry_run"] is True
         assert log.info.call_args.kwargs["sessions"] == 2
 
-        await retention.run_retention(factory, now=NOW, dry_run=False)
-        assert "deleted" in log.info.call_args.args[0]
-        assert log.info.call_args.kwargs["dry_run"] is False
+        log.reset_mock()
+        await retention.run_retention(factory, now=NOW, dry_run=False, closed_queue_enabled=False)
+        first, second = log.info.call_args_list
+        assert first.args[0] == "Retention: rows deleted"
+        assert first.kwargs["dry_run"] is False and "ingress_queue_ignored" not in first.kwargs
+        assert "would be deleted" in second.args[0]  # the closed rows, counted while the gate is off
+        assert second.kwargs == {"ingress_queue_ignored": 2, "ingress_queue_dismissed": 2, "ingress_queue_gone": 2}
 
     @pytest.mark.asyncio
     async def test_settings_drive_defaults(self, monkeypatch):
@@ -137,6 +151,8 @@ class TestRunRetention:
         monkeypatch.setattr(retention.settings, "retention_dry_run", True)
         monkeypatch.setattr(retention.settings, "retention_ingress_history_days", 10)
         monkeypatch.setattr(retention.settings, "retention_completed_queue_days", 5)
+        for name in ("retention_ignored_queue_days", "retention_dismissed_queue_days", "retention_gone_queue_days"):
+            monkeypatch.setattr(retention.settings, name, 0)
         factory, db, executed = _session_factory()
 
         await retention.run_retention(factory, now=NOW)
@@ -157,6 +173,11 @@ class TestSettings:
         assert s.retention_interval_hours == 24
         assert s.retention_ingress_history_days == 180
         assert s.retention_completed_queue_days == 90
+        # Closed-row retention ships switched off, with long windows.
+        assert s.retention_closed_queue_enabled is False
+        assert s.retention_ignored_queue_days == 365
+        assert s.retention_dismissed_queue_days == 365
+        assert s.retention_gone_queue_days == 180
 
     def test_env_overrides(self, monkeypatch):
         from config.settings import LibrarySettings

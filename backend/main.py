@@ -40,7 +40,7 @@ from api.posters import router as posters_router
 from api.library_compliance import router as library_compliance_router
 from api.extras import router as extras_router
 from api.tape_ingest import router as tape_ingest_router
-from api.tape_settings import router as tape_settings_router
+from api.tape_settings import apply_saved_tape_settings, router as tape_settings_router
 from api.mobile_auth import require_any_auth, router as mobile_auth_router
 from api.media_images import router as media_images_router
 from api.metadata_search import router as metadata_search_router
@@ -63,7 +63,7 @@ from db.models import AppConfig
 from services.metrics import DomainMetricsCollector
 from services.filesystem_manager import FileSystemManager
 from services.file_watcher_service import FileWatcherService
-from services.ingress_queue_service import IngressQueueService
+from services.ingress_queue_service import IngressQueueService, QueueItemBusy
 from services.content_verifier import ContentVerifier, run_content_verify_loop
 from services.ingest_ai_classifier import IngestAIClassifier
 from services.auto_matcher_service import AutoMatcherService
@@ -73,7 +73,12 @@ from services.library_compliance_service import LibraryComplianceService
 from services.retention_service import run_retention_loop
 from services.library_inventory_service import LibraryInventoryService, run_inventory_loop
 from services import storage_paths
-from api.ingress_operations import apply_runtime_config, normalize_config_overrides
+from api.ingress_operations import (
+    apply_runtime_config,
+    normalize_config_overrides,
+    processing_state,
+    watcher_wanted_at_startup,
+)
 from utils.logging import logger
 
 # Global service instances - initialized during application startup
@@ -120,14 +125,16 @@ async def run_ingress_auto_processor(app: FastAPI):
                 now = __import__('time').time()
                 # Terminal statuses (completed, ignored) are never auto-retried.
                 for item_id in queue_service.get_retry_candidate_ids(now=now):
-                    await queue_service.retry_item(item_id)
+                    try:
+                        await queue_service.retry_item(item_id)
+                    except QueueItemBusy:
+                        continue  # a person is acting on it right now
                     logger.info("Auto-retrying failed ingress item", item_id=item_id)
+                # Rows whose write failed even after its retries (database briefly unreachable).
+                await queue_service.flush_unsaved_items()
 
-            if (
-                watcher_service
-                and queue_service
-                and watcher_service.is_running
-            ):
+            # Paused while the watcher is stopped; GET /queue/status reports the same state.
+            if queue_service and processing_state(app.state, processor_running=True)["active"]:
                 processed = await queue_service.process_next_item()
                 if processed is not None:
                     await asyncio.sleep(0.1)
@@ -235,6 +242,14 @@ async def lifespan(app: FastAPI):
         logger.warning("Could not load the persisted ingress config; using settings", error=str(exc))
     storage_paths.set_overrides(persisted_ingress_config)
 
+    # Tape ingest settings saved in Settings; without this the service fell back to the env
+    # defaults after a restart while the screen kept showing the saved values.
+    try:
+        async with AsyncSessionLocal() as tape_db:
+            await apply_saved_tape_settings(tape_db)
+    except Exception as exc:
+        logger.warning("Could not load the saved tape ingest settings; using settings", error=str(exc))
+
     auto_matcher_service = AutoMatcherService(
         omdb_api_key=settings.omdb_api_key,
         tmdb_api_key=settings.tmdb_api_key,
@@ -271,6 +286,12 @@ async def lifespan(app: FastAPI):
         await ingress_queue_service.load_persisted_paths()
     except Exception as exc:
         logger.warning("Could not load the ingress queue path index", error=str(exc))
+
+    try:
+        # Rows a failed write left open after their file was filed: the operations log says where it went.
+        await ingress_queue_service.reconcile_filed_rows()
+    except Exception as exc:
+        logger.warning("Could not reconcile ingress rows with the operations log", error=str(exc))
 
     try:
         # Rips that announced their files but had not confirmed delivery when the service stopped.
@@ -353,7 +374,11 @@ async def lifespan(app: FastAPI):
         except OSError as exc:
             logger.warning("Could not create ingress path", path=ingress_path, error=str(exc))
 
-    if settings.ingress_auto_start_watcher and ingest_roots:
+    # Started or stopped from Settings last time: that wins over the env default.
+    watcher_wanted = watcher_wanted_at_startup(persisted_ingress_config)
+    if not watcher_wanted:
+        logger.info("Ingress watcher left stopped (as it was before the restart, or by default)")
+    if watcher_wanted and ingest_roots:
         try:
             file_watcher_service.start_watching(ingest_roots)
             logger.info(

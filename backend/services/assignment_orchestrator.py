@@ -5,6 +5,7 @@ Creates assignment records for high-confidence ingress queue items and links the
 to existing media records when possible.
 """
 
+import asyncio
 import uuid
 from datetime import datetime
 from typing import Any, Dict, Optional
@@ -156,7 +157,8 @@ class AssignmentOrchestrator:
             if queue_item.get("unknown_episode_label"):
                 assignment_doc["unknownEpisodeLabel"] = queue_item["unknown_episode_label"]
 
-        media_payload = self._build_media_payload(best_match, parsed_info, media_type)
+        # The enrichment calls OMDb/TMDB with a blocking HTTP client: off the event loop.
+        media_payload = await asyncio.to_thread(self._build_media_payload, best_match, parsed_info, media_type)
         canonical_title = media_payload.get("seriesTitle") or media_payload.get("title") or best_match.get("title")
         canonical_year = media_payload.get("year") or best_match.get("year") or parsed_info.get("year")
         canonical_imdb_id = media_payload.get("imdbId") or imdb_id

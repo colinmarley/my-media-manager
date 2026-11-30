@@ -96,7 +96,15 @@ HOLD_REASON_KEY = "hold_reason"
 
 
 class QueueItemBusy(ValueError):
-    """The auto-processor holds this item (status `processing`); acting on it now would be overwritten."""
+    """Another action holds this item (the auto-processor or a person's accept, assign, undo...).
+
+    Acting on it now would run concurrently with that action: the file could be filed twice or the
+    decision lost. The routes answer 409; the caller tries again in a moment.
+    """
+
+
+def queue_item_busy(item_id: str) -> QueueItemBusy:
+    return QueueItemBusy(f"Queue item '{item_id}' is being processed; try again in a moment")
 
 
 def _to_epoch_seconds(value: Any) -> Optional[float]:
@@ -232,12 +240,38 @@ class IngressQueueService:
         # Items whose destination is being resolved and organized right now; a
         # proposal refresh running in a worker thread must not touch them.
         self._organizing_ids: Set[str] = set()
+        # Per-row claims: the id of every item an action is working on right now (the auto-processor
+        # matching it, a person's accept / assign / ignore / undo...). One holder at a time; anyone
+        # else gets QueueItemBusy (409) instead of running concurrently. In process and under
+        # self.lock: there is one backend process and the in-memory item is what every path writes.
+        self._claimed_ids: Set[str] = set()
+        # Items whose row write failed after every retry; flush_unsaved_items tries them again.
+        self._unsaved_item_ids: Set[str] = set()
         # One proposal refresh at a time, so an older snapshot can never be
         # written over a newer one.
         self._proposal_refresh_lock = threading.Lock()
         # Track-set mappings by (folder, tracks and durations), so every file of
         # a disc rip reuses the mapping computed for its first file.
         self._track_set_cache: Dict[Tuple[str, Tuple[Tuple[str, Any], ...]], Optional[SetMapping]] = {}
+
+    def claim_locked(self, item: IngressQueueItem) -> None:
+        """Take the per-row claim on ``item`` (caller holds ``self.lock``).
+
+        Raises QueueItemBusy when another action holds it, or its status is ``processing``
+        (an undo or an accept in progress marks it so, and rows restored mid-run say so too).
+        Every claim is released with ``release_claim`` in a ``finally``.
+        """
+        if item.status == QUEUE_PROCESSING or item.id in self._claimed_ids:
+            raise queue_item_busy(item.id)
+        self._claimed_ids.add(item.id)
+
+    def release_claim(self, item: IngressQueueItem) -> None:
+        with self.lock:
+            self._claimed_ids.discard(item.id)
+
+    def is_claimed(self, item_id: str) -> bool:
+        with self.lock:
+            return item_id in self._claimed_ids
 
     @staticmethod
     def _to_datetime(value: Optional[float]) -> Optional[datetime]:
@@ -420,10 +454,10 @@ class IngressQueueService:
                     return declaration
                 # Ingest folders are named "Title (Year) [imdbid-tt...]": the brackets must not be
                 # read as a glob character class.
-                manifests = [
-                    path for path in glob.glob(os.path.join(glob.escape(source_root), rip_records.MANIFEST_GLOB))
-                    if path not in self._rip_manifests_seen
-                ]
+                found = await asyncio.to_thread(
+                    glob.glob, os.path.join(glob.escape(source_root), rip_records.MANIFEST_GLOB)
+                )
+                manifests = [path for path in found if path not in self._rip_manifests_seen]
                 if not manifests:
                     return None
                 self._rip_manifests_seen.update(manifests)
@@ -575,11 +609,22 @@ class IngressQueueService:
             if candidate is None:
                 return None
 
+            # Claimed until this run has saved its result, through matching and any auto-filing: a
+            # person's accept or assign of the same file waits for it (409) instead of racing it.
+            self._claimed_ids.add(candidate.id)
             candidate.status = QUEUE_PROCESSING
             candidate.attempts += 1
             candidate.last_attempt = time.time()
             stale_keys = self._item_proposal_keys(candidate)
 
+        try:
+            return await self._process_claimed_item(candidate, stale_keys)
+        finally:
+            self.release_claim(candidate)
+
+    async def _process_claimed_item(
+        self, candidate: IngressQueueItem, stale_keys: Set[Tuple[Any, ...]]
+    ) -> IngressQueueItem:
         start_time = time.time()
         try:
             if not self._is_video_file_path(candidate.file_path):
@@ -604,8 +649,10 @@ class IngressQueueService:
                 )
                 return candidate
 
+            # Everything below that reads the NAS (MediaInfo, folder listings) or calls OMDb/TMDB runs in a
+            # worker thread: on the event loop it stalled every request while a file was matched.
             if candidate.media_duration_ms is None:
-                candidate.media_duration_ms = _get_file_duration(candidate.file_path)
+                candidate.media_duration_ms = await asyncio.to_thread(_get_file_duration, candidate.file_path)
 
             source_root = self._resolve_source_root(candidate)
             context_folder_name = os.path.basename(source_root.rstrip(os.sep)) or os.path.basename(os.path.dirname(candidate.file_path))
@@ -622,7 +669,7 @@ class IngressQueueService:
             if hold_reason:
                 parsed_info[HOLD_REASON_KEY] = hold_reason
 
-            inferred_media_type = self._infer_source_media_type(source_root)
+            inferred_media_type = await asyncio.to_thread(self._infer_source_media_type, source_root)
             if inferred_media_type == "episode":
                 parsed_info["media_type"] = "episode"
             # What the ripper declared this file to be (title ids, episode, feature or extra) beats
@@ -648,7 +695,7 @@ class IngressQueueService:
             # rip is matched as a set: series from the folder, episodes from
             # track order and durations. Such a mapping is a guess, so it is
             # always held for review with the proposal pre-filled.
-            track_result = self._match_track_set(candidate, parsed_info)
+            track_result = await asyncio.to_thread(self._match_track_set, candidate, parsed_info)
             force_review_reason: Optional[str] = None
             if track_result is not None:
                 match_result, parsed_info["track_mapping"], force_review_reason = track_result
@@ -656,8 +703,8 @@ class IngressQueueService:
                 parsed_info.pop("track_mapping", None)
                 # The matcher compares the file duration with the provider runtime;
                 # it is passed alongside, not stored in parsed_info.
-                match_result = self._run_matcher(
-                    {**parsed_info, "media_duration_ms": candidate.media_duration_ms}
+                match_result = await asyncio.to_thread(
+                    self._run_matcher, {**parsed_info, "media_duration_ms": candidate.media_duration_ms}
                 )
             # A held file is matched (so the proposal is pre-filled) but never
             # auto-assigned: the same forced-review path as a track-set guess.
@@ -835,13 +882,17 @@ class IngressQueueService:
             item = self.items_by_id.get(item_id)
             if item is None or item.status in QUEUE_TERMINAL_STATUSES:
                 return None
+            self.claim_locked(item)
 
             item.status = QUEUE_PENDING
             item.last_error = None
 
-        await self._persist_queue_item(item)
-        if history_extra is not None:
-            await self._record_history_event(item, "retry_requested", history_extra)
+        try:
+            await self._persist_queue_item(item)
+            if history_extra is not None:
+                await self._record_history_event(item, "retry_requested", history_extra)
+        finally:
+            self.release_claim(item)
         return item
 
     async def mark_ignored(
@@ -855,10 +906,9 @@ class IngressQueueService:
             item = self.items_by_id.get(item_id)
             if item is None:
                 return None
-            if item.status == QUEUE_PROCESSING:
-                # process_next_item still holds this object and would overwrite `ignored` (and may organize
-                # the file) when it persists; refuse rather than lose the reviewer's decision.
-                raise QueueItemBusy(f"Queue item '{item_id}' is being processed; try again once it finishes")
+            # process_next_item (or another action) still holds this object and would overwrite `ignored`
+            # (and may organize the file) when it persists; refuse rather than lose the reviewer's decision.
+            self.claim_locked(item)
 
             item.status = QUEUE_IGNORED
             item.processed_at = time.time()
@@ -870,9 +920,12 @@ class IngressQueueService:
                 setattr(item, name, value)
             self._proposal_matches.pop(item.id, None)
 
-        await self._store_proposals_safely(stale_keys, skip_persist={item.id})
-        await self._persist_queue_item(item)
-        await self._record_history_event(item, "item_ignored", dict(history_extra or {}))
+        try:
+            await self._store_proposals_safely(stale_keys, skip_persist={item.id})
+            await self._persist_queue_item(item)
+            await self._record_history_event(item, "item_ignored", dict(history_extra or {}))
+        finally:
+            self.release_claim(item)
         return item
 
     def get_retry_candidate_ids(
@@ -1176,9 +1229,9 @@ class IngressQueueService:
 
         for member in members:
             if member.media_duration_ms is None:
-                member.media_duration_ms = _get_file_duration(member.file_path)
+                member.media_duration_ms = await asyncio.to_thread(_get_file_duration, member.file_path)
 
-        main_exists, _, main_duration_ms, _ = self._scan_movie_folder_state(best_match)
+        main_exists, _, main_duration_ms, _ = await asyncio.to_thread(self._scan_movie_folder_state, best_match)
         group = [
             {
                 "id": member.id,
@@ -1422,13 +1475,24 @@ class IngressQueueService:
             item = self.items_by_id.get(item_id)
             if item is None:
                 return None
-            if item.status == QUEUE_PROCESSING:
-                raise QueueItemBusy(f"Queue item '{item_id}' is being processed; try again once it finishes")
+            self.claim_locked(item)
             stale_keys = self._item_proposal_keys(item)
-            # Claim it for the organize below, so the auto-processor can't pick it up meanwhile. Every path
-            # out of this method sets the final status (completed or failed).
+            # Shown as `processing` while it organizes. Every path out of _complete_claimed_item sets
+            # the final status (completed or failed).
             item.status = QUEUE_PROCESSING
 
+        try:
+            return await self._complete_claimed_item(item, stale_keys, history_extra, manual_action)
+        finally:
+            self.release_claim(item)
+
+    async def _complete_claimed_item(
+        self,
+        item: IngressQueueItem,
+        stale_keys: Set[Tuple[Any, ...]],
+        history_extra: Optional[Dict[str, Any]],
+        manual_action: bool,
+    ) -> IngressQueueItem:
         organization_error: Optional[str] = None
         organized = False
         assignment_id: Optional[str] = None
@@ -1511,6 +1575,7 @@ class IngressQueueService:
             item = self.items_by_id.get(item_id)
             if item is None:
                 return None
+            self.claim_locked(item)
 
             item.status = QUEUE_FAILED
             item.last_error = reason
@@ -1518,15 +1583,18 @@ class IngressQueueService:
             item.last_attempt = time.time()
             item.processed_at = time.time()
 
-        await self._persist_queue_item(item)
+        try:
+            await self._persist_queue_item(item)
 
-        await self._record_history_event(
-            item,
-            "marked_failed",
-            {
-                "error": reason,
-            },
-        )
+            await self._record_history_event(
+                item,
+                "marked_failed",
+                {
+                    "error": reason,
+                },
+            )
+        finally:
+            self.release_claim(item)
         return item
 
     async def restore_item(self, item_id: str) -> Optional[IngressQueueItem]:
@@ -1546,6 +1614,8 @@ class IngressQueueService:
                 )
             if not os.path.exists(item.file_path):
                 raise FileNotFoundError(f"The file is no longer in the ingest folder: {item.file_path}")
+            # Held until the row is saved: the processor must not pick up the `pending` it is about to be.
+            self.claim_locked(item)
             previous = item.status
             item.status = QUEUE_PENDING
             item.last_error = None
@@ -1554,8 +1624,11 @@ class IngressQueueService:
                 self.item_order.append(item.id)
             self.path_to_item_id[item.file_path] = item.id
 
-        await self._persist_queue_item(item)
-        await self._record_history_event(item, "restored", {"previous_status": previous})
+        try:
+            await self._persist_queue_item(item)
+            await self._record_history_event(item, "restored", {"previous_status": previous})
+        finally:
+            self.release_claim(item)
         return item
 
     async def dismiss_item(self, item_id: str) -> Optional[IngressQueueItem]:
@@ -1565,14 +1638,16 @@ class IngressQueueService:
             item = self.items_by_id.get(item_id)
             if item is None:
                 return None
-            if item.status == QUEUE_PROCESSING:
-                raise QueueItemBusy(f"Queue item '{item_id}' is being processed; try again once it finishes")
+            self.claim_locked(item)
             item.status = QUEUE_DISMISSED
             item.last_error = None
             item.processed_at = time.time()
 
-        await self._persist_queue_item(item)
-        await self._record_history_event(item, "dismissed", {})
+        try:
+            await self._persist_queue_item(item)
+            await self._record_history_event(item, "dismissed", {})
+        finally:
+            self.release_claim(item)
         return item
 
     async def manual_assign_item(
@@ -1591,8 +1666,26 @@ class IngressQueueService:
             item = self.items_by_id.get(item_id)
             if item is None:
                 return None
+            # Held through the organize below: the auto-processor working on the same file (or a second
+            # assign) would otherwise file it twice or overwrite this decision.
+            self.claim_locked(item)
             stale_keys = self._item_proposal_keys(item)
 
+        try:
+            return await self._manual_assign_claimed_item(
+                item, stale_keys, match_payload, organize_now, manual_action
+            )
+        finally:
+            self.release_claim(item)
+
+    async def _manual_assign_claimed_item(
+        self,
+        item: IngressQueueItem,
+        stale_keys: Set[Tuple[Any, ...]],
+        match_payload: Dict[str, Any],
+        organize_now: bool,
+        manual_action: bool,
+    ) -> IngressQueueItem:
         media_type = match_payload.get("media_type") or "movie"
         _valid_types = ("movie", "episode", "series", "documentary", "live_performance")
         if media_type not in _valid_types:
@@ -2583,6 +2676,8 @@ class IngressQueueService:
             return {
                 "total": len(self.item_order),
                 "counts": counts,
+                # Items whose latest state could not be written to the database (retried in the background).
+                "unsaved": len(self._unsaved_item_ids),
                 "recent": [
                     history_item
                     for history_item in self.processing_history[-25:]
@@ -2653,7 +2748,7 @@ class IngressQueueService:
         pending_items = [
             self.items_by_id[item_id]
             for item_id in self.item_order
-            if self.items_by_id[item_id].status == QUEUE_PENDING
+            if self.items_by_id[item_id].status == QUEUE_PENDING and item_id not in self._claimed_ids
         ]
 
         if not pending_items:
@@ -2973,8 +3068,9 @@ class IngressQueueService:
         # destination and organizing the file.
         self._organizing_ids.add(item.id)
         try:
-            self._repair_missing_source_path(item)
-            self._prime_organization_hints_for_item(item)
+            # Both read the NAS (the item's folder, the destination folder, MediaInfo): off the loop.
+            await asyncio.to_thread(self._repair_missing_source_path, item)
+            await asyncio.to_thread(self._prime_organization_hints_for_item, item)
             queue_payload = item.to_dict()
             queue_payload["manual_assignment"] = bool(manual_action)
             return await self.assignment_orchestrator.auto_assign(
@@ -3243,7 +3339,7 @@ class IngressQueueService:
         with self.lock:
             busy = {
                 item_id for item_id, item in self.items_by_id.items() if item.status == QUEUE_PROCESSING
-            } | set(self._organizing_ids)
+            } | set(self._organizing_ids) | set(self._claimed_ids)
 
         candidates = []
         for row in rows:
@@ -3346,7 +3442,7 @@ class IngressQueueService:
         with self.lock:
             busy = {
                 item_id for item_id, item in self.items_by_id.items() if item.status == QUEUE_PROCESSING
-            } | set(self._organizing_ids)
+            } | set(self._organizing_ids) | set(self._claimed_ids)
 
         def _probe() -> Tuple[List[str], List[str]]:
             root_ok: Dict[str, bool] = {}
@@ -3391,7 +3487,11 @@ class IngressQueueService:
             with self.lock:
                 for item_id in gone:
                     tracked = self.items_by_id.get(item_id)
-                    if tracked is not None and tracked.status != QUEUE_PROCESSING:
+                    if (
+                        tracked is not None
+                        and tracked.status != QUEUE_PROCESSING
+                        and item_id not in self._claimed_ids
+                    ):
                         self._forget_item(item_id)
         open_gone = [row_id for row_id in gone if row_id in open_ids]
         open_back = [row_id for row_id in back if row_id in open_ids]
@@ -3549,38 +3649,214 @@ class IngressQueueService:
             if old_id in self._organizing_ids:
                 self._organizing_ids.discard(old_id)
                 self._organizing_ids.add(row_id)
+            if old_id in self._claimed_ids:
+                self._claimed_ids.discard(old_id)
+                self._claimed_ids.add(row_id)
 
-    async def _persist_queue_item(self, item: IngressQueueItem) -> None:
-        if self.db_session_factory is not None:
+    # A row write is tried this many times, with these pauses between tries. A failure after a file
+    # was moved would otherwise leave the row open at a path that no longer exists.
+    PERSIST_ATTEMPTS = 3
+    PERSIST_RETRY_DELAYS_SECONDS = (0.25, 1.0)
+    # ingest_operations row recorded when a filed item's queue row could not be written (D6).
+    OP_QUEUE_ROW_UNSAVED = "queue_row_unsaved"
+
+    async def _write_queue_item_once(self, item: IngressQueueItem) -> None:
+        async with self.db_session_factory() as session:
+            existing = await session.get(DBIngressQueueItem, item.id)
             try:
-                async with self.db_session_factory() as session:
-                    existing = await session.get(DBIngressQueueItem, item.id)
-                    try:
-                        self._write_queue_row(session, existing, item)
-                        await session.commit()
-                    except IntegrityError:
-                        # file_path is unique. The path index normally hands a re-detected file the
-                        # id of its row; when it could not (index not loaded, row written elsewhere)
-                        # the insert collides. Adopt the row that tracks this file instead of failing.
-                        await session.rollback()
-                        if existing is not None:
-                            raise
-                        by_path = await session.execute(
-                            select(DBIngressQueueItem).where(DBIngressQueueItem.file_path == item.file_path)
-                        )
-                        existing = by_path.scalar_one_or_none()
-                        if existing is None:
-                            raise
-                        self._adopt_row_id(item, str(existing.id))
-                        self._write_queue_row(session, existing, item)
-                        await session.commit()
-                self.persisted_paths[item.file_path] = (item.id, item.status)
-            except Exception as exc:
-                logger.warning(
-                    "Failed to persist ingress queue item to database",
-                    item_id=item.id,
-                    error=str(exc),
+                self._write_queue_row(session, existing, item)
+                await session.commit()
+            except IntegrityError:
+                # file_path is unique. The path index normally hands a re-detected file the
+                # id of its row; when it could not (index not loaded, row written elsewhere)
+                # the insert collides. Adopt the row that tracks this file instead of failing.
+                await session.rollback()
+                if existing is not None:
+                    raise
+                by_path = await session.execute(
+                    select(DBIngressQueueItem).where(DBIngressQueueItem.file_path == item.file_path)
                 )
+                existing = by_path.scalar_one_or_none()
+                if existing is None:
+                    raise
+                self._adopt_row_id(item, str(existing.id))
+                self._write_queue_row(session, existing, item)
+                await session.commit()
+        self.persisted_paths[item.file_path] = (item.id, item.status)
+
+    async def _persist_queue_item(
+        self, item: IngressQueueItem, attempts: Optional[int] = None, record_failure: bool = True
+    ) -> bool:
+        """Write the item's row; True when it was saved.
+
+        Retried a few times. When every try fails the item stays as it is in memory (the live
+        queue keeps working from it), is listed in ``_unsaved_item_ids`` for
+        ``flush_unsaved_items`` to try again, the failure is logged as an error and, for an item
+        that was already filed, recorded in ``ingest_operations`` so the mismatch can be found
+        (and ``reconcile_filed_rows`` repairs the row on the next start).
+        """
+        if self.db_session_factory is None:
+            return True
+        tries = max(1, attempts if attempts is not None else self.PERSIST_ATTEMPTS)
+        last_error: Optional[BaseException] = None
+        for attempt in range(tries):
+            try:
+                await self._write_queue_item_once(item)
+            except Exception as exc:  # pylint: disable=broad-except
+                last_error = exc
+                if attempt + 1 < tries:
+                    delays = self.PERSIST_RETRY_DELAYS_SECONDS
+                    delay = delays[min(attempt, len(delays) - 1)] if delays else 0
+                    logger.warning(
+                        "Failed to persist ingress queue item; retrying",
+                        item_id=item.id,
+                        attempt=attempt + 1,
+                        error=str(exc),
+                    )
+                    await asyncio.sleep(delay)
+                continue
+            with self.lock:
+                self._unsaved_item_ids.discard(item.id)
+            return True
+
+        with self.lock:
+            self._unsaved_item_ids.add(item.id)
+        if record_failure:
+            logger.error(
+                "Ingress queue item could not be saved; the database row is out of date",
+                item_id=item.id,
+                status=item.status,
+                file_path=item.file_path,
+                proposed_path=item.proposed_path,
+                attempts=tries,
+                error=str(last_error),
+            )
+            if item.status == QUEUE_COMPLETED:
+                await self._record_unsaved_filed_row(item, last_error)
+        return False
+
+    async def _record_unsaved_filed_row(self, item: IngressQueueItem, error: Optional[BaseException]) -> None:
+        """Leave a trace in ingest_operations: the file was filed, its queue row does not say so."""
+        from db.models import IngestOperation
+
+        try:
+            async with self.db_session_factory() as session:
+                session.add(IngestOperation(
+                    id=str(uuid.uuid4()),
+                    queue_item_id=item.id,
+                    assignment_id=item.assignment_id,
+                    op=self.OP_QUEUE_ROW_UNSAVED,
+                    src=item.file_path,
+                    dst=item.proposed_path,
+                    status="failed",
+                    error=f"queue row not saved after the file was filed: {error}",
+                    created_at=datetime.now(timezone.utc),
+                ))
+                await session.commit()
+        except Exception as exc:  # pylint: disable=broad-except
+            logger.error("Could not record the unsaved queue row either", item_id=item.id, error=str(exc))
+
+    async def flush_unsaved_items(self) -> int:
+        """Try once more to save every item whose row write failed. Returns how many were saved."""
+        with self.lock:
+            ids = list(self._unsaved_item_ids)
+        saved = 0
+        for item_id in ids:
+            with self.lock:
+                item = self.items_by_id.get(item_id)
+                if item is None:
+                    self._unsaved_item_ids.discard(item_id)
+                    continue
+                if item_id in self._claimed_ids:
+                    continue  # its holder saves it when it finishes
+            if await self._persist_queue_item(item, attempts=1, record_failure=False):
+                saved += 1
+                logger.info("Unsaved ingress queue item saved", item_id=item.id, status=item.status)
+        return saved
+
+    # Row statuses a filed file's row can be stuck in when the write after the move failed.
+    RECONCILE_STATUSES = (
+        QUEUE_PENDING, QUEUE_PROCESSING, QUEUE_AUTO_ASSIGNED, QUEUE_NEEDS_REVIEW, QUEUE_FAILED,
+    )
+
+    async def reconcile_filed_rows(self) -> Dict[str, Any]:
+        """Close open rows whose file the operations log shows was filed.
+
+        Finds rows still open while a recorded move of theirs is done and not undone, its source
+        (the row's file_path) is gone and its destination exists. The row is set ``completed`` at
+        the destination, as the write after the move would have done. Runs at startup, before the
+        processor; anything else (the file is back at its source, the destination is missing, the
+        move was undone) is left alone.
+        """
+        summary: Dict[str, Any] = {"found": 0, "repaired": 0, "items": []}
+        if self.db_session_factory is None:
+            return summary
+        from db.models import IngestOperation
+        from services.ingest_operations import OP_MOVE, STATUS_DONE
+
+        async with self.db_session_factory() as session:
+            pairs = list((await session.execute(
+                select(DBIngressQueueItem, IngestOperation.dst)
+                .join(IngestOperation, IngestOperation.queue_item_id == DBIngressQueueItem.id)
+                .where(
+                    DBIngressQueueItem.status.in_(self.RECONCILE_STATUSES),
+                    IngestOperation.op == OP_MOVE,
+                    IngestOperation.status == STATUS_DONE,
+                    IngestOperation.undone_at.is_(None),
+                    IngestOperation.src == DBIngressQueueItem.file_path,
+                )
+                .order_by(IngestOperation.created_at)
+            )).all())
+        by_id: Dict[str, Tuple[Any, str]] = {}
+        for row, dst in pairs:
+            if dst:
+                by_id[str(row.id)] = (row, str(dst))  # the latest move of the file wins
+
+        def _filed(src: str, dst: str) -> bool:
+            return not os.path.exists(src) and os.path.isfile(dst)
+
+        for item_id, (row, dst) in by_id.items():
+            if not await asyncio.to_thread(_filed, str(row.file_path), dst):
+                continue
+            summary["found"] += 1
+            with self.lock:
+                tracked = self.items_by_id.get(item_id)
+                if tracked is not None:
+                    try:
+                        self.claim_locked(tracked)
+                    except QueueItemBusy:
+                        continue
+            if tracked is None:
+                payload = queue_item_from_row(row)
+                if payload is None:
+                    continue
+                item = IngressQueueItem(**{k: v for k, v in payload.items() if k in QUEUE_ITEM_FIELDS})
+            else:
+                item = tracked
+            try:
+                previous = item.status
+                with self.lock:
+                    item.status = QUEUE_COMPLETED
+                    item.proposed_path = dst
+                    item.last_error = None
+                    item.processed_at = item.processed_at or time.time()
+                if await self._persist_queue_item(item):
+                    summary["repaired"] += 1
+                    if len(summary["items"]) < 200:
+                        summary["items"].append({"id": item_id, "file_path": item.file_path, "library_path": dst})
+                    await self._record_history_event(
+                        item, "reconciled_after_move", {"previous_status": previous, "library_path": dst}
+                    )
+            finally:
+                if tracked is not None:
+                    self.release_claim(tracked)
+        if summary["found"]:
+            logger.warning(
+                "Ingress rows left open after their file was filed were repaired from the operations log",
+                found=summary["found"],
+                repaired=summary["repaired"],
+            )
+        return summary
 
 
     async def _persist_processing_history(self, history_item: Dict[str, Any]) -> None:
@@ -3781,6 +4057,10 @@ class IngressQueueService:
         return moved_count
 
     async def _finalize_source_folder(self, item: IngressQueueItem) -> None:
+        """``_finalize_source_folder_sync`` in a worker thread: it walks and moves files on the NAS."""
+        await asyncio.to_thread(self._finalize_source_folder_sync, item)
+
+    def _finalize_source_folder_sync(self, item: IngressQueueItem) -> None:
         """Clean up source folder after successful organization.
 
         Behavior:

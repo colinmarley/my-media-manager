@@ -58,6 +58,41 @@ async def _save(db: AsyncSession, data: dict) -> None:
     await db.commit()
 
 
+# Stored key -> the settings attribute the tape service reads.
+_SETTINGS_FIELDS = {
+    "ingress_folder": "tape_ingest_ingress_folder",
+    "destination_base": "tape_ingest_default_destination",
+    "ffmpeg_crf": "tape_ingest_ffmpeg_crf",
+    "ffmpeg_preset": "tape_ingest_ffmpeg_preset",
+}
+
+
+def _apply(overrides: dict) -> dict:
+    """Put the saved values on ``settings``, where the tape service reads them. Returns what was applied."""
+    applied = {}
+    for key, attribute in _SETTINGS_FIELDS.items():
+        if key not in overrides:
+            continue
+        value = overrides[key]
+        if key == "ffmpeg_crf":
+            try:
+                value = int(value)
+            except (TypeError, ValueError):
+                logger.warning("Ignoring a stored tape ingest CRF that is not a number", value=str(value))
+                continue
+        elif key == "ffmpeg_preset" and value not in FFMPEG_PRESETS:
+            logger.warning("Ignoring an unknown stored ffmpeg preset", value=str(value))
+            continue
+        setattr(settings, attribute, value)
+        applied[key] = value
+    return applied
+
+
+async def apply_saved_tape_settings(db: AsyncSession) -> dict:
+    """At startup: load the values saved from the screen, so the service uses what the screen shows."""
+    return _apply(await _load(db))
+
+
 @router.get("/tape-ingest", response_model=TapeIngestSettings)
 async def get_tape_ingest_settings(db: AsyncSession = Depends(get_db)):
     """Return tape ingest settings, merging DB overrides with configured defaults."""
@@ -83,10 +118,7 @@ async def patch_tape_ingest_settings(
         )
     await _save(db, patch.model_dump())
 
-    # Update in-memory settings for the current process lifetime
-    settings.tape_ingest_ingress_folder = patch.ingress_folder
-    settings.tape_ingest_default_destination = patch.destination_base
-    settings.tape_ingest_ffmpeg_crf = patch.ffmpeg_crf
-    settings.tape_ingest_ffmpeg_preset = patch.ffmpeg_preset
+    # The running service uses them from now on; apply_saved_tape_settings does the same at startup.
+    _apply(patch.model_dump())
 
     return patch

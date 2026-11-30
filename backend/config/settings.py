@@ -211,7 +211,8 @@ class LibrarySettings(BaseSettings):
     # Data retention job (services/retention_service.py): runs on startup, then
     # every retention_interval_hours. Deletes expired sessions/mobile tokens,
     # old ingress history and old *completed* queue items (never needs_review
-    # or failed). Dry run only logs what would be deleted.
+    # or failed), and, once enabled, old closed rows whose file is gone.
+    # Dry run only logs what would be deleted.
     # Env: MEDIA_LIBRARY_RETENTION_* (e.g. MEDIA_LIBRARY_RETENTION_DRY_RUN=true).
     # How often open ingest rows are checked against the disk (services/
     # ingress_queue_service.sweep_missing_files). 0 turns the timer off; the
@@ -223,6 +224,15 @@ class LibrarySettings(BaseSettings):
     retention_interval_hours: int = 24
     retention_ingress_history_days: int = 180
     retention_completed_queue_days: int = 90
+    # Closed Inbox rows whose file has left the ingest folder (see retention_service): a
+    # person's ignore, a dismiss, and rows closed because the file was gone. Off by default:
+    # until retention_closed_queue_enabled is true they are only counted (logged, and shown by
+    # GET /api/ingress/retention/preview), never deleted. A window of 0 never deletes that state.
+    # needs_review and failed rows are never deleted, nor any row whose filing can still be undone.
+    retention_closed_queue_enabled: bool = False
+    retention_ignored_queue_days: int = 365
+    retention_dismissed_queue_days: int = 365
+    retention_gone_queue_days: int = 180
 
     # Library inventory scan (services/library_inventory_service.py): walks the
     # four category folders, reconciles media_files (new / changed / moved /

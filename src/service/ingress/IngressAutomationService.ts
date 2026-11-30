@@ -31,10 +31,24 @@ export interface MissingQueueFiles {
   items: Array<{ id: string; file_path: string; file_name: string; status: string; missing_since: string | null }>;
 }
 
+/**
+ * Whether queued files are matched and filed automatically right now. Stopping the watcher
+ * pauses it (`watcher_stopped`); `watcher_not_running` is a watcher that should run but is down;
+ * `auto_process_disabled` is the server setting. Manual actions work either way.
+ */
+export interface IngressProcessingState {
+  active: boolean;
+  reason: 'watcher_stopped' | 'watcher_not_running' | 'auto_process_disabled' | null;
+}
+
 export interface IngressQueueStatus {
   total: number;
   counts: Record<string, number>;
   recent: Array<Record<string, any>>;
+  /** Missing on older backends. */
+  processing?: IngressProcessingState;
+  /** Items whose latest state could not be saved to the database yet. */
+  unsaved?: number;
 }
 
 export type QueueClassificationOverride = 'auto' | 'main_feature' | 'special_feature' | 'alternate_version';

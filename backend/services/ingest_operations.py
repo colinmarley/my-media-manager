@@ -230,8 +230,14 @@ class IngestUndoService:
                 raise UndoError("QUEUE_ITEM_NOT_FOUND", f"Queue item not found: {queue_item_id}")
             if item.status == "processing":
                 raise UndoError("QUEUE_ITEM_BUSY", f"Queue item '{queue_item_id}' is being processed")
+            # The queue's per-row claim: the auto-processor and the accept / assign routes leave it alone.
+            claim = getattr(queue_service, "claim_locked", None)
+            if claim is not None:
+                try:
+                    claim(item)
+                except ValueError as exc:  # QueueItemBusy
+                    raise UndoError("QUEUE_ITEM_BUSY", str(exc)) from exc
             previous_status = item.status
-            # Claim it so the auto-processor and accept routes leave it alone.
             item.status = "processing"
 
         try:
@@ -240,6 +246,9 @@ class IngestUndoService:
             with queue_service.lock:
                 if item.status == "processing":  # undo refused or raised before finishing
                     item.status = previous_status
+            release = getattr(queue_service, "release_claim", None)
+            if release is not None:
+                release(item)
 
     async def _undo_claimed(self, item: Any) -> Dict[str, Any]:
         operations = self._undoable(await self.operation_log.for_queue_item(item.id))
