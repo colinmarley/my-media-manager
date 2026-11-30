@@ -8,13 +8,17 @@ export type DetailTab = (typeof DETAIL_TABS)[number];
 export const isDetailTab = (value: string | null | undefined): value is DetailTab =>
   DETAIL_TABS.includes(value as DetailTab);
 
-/** The title detail page's tab, kept in `?tab=` so each tab has its own URL. Files is the default. */
-const useDetailTab = () => {
+/**
+ * The title detail page's tab, kept in `?tab=` so each tab has its own URL. Files is the default.
+ * Episodes is offered only with `hasEpisodes` (a series); otherwise `?tab=episodes` shows Files.
+ */
+const useDetailTab = (hasEpisodes = false) => {
   const searchParams = useSearchParams();
   const pathname = usePathname();
   const router = useRouter();
   const raw = searchParams?.get('tab') ?? null;
-  const tab: DetailTab = isDetailTab(raw) ? raw : 'files';
+  const tab: DetailTab = isDetailTab(raw) && (raw !== 'episodes' || hasEpisodes) ? raw : 'files';
+  const tabs = DETAIL_TABS.filter((key) => key !== 'episodes' || hasEpisodes);
 
   const setTab = useCallback(
     (next: DetailTab) => {
@@ -27,7 +31,7 @@ const useDetailTab = () => {
     [pathname, router, searchParams],
   );
 
-  return { tab, setTab };
+  return { tab, setTab, tabs };
 };
 
 export default useDetailTab;

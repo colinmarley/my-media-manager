@@ -67,13 +67,10 @@ const LibraryMediaDetailPage = () => {
   const mediaIdFromRoute = decodeURIComponent(params?.mediaId || '');
   const notify = useNotify();
   const router = useRouter();
-  const { tab: requestedTab, setTab } = useDetailTab();
 
   const record = useMediaDetailRecord({ mediaTypeFromRoute, mediaIdFromRoute });
-  // Episodes is a series tab: a movie (or a title still loading) shows Files instead.
   const seriesId = record.catalogType === 'series' ? record.detail?.record.id ?? null : null;
-  const tab: DetailTab = requestedTab === 'episodes' && !seriesId ? 'files' : requestedTab;
-  const visibleTabs = (Object.keys(TAB_LABELS) as DetailTab[]).filter((key) => key !== 'episodes' || seriesId);
+  const { tab, setTab, tabs: visibleTabs } = useDetailTab(Boolean(seriesId));
   const hasInventory = record.source === 'detail';
   const poster = useMediaPoster({ mediaTypeFromRoute, mediaIdFromRoute, currentPosterSource: record.currentPosterSource });
   // The on-disk listing is only the fallback for a title with no inventory rows.
@@ -266,10 +263,7 @@ const LibraryMediaDetailPage = () => {
               />
             )}
             {tab === 'episodes' && seriesId && (
-              <EpisodesTab
-                seriesId={seriesId}
-                onEdit={hasInventory && mediaTypeFromRoute ? () => setEditOpen(true) : undefined}
-              />
+              <EpisodesTab seriesId={seriesId} onEdit={hasInventory && mediaTypeFromRoute ? () => setEditOpen(true) : undefined} />
             )}
             {tab === 'discs' && (
               <DiscsTapesTab
