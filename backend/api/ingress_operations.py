@@ -150,6 +150,15 @@ class QueueUndoRequest(BaseModel):
     itemId: str
 
 
+def _busy_conflict(exc: Exception) -> HTTPException:
+    """409 for an action on a queue item another action holds (QueueItemBusy)."""
+    return HTTPException(status_code=409, detail={
+        "type": "ConflictError",
+        "message": str(exc),
+        "code": "QUEUE_ITEM_BUSY",
+    })
+
+
 def _raw_has_poster(raw_data: Dict[str, Any]) -> bool:
     """Return True when raw metadata includes a usable poster URL."""
     return metadata_enrichment_service.has_poster(raw_data)
@@ -604,7 +613,10 @@ async def process_pending_ingress_items(payload: ProcessPendingRequest, req: Req
 async def retry_ingress_item(payload: QueueRetryRequest, req: Request):
     queue_service = req.app.state.ingress_queue_service
 
-    queue_item = await queue_service.retry_item(payload.itemId)
+    try:
+        queue_item = await queue_service.retry_item(payload.itemId)
+    except QueueItemBusy as exc:
+        raise _busy_conflict(exc)
     if queue_item is None:
         raise HTTPException(status_code=404, detail={
             "type": "NotFoundError",
@@ -734,7 +746,10 @@ async def clear_missing_ingress_items(req: Request):
 async def mark_ingress_item_failed(payload: QueueFailRequest, req: Request):
     queue_service = req.app.state.ingress_queue_service
 
-    queue_item = await queue_service.mark_failed(payload.itemId, payload.reason)
+    try:
+        queue_item = await queue_service.mark_failed(payload.itemId, payload.reason)
+    except QueueItemBusy as exc:
+        raise _busy_conflict(exc)
     if queue_item is None:
         raise HTTPException(status_code=404, detail={
             "type": "NotFoundError",
@@ -910,12 +925,15 @@ async def manual_assign_ingress_item(
     if "episodeEnd" in payload.model_fields_set:
         match_payload["episode_end"] = _requested_episode_end(payload)
 
-    queue_item = await queue_service.manual_assign_item(
-        payload.itemId,
-        match_payload,
-        organize_now=payload.organizeNow,
-        manual_action=True,
-    )
+    try:
+        queue_item = await queue_service.manual_assign_item(
+            payload.itemId,
+            match_payload,
+            organize_now=payload.organizeNow,
+            manual_action=True,
+        )
+    except QueueItemBusy as exc:
+        raise _busy_conflict(exc)
     if queue_item is None:
         raise HTTPException(status_code=404, detail={
             "type": "NotFoundError",
@@ -973,29 +991,38 @@ async def reset_ingress_item_to_encoded(
             "code": "NO_MOVED_FILES",
         })
 
-    reset_result = _apply_reset_move_pairs(file_manager, move_pairs)
-    reset_results = reset_result["reset_results"]
-    failures = reset_result["failures"]
-    await _relocate_reset_files(db, reset_results)
-
-    # Update the assignment (and its primary file, if any) status after reset attempt.
-    assignment.organization_status = "pending" if len(failures) == 0 else "failed"
-    if assignment.primary_file_id:
-        media_file = await db.get(MediaFile, assignment.primary_file_id)
-        if media_file is not None:
-            media_file.organization_status = "pending" if len(failures) == 0 else "failed"
-            media_file.target_path = None
-    await db.commit()
-
+    # The per-row claim, so the auto-processor and the other queue actions leave it alone meanwhile.
     with queue_service.lock:
-        queue_item.status = "needs_review"
-        queue_item.last_error = None if len(failures) == 0 else "; ".join(failures)
-        queue_item.processed_at = None
+        try:
+            queue_service.claim_locked(queue_item)
+        except QueueItemBusy as exc:
+            raise _busy_conflict(exc)
+    try:
+        reset_result = _apply_reset_move_pairs(file_manager, move_pairs)
+        reset_results = reset_result["reset_results"]
+        failures = reset_result["failures"]
+        await _relocate_reset_files(db, reset_results)
 
-    # The file is back in its source folder: the stored path is where it had been
-    # organized to, so resolve a fresh proposal for it and its group.
-    await queue_service.refresh_proposals([queue_item.id])
-    await queue_service._persist_queue_item(queue_item)
+        # Update the assignment (and its primary file, if any) status after reset attempt.
+        assignment.organization_status = "pending" if len(failures) == 0 else "failed"
+        if assignment.primary_file_id:
+            media_file = await db.get(MediaFile, assignment.primary_file_id)
+            if media_file is not None:
+                media_file.organization_status = "pending" if len(failures) == 0 else "failed"
+                media_file.target_path = None
+        await db.commit()
+
+        with queue_service.lock:
+            queue_item.status = "needs_review"
+            queue_item.last_error = None if len(failures) == 0 else "; ".join(failures)
+            queue_item.processed_at = None
+
+        # The file is back in its source folder: the stored path is where it had been
+        # organized to, so resolve a fresh proposal for it and its group.
+        await queue_service.refresh_proposals([queue_item.id])
+        await queue_service._persist_queue_item(queue_item)
+    finally:
+        queue_service.release_claim(queue_item)
 
     return {
         "success": len(failures) == 0,
@@ -1101,28 +1128,37 @@ async def reset_completed_items_to_encoded(req: Request, db: AsyncSession = Depe
             errors.append(f"No moved files found for assignment: {queue_item.assignment_id}")
             continue
 
-        files_attempted += len(move_pairs)
-
-        reset_result = _apply_reset_move_pairs(file_manager, move_pairs)
-        reset_results = reset_result["reset_results"]
-        failures = reset_result["failures"]
-        files_reset += sum(1 for r in reset_results if r.get("success"))
-        await _relocate_reset_files(db, reset_results)
-
-        assignment.organization_status = "pending" if len(failures) == 0 else "failed"
-        if assignment.primary_file_id:
-            media_file = await db.get(MediaFile, assignment.primary_file_id)
-            if media_file is not None:
-                media_file.organization_status = "pending" if len(failures) == 0 else "failed"
-                media_file.target_path = None
-        await db.commit()
-
         with queue_service.lock:
-            queue_item.status = "needs_review"
-            queue_item.last_error = None if len(failures) == 0 else "; ".join(failures)
-            queue_item.processed_at = None
+            try:
+                queue_service.claim_locked(queue_item)
+            except QueueItemBusy as exc:
+                errors.append(str(exc))
+                continue
+        try:
+            files_attempted += len(move_pairs)
 
-        await queue_service._persist_queue_item(queue_item)
+            reset_result = _apply_reset_move_pairs(file_manager, move_pairs)
+            reset_results = reset_result["reset_results"]
+            failures = reset_result["failures"]
+            files_reset += sum(1 for r in reset_results if r.get("success"))
+            await _relocate_reset_files(db, reset_results)
+
+            assignment.organization_status = "pending" if len(failures) == 0 else "failed"
+            if assignment.primary_file_id:
+                media_file = await db.get(MediaFile, assignment.primary_file_id)
+                if media_file is not None:
+                    media_file.organization_status = "pending" if len(failures) == 0 else "failed"
+                    media_file.target_path = None
+            await db.commit()
+
+            with queue_service.lock:
+                queue_item.status = "needs_review"
+                queue_item.last_error = None if len(failures) == 0 else "; ".join(failures)
+                queue_item.processed_at = None
+
+            await queue_service._persist_queue_item(queue_item)
+        finally:
+            queue_service.release_claim(queue_item)
         reset_item_ids.append(queue_item.id)
 
         if len(failures) == 0:

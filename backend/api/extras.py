@@ -198,7 +198,12 @@ async def _update_held_extra(queue_service: Any, extra_id: str, body: dict[str, 
         return None
     if confirmed:
         # The same accept a person gives in Queue & Review: files the item under its proposed name.
-        item = await queue_service.mark_complete(extra_id, manual_action=True) or item
+        from services.ingress_queue_service import QueueItemBusy
+
+        try:
+            item = await queue_service.mark_complete(extra_id, manual_action=True) or item
+        except QueueItemBusy as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     view = queue_service._item_view(item)
     return {
         **_held_to_dict(view),

@@ -63,7 +63,7 @@ from db.models import AppConfig
 from services.metrics import DomainMetricsCollector
 from services.filesystem_manager import FileSystemManager
 from services.file_watcher_service import FileWatcherService
-from services.ingress_queue_service import IngressQueueService
+from services.ingress_queue_service import IngressQueueService, QueueItemBusy
 from services.content_verifier import ContentVerifier, run_content_verify_loop
 from services.ingest_ai_classifier import IngestAIClassifier
 from services.auto_matcher_service import AutoMatcherService
@@ -120,7 +120,10 @@ async def run_ingress_auto_processor(app: FastAPI):
                 now = __import__('time').time()
                 # Terminal statuses (completed, ignored) are never auto-retried.
                 for item_id in queue_service.get_retry_candidate_ids(now=now):
-                    await queue_service.retry_item(item_id)
+                    try:
+                        await queue_service.retry_item(item_id)
+                    except QueueItemBusy:
+                        continue  # a person is acting on it right now
                     logger.info("Auto-retrying failed ingress item", item_id=item_id)
 
             if (
