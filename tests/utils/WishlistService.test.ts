@@ -44,7 +44,7 @@ describe('WishlistService calls', () => {
 
   it('propagates backend errors', async () => {
     mockFetchOnce({ detail: 'nope' }, false);
-    await expect(deleteWishlistItem('abc')).rejects.toThrow(/API error 500/);
+    await expect(deleteWishlistItem('abc')).rejects.toThrow('nope');
   });
 });
 

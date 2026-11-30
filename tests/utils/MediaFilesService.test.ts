@@ -94,7 +94,7 @@ describe('MediaFilesService', () => {
     await expect(triggerInventoryScan()).resolves.toBe('already-running');
 
     fetchMock.mockResolvedValueOnce(json({ detail: 'boom' }, 500));
-    await expect(triggerInventoryScan()).rejects.toThrow('API error 500');
+    await expect(triggerInventoryScan()).rejects.toThrow('boom');
   });
 
   it('unwraps the inventory status envelope', async () => {
