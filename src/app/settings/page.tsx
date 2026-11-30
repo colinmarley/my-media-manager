@@ -9,6 +9,7 @@ import IngestSettingsTab from './_components/IngestSettingsTab';
 import IngestWatcherSection from './_components/IngestWatcherSection';
 import TapeSettingsTab from './_components/TapeSettingsTab';
 import SecurityTab from './_components/SecurityTab';
+import PhonesSection from './_components/PhonesSection';
 import EpisodesSettingsTab from './_components/EpisodesSettingsTab';
 
 /** The watcher's on/off switch, then the settings it runs with. */
@@ -21,11 +22,21 @@ function IngestPanel() {
   );
 }
 
+/** The passphrase, then the phones signed in with it. */
+function SecurityPanel() {
+  return (
+    <>
+      <SecurityTab />
+      <PhonesSection />
+    </>
+  );
+}
+
 const SETTINGS_TABS = [
   { value: 'ingest', label: 'Ingest', Panel: IngestPanel },
   { value: 'tape', label: 'Tape', Panel: TapeSettingsTab },
   { value: 'episodes', label: 'Episodes', Panel: EpisodesSettingsTab },
-  { value: 'security', label: 'Security', Panel: SecurityTab },
+  { value: 'security', label: 'Security', Panel: SecurityPanel },
 ] as const;
 
 type SettingsTab = (typeof SETTINGS_TABS)[number]['value'];

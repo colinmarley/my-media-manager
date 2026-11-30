@@ -14,6 +14,7 @@ cookie or a valid bearer token, so the web app's existing cookie flow is
 completely unaffected.
 
 Sign-in attempts share the web sign-in's limits (api/auth.check_sign_in).
+Settings -> Security lists and removes phones (api/auth.py, /api/auth/phones).
 """
 
 import secrets
@@ -33,6 +34,11 @@ from utils.logging import logger
 
 router = APIRouter(prefix="/api/mobile", tags=["Mobile Auth"])
 
+# last_used_at is a hint for the phones list, not an audit trail: it is written
+# at most once per this interval per token, not on every request.
+LAST_USED_RESOLUTION = timedelta(minutes=5)
+
+
 class MobileLoginRequest(BaseModel):
     password: str
     deviceName: str | None = None
@@ -44,7 +50,11 @@ class MobileLoginResponse(BaseModel):
 
 
 async def _note_use(token_row: MobileToken, db: AsyncSession) -> None:
-    token_row.last_used_at = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    last = token_row.last_used_at
+    if isinstance(last, datetime) and last.tzinfo is not None and now - last < LAST_USED_RESOLUTION:
+        return
+    token_row.last_used_at = now
     await db.commit()
 
 

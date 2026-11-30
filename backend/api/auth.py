@@ -1,4 +1,7 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
+import secrets
 import uuid
 
 import bcrypt
@@ -10,7 +13,7 @@ from sqlalchemy import select, delete
 
 from config.settings import settings
 from db.database import get_db
-from db.models import AppConfig, Session as DBSession
+from db.models import AppConfig, MobileToken, Session as DBSession
 from services.login_throttle import LoginThrottle, client_address, parse_networks
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -199,3 +202,86 @@ async def change_password(
 @router.get("/me")
 async def me(session: DBSession = Depends(require_session)):
     return {"authenticated": True, "expires_at": session.expires_at.isoformat()}
+
+
+# ---------------------------------------------------------------------------
+# Phones signed in (mobile_tokens), for Settings -> Security.
+#
+# Web session only: a phone token cannot list or sign out other phones (a phone
+# signs itself out with POST /api/mobile/logout). The token is the table's key
+# and is never returned; each phone is named by an id keyed with a secret made
+# fresh at every backend start, so an id cannot be checked against a token and
+# goes stale on restart (the list is simply fetched again).
+# ---------------------------------------------------------------------------
+
+_PHONE_ID_KEY = secrets.token_bytes(32)
+
+
+def phone_id(token: str) -> str:
+    return hmac.new(_PHONE_ID_KEY, token.encode(), hashlib.sha256).hexdigest()[:24]
+
+
+def _iso(value) -> str | None:
+    return value.isoformat() if isinstance(value, datetime) else None
+
+
+async def _signed_in_phones(db: AsyncSession) -> list[MobileToken]:
+    result = await db.execute(
+        select(MobileToken).where(
+            MobileToken.revoked_at.is_(None),
+            MobileToken.expires_at > datetime.now(timezone.utc),
+        )
+    )
+    return list(result.scalars().all())
+
+
+@router.get("/phones")
+async def list_phones(
+    _session: DBSession = Depends(require_session),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = await _signed_in_phones(db)
+    epoch = datetime.min.replace(tzinfo=timezone.utc)
+    rows.sort(
+        key=lambda r: (r.last_used_at or epoch, r.created_at or epoch),
+        reverse=True,
+    )
+    return [
+        {
+            "id": phone_id(row.token),
+            "deviceName": row.device_name,
+            "createdAt": _iso(row.created_at),
+            "lastUsedAt": _iso(row.last_used_at),
+            "expiresAt": _iso(row.expires_at),
+        }
+        for row in rows
+    ]
+
+
+@router.delete("/phones/{phone}")
+async def remove_phone(
+    phone: str,
+    _session: DBSession = Depends(require_session),
+    db: AsyncSession = Depends(get_db),
+):
+    now = datetime.now(timezone.utc)
+    for row in await _signed_in_phones(db):
+        if hmac.compare_digest(phone_id(row.token), phone):
+            row.revoked_at = now
+            await db.commit()
+            return {"removed": 1}
+    raise HTTPException(status_code=404, detail="That phone is not signed in any more. Refresh the list.")
+
+
+@router.delete("/phones")
+async def remove_all_phones(
+    _session: DBSession = Depends(require_session),
+    db: AsyncSession = Depends(get_db),
+):
+    now = datetime.now(timezone.utc)
+    rows = await _signed_in_phones(db)
+    for row in rows:
+        row.revoked_at = now
+    if rows:
+        await db.commit()
+    return {"removed": len(rows)}

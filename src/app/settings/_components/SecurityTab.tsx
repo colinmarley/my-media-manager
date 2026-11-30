@@ -56,7 +56,7 @@ export default function SecurityTab() {
       <Typography variant="subtitle1" fontWeight={600} gutterBottom>Passphrase</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
         One passphrase signs in to this app, in the browser and on the phone. Changing it signs out
-        every other browser. Phones stay signed in until their sign-in expires.
+        every other browser. Phones stay signed in until their sign-in ends or you remove them below.
       </Typography>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
