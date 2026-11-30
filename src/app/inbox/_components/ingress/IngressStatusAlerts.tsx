@@ -44,6 +44,15 @@ const IngressStatusAlerts: React.FC<Props> = ({ error, statusMessage, watcher, q
       )}
 
       {(() => {
+        // Starting the watcher would not help here: the server does not run the processor at all.
+        if (backlog > 0 && queueStatus?.processing?.reason === 'auto_process_disabled') {
+          return (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              <strong>{backlog} file{backlog !== 1 ? 's' : ''} waiting</strong>, and automatic matching is
+              turned off on the server. Files are matched and filed only when you act on them here.
+            </Alert>
+          );
+        }
         if (backlog > 0 && !watcher?.is_running) {
           return (
             <Alert severity="warning" sx={{ mb: 2 }}>

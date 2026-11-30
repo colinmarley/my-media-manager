@@ -73,7 +73,12 @@ from services.library_compliance_service import LibraryComplianceService
 from services.retention_service import run_retention_loop
 from services.library_inventory_service import LibraryInventoryService, run_inventory_loop
 from services import storage_paths
-from api.ingress_operations import apply_runtime_config, normalize_config_overrides
+from api.ingress_operations import (
+    apply_runtime_config,
+    normalize_config_overrides,
+    processing_state,
+    watcher_wanted_at_startup,
+)
 from utils.logging import logger
 
 # Global service instances - initialized during application startup
@@ -128,11 +133,8 @@ async def run_ingress_auto_processor(app: FastAPI):
                 # Rows whose write failed even after its retries (database briefly unreachable).
                 await queue_service.flush_unsaved_items()
 
-            if (
-                watcher_service
-                and queue_service
-                and watcher_service.is_running
-            ):
+            # Paused while the watcher is stopped; GET /queue/status reports the same state.
+            if queue_service and processing_state(app.state, processor_running=True)["active"]:
                 processed = await queue_service.process_next_item()
                 if processed is not None:
                     await asyncio.sleep(0.1)
@@ -372,7 +374,11 @@ async def lifespan(app: FastAPI):
         except OSError as exc:
             logger.warning("Could not create ingress path", path=ingress_path, error=str(exc))
 
-    if settings.ingress_auto_start_watcher and ingest_roots:
+    # Started or stopped from Settings last time: that wins over the env default.
+    watcher_wanted = watcher_wanted_at_startup(persisted_ingress_config)
+    if not watcher_wanted:
+        logger.info("Ingress watcher left stopped (as it was before the restart, or by default)")
+    if watcher_wanted and ingest_roots:
         try:
             file_watcher_service.start_watching(ingest_roots)
             logger.info(

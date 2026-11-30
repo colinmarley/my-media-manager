@@ -98,6 +98,21 @@ describe('IngressStatusAlerts', () => {
     expect(screen.queryByText(/watcher is stopped/i)).not.toBeInTheDocument();
   });
 
+  it('does not send the operator to the watcher when the server runs no automatic matching', () => {
+    render(
+      <IngressStatusAlerts
+        error={null}
+        statusMessage={null}
+        watcher={watcherStopped}
+        queueStatus={{ ...queueStatus, processing: { active: false, reason: 'auto_process_disabled' } }}
+        health={null}
+      />
+    );
+
+    expect(screen.getByText(/automatic matching is\s+turned off on the server/i)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Start it in Settings' })).not.toBeInTheDocument();
+  });
+
   it('shows nothing when the queue is empty and nothing is wrong', () => {
     render(
       <IngressStatusAlerts

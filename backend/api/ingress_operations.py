@@ -340,8 +340,12 @@ def _queue_existing_files_background(
 
 
 @router.post("/watcher/start")
-async def start_ingress_watcher(payload: StartWatcherRequest, req: Request):
-    """Start monitoring ingress paths for new encoded files."""
+async def start_ingress_watcher(
+    payload: StartWatcherRequest,
+    req: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Start monitoring ingress paths for new encoded files. Remembered across restarts."""
     watcher_service = req.app.state.file_watcher_service
     queue_service = req.app.state.ingress_queue_service
 
@@ -377,6 +381,8 @@ async def start_ingress_watcher(payload: StartWatcherRequest, req: Request):
             status = watcher_service.get_status()
 
         status["process_existing_started"] = payload.processExistingFiles
+        status["state_saved"] = await _remember_watcher_enabled(req, db, True)
+        status["processing"] = processing_state(req.app.state)
         return {
             "success": True,
             "data": status,
@@ -398,13 +404,20 @@ async def start_ingress_watcher(payload: StartWatcherRequest, req: Request):
 
 
 @router.post("/watcher/stop")
-async def stop_ingress_watcher(req: Request):
-    """Stop ingress watcher and keep any already queued items."""
+async def stop_ingress_watcher(req: Request, db: AsyncSession = Depends(get_db)):
+    """Stop the ingress watcher and keep any already queued items. Remembered across restarts.
+
+    New files are no longer detected, and automatic matching and filing of the queued items
+    pauses until the watcher is started again (``processing`` in the response and in
+    GET /queue/status says so). Manual actions and "process pending" keep working.
+    """
     watcher_service = req.app.state.file_watcher_service
 
     try:
         status = watcher_service.stop_watching()
         req.app.state._watcher_should_run = False
+        status["state_saved"] = await _remember_watcher_enabled(req, db, False)
+        status["processing"] = processing_state(req.app.state)
         return {
             "success": True,
             "data": status,
@@ -422,9 +435,11 @@ async def stop_ingress_watcher(req: Request):
 @router.get("/watcher/status")
 async def get_ingress_watcher_status(req: Request):
     watcher_service = req.app.state.file_watcher_service
+    status = watcher_service.get_status()
+    status["processing"] = processing_state(req.app.state)
     return {
         "success": True,
-        "data": watcher_service.get_status(),
+        "data": status,
         "timestamp": str(int(time.time())),
     }
 
@@ -432,9 +447,12 @@ async def get_ingress_watcher_status(req: Request):
 @router.get("/queue/status")
 async def get_ingress_queue_status(req: Request):
     queue_service = req.app.state.ingress_queue_service
+    status = queue_service.get_queue_status()
+    # Whether queued items are being matched and filed automatically right now (and why not).
+    status["processing"] = processing_state(req.app.state)
     return {
         "success": True,
-        "data": queue_service.get_queue_status(),
+        "data": status,
         "timestamp": str(int(time.time())),
     }
 
@@ -1335,9 +1353,63 @@ async def get_ingress_config(req: Request):
     }
 
 
+# Persisted next to the runtime config, but written only by POST /watcher/start and /watcher/stop:
+# whether the watcher should run. Read at startup; unset means MEDIA_LIBRARY_INGRESS_AUTO_START_WATCHER.
+WATCHER_ENABLED_KEY = "watcherEnabled"
+
+PROCESSING_PAUSED_WATCHER_STOPPED = "watcher_stopped"
+PROCESSING_PAUSED_WATCHER_DOWN = "watcher_not_running"
+PROCESSING_OFF = "auto_process_disabled"
+
+
+def processing_state(app_state: Any, processor_running: Optional[bool] = None) -> Dict[str, Any]:
+    """Whether the auto-processor is matching and filing queued files now, and why not.
+
+    Stopping the watcher pauses it (as it always has); this makes that visible to the
+    status the Inbox and Settings read. Manual actions and "process pending" always work.
+    ``processor_running`` is passed by the processor loop itself; routes look at its task.
+    """
+    if processor_running is None:
+        task = getattr(app_state, "ingress_auto_processor_task", None)
+        processor_running = task is not None and not task.done()
+    if not processor_running:
+        return {"active": False, "reason": PROCESSING_OFF}
+    watcher = getattr(app_state, "file_watcher_service", None)
+    if watcher is None or not watcher.is_running:
+        should_run = bool(getattr(app_state, "_watcher_should_run", False))
+        return {
+            "active": False,
+            "reason": PROCESSING_PAUSED_WATCHER_DOWN if should_run else PROCESSING_PAUSED_WATCHER_STOPPED,
+        }
+    return {"active": True, "reason": None}
+
+
+def watcher_wanted_at_startup(persisted_config: Dict[str, Any]) -> bool:
+    """The watcher's state saved by the last start/stop, else MEDIA_LIBRARY_INGRESS_AUTO_START_WATCHER."""
+    saved = (persisted_config or {}).get(WATCHER_ENABLED_KEY)
+    if isinstance(saved, bool):
+        return saved
+    return bool(settings.ingress_auto_start_watcher)
+
+
+async def _remember_watcher_enabled(req: Request, db: AsyncSession, enabled: bool) -> bool:
+    """Persist the watcher's on/off so a restart restores it. False when it could not be saved."""
+    try:
+        persisted = normalize_config_overrides(await storage_paths.load_persisted_config(db))
+        persisted[WATCHER_ENABLED_KEY] = enabled
+        await storage_paths.save_persisted_config(db, persisted)
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.warning("Could not save the watcher state; a restart will use the default", error=str(exc))
+        return False
+    runtime_config = getattr(req.app.state, "ingress_runtime_config", None)
+    if isinstance(runtime_config, dict):
+        runtime_config[WATCHER_ENABLED_KEY] = enabled
+    return True
+
+
 def normalize_config_overrides(overrides: Dict[str, Any]) -> Dict[str, Any]:
     """Keep the known, non-null runtime-config keys; clean the path values."""
-    known = set(UpdateConfigRequest.model_fields)
+    known = set(UpdateConfigRequest.model_fields) | {WATCHER_ENABLED_KEY}
     cleaned = {key: value for key, value in (overrides or {}).items() if key in known and value is not None}
     if storage_paths.LIBRARY_ROOT_KEY in cleaned:
         cleaned[storage_paths.LIBRARY_ROOT_KEY] = storage_paths.clean_root(cleaned[storage_paths.LIBRARY_ROOT_KEY])
