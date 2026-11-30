@@ -8,6 +8,14 @@ import {
   TapeImageInfo,
 } from '@/types/tape-ingest/TapeIngest.type';
 
+/** GET /api/tape-ingest/availability */
+export interface TapeCaptureAvailability {
+  inUse: boolean;
+  folderSet: boolean;
+  hasTapes: boolean;
+  hasSessions: boolean;
+}
+
 const BASE = '/api/tape-ingest';
 const SETTINGS_BASE = '/api/settings';
 
@@ -106,6 +114,11 @@ const TapeIngestService = {
   async getProcessStatus(taskId: string): Promise<TapeIngestProcessStatus> {
     const data = await api.get<Record<string, unknown>>(`${BASE}/process/${taskId}`);
     return snakeToCamelStatus(data);
+  },
+
+  /** Whether tape capture is set up or in use (a folder set, a tape or a tape session). */
+  async getAvailability(): Promise<TapeCaptureAvailability> {
+    return api.get<TapeCaptureAvailability>(`${BASE}/availability`);
   },
 
   async getSettings(): Promise<TapeIngestSettings> {

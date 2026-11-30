@@ -83,6 +83,7 @@ async def test_summary_counts_and_total(app):
         "needs_assignment": 2,  # q1 + unlinked f3
         "needs_rename": 2,      # f1, f2
         "needs_review": 0,
+        "possible_duplicate": 0,
         "missing_file": 1,
         "no_disc_link": 0,
         "missing_episodes": 0,

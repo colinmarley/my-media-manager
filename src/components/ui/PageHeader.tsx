@@ -45,7 +45,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({ title, documentTitle, su
         )}
       </Box>
       {actions && (
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0, flexWrap: 'wrap' }}>
+        <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ flexShrink: 0, flexWrap: 'wrap', maxWidth: '100%' }}>
           {actions}
         </Stack>
       )}

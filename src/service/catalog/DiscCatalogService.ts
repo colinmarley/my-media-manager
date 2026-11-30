@@ -86,7 +86,21 @@ export async function mergeDisc(id: string, data: Partial<CatalogDisc>): Promise
   return api.put<CatalogDisc>(`/api/catalog/discs/${encodeURIComponent(id)}?merge=true`, data);
 }
 
-// ── Releases (the box or case a disc came in) ───────────────────────────────
+// ── "Rip next" queue (ripQueuedAt on the disc record, shared with the phone app) ──
+
+/** Discs flagged to be ripped next, oldest flag first. */
+export function ripQueue(discs: CatalogDisc[]): CatalogDisc[] {
+  return discs
+    .filter((disc) => Boolean(disc.ripQueuedAt))
+    .sort((a, b) => (a.ripQueuedAt ?? '').localeCompare(b.ripQueuedAt ?? '') || a.title.localeCompare(b.title));
+}
+
+/** Add a disc to "Rip next" (now) or take it off; only ripQueuedAt is sent, so nothing else is overwritten. */
+export async function setRipQueued(id: string, queued: boolean, now: Date = new Date()): Promise<CatalogDisc> {
+  return mergeDisc(id, { ripQueuedAt: queued ? now.toISOString() : null });
+}
+
+// ── Releases (the box or case a disc came in)───────────────────────────────
 
 /** Boxes and cases by name, for a disc from a box that is already catalogued. */
 export async function searchReleases(title: string): Promise<Pick<CatalogRelease, 'id' | 'title'>[]> {

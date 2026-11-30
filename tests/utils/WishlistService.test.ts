@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import {
-  listWishlist, addWishlistItem, deleteWishlistItem, validateWishlistItem,
+  listWishlist, addWishlistItem, deleteWishlistItem, updateWishlistItem, validateWishlistItem,
 } from '@/service/catalog/WishlistService';
 
 function mockFetchOnce(body: unknown, ok = true) {
@@ -32,6 +32,15 @@ describe('WishlistService calls', () => {
     expect(url).toBe('/api/backend/api/wishlist');
     expect((init as RequestInit).method).toBe('POST');
     expect(JSON.parse((init as RequestInit).body as string)).toEqual({ title: 'Heat', barcode: '012345678905' });
+  });
+
+  it('updateWishlistItem PUTs the whole item to /api/wishlist/{id}', async () => {
+    const fetchMock = mockFetchOnce({ id: 'a b', title: 'Heat' });
+    await updateWishlistItem('a b', { title: 'Heat', year: '1995' });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/backend/api/wishlist/a%20b');
+    expect((init as RequestInit).method).toBe('PUT');
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({ title: 'Heat', year: '1995' });
   });
 
   it('deleteWishlistItem DELETEs /api/wishlist/{id}', async () => {

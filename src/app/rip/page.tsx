@@ -12,6 +12,7 @@ import DiscScanStep from './_components/DiscScanStep';
 import ConfigureStep from './_components/ConfigureStep';
 import MonitorStep from './_components/MonitorStep';
 import ResultsStep from './_components/ResultsStep';
+import RipNextList from './_components/RipNextList';
 import { ripperErrorMessage } from './_components/discRipperUtils';
 import { useNotify } from '@/context/NotificationContext';
 
@@ -82,6 +83,8 @@ export default function DiscRipperPage() {
           Disc ripper service unreachable: {jobsError}
         </Alert>
       )}
+
+      <RipNextList />
 
       <Stepper nonLinear activeStep={activeStep} sx={{ mb: 4 }}>
         {STEPS.map((label, i) => (

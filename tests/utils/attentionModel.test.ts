@@ -22,11 +22,12 @@ import {
 import { attentionItem } from './attentionFixtures';
 
 describe('attention kind metadata', () => {
-  it('lists the ten kinds in order with plain labels', () => {
+  it('lists the eleven kinds in order with plain labels', () => {
     expect(ATTENTION_KINDS.map((k) => k.label)).toEqual([
       'Needs assignment',
       'Needs renaming',
       'Needs a second look',
+      'Possible duplicates',
       'Missing files',
       'No source disc',
       'Missing episodes',
@@ -35,7 +36,7 @@ describe('attention kind metadata', () => {
       'Better copy owned',
       'Unripped discs',
     ]);
-    expect(ATTENTION_KINDS.map((k) => k.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(ATTENTION_KINDS.map((k) => k.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(kindMeta('needs_rename').emptyText).toBe('Nothing needs renaming');
     expect(ATTENTION_KINDS.filter((k) => !k.inBadge).map((k) => k.kind)).toEqual(['name_check', 'unprobed', 'upgrade_candidate', 'unripped_disc']);
     for (const meta of ATTENTION_KINDS) expect(meta.icon).toBeTruthy();

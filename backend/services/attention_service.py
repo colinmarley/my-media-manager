@@ -9,8 +9,11 @@ Kinds, in display order:
   the canonical one (tolerant comparison, :mod:`services.canonical_path`) and
   title folders that are not canonical;
 - ``needs_review`` — files a person flagged, low-confidence automatic
-  assignments, duplicate main features (latest scan), unconfirmed extras, and
-  files an ingest step put somewhere other than planned;
+  assignments, unconfirmed extras, and files an ingest step put somewhere
+  other than planned;
+- ``possible_duplicate`` — two main features in one title folder (latest
+  scan), and discs entered twice: the same barcode, or the same title, format
+  and disc number, on different releases (see :func:`build_possible_duplicate`);
 - ``missing_file`` — rows whose file is gone (``is_available`` false);
 - ``no_disc_link`` — titles with linked discs whose main files name no disc;
 - ``missing_episodes`` — one item per series with aired episodes that have no
@@ -56,10 +59,11 @@ UNPROBED = "unprobed"
 UNRIPPED_DISC = "unripped_disc"
 MISSING_EPISODES = "missing_episodes"
 UPGRADE_CANDIDATE = "upgrade_candidate"
+POSSIBLE_DUPLICATE = "possible_duplicate"
 
 KINDS = (
-    NEEDS_ASSIGNMENT, NEEDS_RENAME, NEEDS_REVIEW, MISSING_FILE, NO_DISC_LINK, MISSING_EPISODES, NAME_CHECK, UNPROBED,
-    UPGRADE_CANDIDATE, UNRIPPED_DISC,
+    NEEDS_ASSIGNMENT, NEEDS_RENAME, NEEDS_REVIEW, POSSIBLE_DUPLICATE, MISSING_FILE, NO_DISC_LINK, MISSING_EPISODES,
+    NAME_CHECK, UNPROBED, UPGRADE_CANDIDATE, UNRIPPED_DISC,
 )
 # Listed, but left out of the badge total.
 EXCLUDED_FROM_TOTAL = (UNRIPPED_DISC, UNPROBED, NAME_CHECK, UPGRADE_CANDIDATE)
@@ -89,6 +93,8 @@ ITEM_KEYS = (
     "catalogType", "fingerprint", "reasons", "queue",
     # missing_episodes only: [{seasonNumber, missing, aired}] for the seasons still counted.
     "seasons",
+    # possible_duplicate disc items only: the discs that look like copies of each other.
+    "discIds",
 )
 
 
@@ -160,6 +166,8 @@ class AttentionInputs:
     discs: List[Any] = field(default_factory=list)
     disc_links: List[Any] = field(default_factory=list)  # disc_media_links rows
     release_contents: List[Any] = field(default_factory=list)  # release_contents rows
+    # Release (disc_sets) id -> its barcode: a multi-disc release keeps the barcode there, not on its discs.
+    release_barcodes: Dict[str, str] = field(default_factory=dict)
     episode_titles: Dict[Tuple[str, int, int], str] = field(default_factory=dict)
     # Catalogued episodes of series with files: rows with series_id, season_number, episode_number, air_date.
     episodes: List[Any] = field(default_factory=list)
@@ -231,6 +239,7 @@ def make_item(
     reasons: Optional[List[str]] = None,
     queue: Optional[Dict[str, Any]] = None,
     seasons: Optional[List[Dict[str, int]]] = None,
+    disc_ids: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     item = {
         "id": item_id(kind, subject_type, subject_id),
@@ -259,6 +268,7 @@ def make_item(
         "reasons": list(reasons or []),
         "queue": queue,
         "seasons": seasons,
+        "discIds": list(disc_ids) if disc_ids is not None else None,
     }
     if file_row is not None:
         item["_file_row"] = file_row
@@ -571,33 +581,7 @@ def build_needs_review(inputs: AttentionInputs) -> List[Dict[str, Any]]:
             f"low_confidence|{a.id}|{a.confidence}",
             created_at=a.assigned_date or a.created_at,
         ))
-    for finding in inputs.findings:
-        if finding.issue_type != DUPLICATE_FINDING_TYPE or (finding.status or "open") != "open":
-            continue
-        state = finding.current_state if isinstance(finding.current_state, dict) else {}
-        detail = (
-            f"'{state.get('primaryCandidate')}' and '{state.get('secondaryCandidate')}' look like two copies of "
-            "the main feature. Keep one, or label the other as a version."
-            if state.get("primaryCandidate") else
-            "Two similarly sized main-feature files are in this folder. Keep one, or label the other as a version."
-        )
-        row = inputs.file_by_path(finding.file_path) if finding.file_path else None
-        reason = _Reason(
-            DUPLICATE_FINDING_TYPE, "Possible duplicate main feature", detail, "high",
-            f"{DUPLICATE_FINDING_TYPE}|{_norm(finding.file_path or finding.folder_path)}",
-            current=state.get("secondaryCandidate"), expected=state.get("primaryCandidate"),
-            created_at=finding.created_at,
-        )
-        if row is not None:
-            add(row.id, reason)
-        else:
-            items.append(make_item(
-                NEEDS_REVIEW, SUBJECT_FINDING, finding.id,
-                title=reason.title, detail=reason.detail, severity=reason.severity,
-                fingerprint=reason.fingerprint, file_path=finding.file_path or finding.folder_path,
-                current=reason.current, expected=reason.expected, created_at=finding.created_at,
-                reasons=[reason.code] + ([REASON_HAS_FIX] if finding.id in inputs.fixable_findings else []),
-            ))
+    # Duplicate main features are listed under possible_duplicate (build_possible_duplicate).
     for extra in inputs.extra_files:
         if extra.confirmed:
             continue
@@ -1050,7 +1034,156 @@ def build_upgrade_candidate(inputs: AttentionInputs) -> List[Dict[str, Any]]:
     return items
 
 
+# -- possible_duplicate -------------------------------------------------------
+#
+# Two kinds of "you have this twice": the name check's two main features in
+# one title folder (a finding of the latest scan), and a disc catalogued twice.
+# Discs count as copies of each other only across releases (the discs of one
+# box are not duplicates), so each release takes part with one disc.
+
+def _title_in_folder(inputs: AttentionInputs, folder: Any) -> Optional[TitleInfo]:
+    """The title of a library file inside ``folder``, for a finding that names no file."""
+    prefix = _norm(folder).rstrip("/").lower()
+    if not prefix:
+        return None
+    for f in inputs.files:
+        path = _norm(f.file_path).lower()
+        if path.startswith(prefix + "/"):
+            info = inputs.title_of_file(f)
+            if info is not None:
+                return info
+    return None
+
+
+def _duplicate_main_items(inputs: AttentionInputs) -> List[Dict[str, Any]]:
+    items: List[Dict[str, Any]] = []
+    for finding in inputs.findings:
+        if finding.issue_type != DUPLICATE_FINDING_TYPE or (finding.status or "open") != "open":
+            continue
+        state = finding.current_state if isinstance(finding.current_state, dict) else {}
+        primary, secondary = state.get("primaryCandidate"), state.get("secondaryCandidate")
+        row = inputs.file_by_path(finding.file_path) if finding.file_path else None
+        info = inputs.title_of_file(row) if row is not None else None
+        if info is None:
+            info = _title_in_folder(inputs, finding.folder_path)
+        has_fix = finding.id in inputs.fixable_findings
+        what = (
+            f"'{primary}' and '{secondary}' look like two copies of the main feature."
+            if primary and secondary else
+            "Two similarly sized main-feature files are in this folder."
+        )
+        path = finding.file_path or finding.folder_path
+        items.append(make_item(
+            POSSIBLE_DUPLICATE, SUBJECT_FINDING, finding.id,
+            title=f"Two main features: {info.title}" if info else "Two main features in one folder",
+            detail=what + " Keep one, or label the other as a version."
+            + (" The fix button shows the change before it is made." if has_fix else ""),
+            severity="high",
+            fingerprint=f"{DUPLICATE_FINDING_TYPE}|{_norm(path)}",
+            title_info=info,
+            file_row=row,
+            file_path=path,
+            current=secondary,
+            expected=primary,
+            created_at=finding.created_at,
+            reasons=[DUPLICATE_FINDING_TYPE] + ([REASON_HAS_FIX] if has_fix else []),
+        ))
+    return items
+
+
+def _disc_barcode(inputs: AttentionInputs, disc: Any) -> str:
+    code = str(getattr(disc, "barcode", None) or "").strip()
+    if not code and getattr(disc, "set_id", None):
+        code = str(inputs.release_barcodes.get(disc.set_id) or "").strip()
+    return code
+
+
+def _one_per_release(discs: List[Any]) -> List[Any]:
+    """One disc per release (its lowest disc number), oldest entry first."""
+    picked: Dict[str, Any] = {}
+    for disc in sorted(discs, key=lambda d: (d.disc_number is None, d.disc_number or 0, str(d.id))):
+        picked.setdefault(getattr(disc, "set_id", None) or f"disc:{disc.id}", disc)
+    return sorted(picked.values(), key=lambda d: (_iso(getattr(d, "created_at", None)) or "", str(d.id)))
+
+
+def _disc_label(disc: Any) -> str:
+    where = (
+        f"{disc.storage_type} {disc.storage_id}"
+        if getattr(disc, "storage_type", None) and getattr(disc, "storage_id", None) else "no location"
+    )
+    return f"'{disc.title}' ({', '.join(p for p in (disc.format, where) if p)})"
+
+
+def _norm_title(value: Any) -> str:
+    return " ".join(str(value or "").lower().split())
+
+
+def _duplicate_disc_items(inputs: AttentionInputs) -> List[Dict[str, Any]]:
+    by_barcode: Dict[str, List[Any]] = {}
+    by_title: Dict[Tuple[str, str, Optional[int]], List[Any]] = {}
+    for disc in inputs.discs:
+        code = _disc_barcode(inputs, disc)
+        if code:
+            by_barcode.setdefault(code, []).append(disc)
+        title = _norm_title(disc.title)
+        if title and title != "untitled":
+            by_title.setdefault((title, str(disc.format or "").strip().upper(), disc.disc_number), []).append(disc)
+
+    title_of_disc: Dict[str, TitleInfo] = {}
+    for key, discs in _disc_titles(inputs).items():
+        info = inputs.titles.get(key)
+        for disc in discs:
+            if info is not None:
+                title_of_disc.setdefault(disc.id, info)
+
+    items: List[Dict[str, Any]] = []
+    covered: List[Set[str]] = []
+
+    def emit(copies: List[Any], reason: str, fingerprint: str, detail: str) -> None:
+        ids = [str(d.id) for d in copies]
+        covered.append(set(ids))
+        info = next((title_of_disc[i] for i in ids if i in title_of_disc), None)
+        items.append(make_item(
+            POSSIBLE_DUPLICATE, SUBJECT_DISC, "+".join(sorted(ids)),
+            title=f"{copies[0].title} is in the catalog " + ("twice" if len(copies) == 2 else f"{len(copies)} times"),
+            detail=detail + " If you own only one, delete the extra entry; if you own more than one copy, dismiss this.",
+            severity="low",
+            fingerprint=fingerprint,
+            title_info=info,
+            disc_id=ids[0],
+            disc_ids=ids,
+            created_at=max((d.created_at for d in copies if getattr(d, "created_at", None)), default=None),
+            reasons=[reason],
+        ))
+
+    for code in sorted(by_barcode):
+        copies = _one_per_release(by_barcode[code])
+        if len(copies) < 2:
+            continue
+        listed = _join([_disc_label(d) for d in copies])
+        emit(copies, "same_barcode", f"barcode|{code}", f"{len(copies)} discs have the barcode {code}: {listed}.")
+    for key in sorted(by_title, key=lambda k: (k[0], k[1], k[2] if k[2] is not None else -1)):
+        copies = _one_per_release(by_title[key])
+        if len(copies) < 2 or any(set(str(d.id) for d in copies) <= done for done in covered):
+            continue
+        title, disc_format, number = key
+        what = (copies[0].format or "no format") + (f", disc {number}" if number is not None else "")
+        listed = _join([_disc_label(d) for d in copies])
+        emit(
+            copies, "same_title_format", f"title|{title}|{disc_format}|{'' if number is None else number}",
+            f"{len(copies)} discs have the same title and format ({what}): {listed}.",
+        )
+    return items
+
+
+def build_possible_duplicate(inputs: AttentionInputs) -> List[Dict[str, Any]]:
+    """Two main features in one folder, and discs catalogued twice (same barcode,
+    or same title, format and disc number) on different releases."""
+    return _duplicate_main_items(inputs) + _duplicate_disc_items(inputs)
+
+
 BUILDERS: Dict[str, Callable[[AttentionInputs], List[Dict[str, Any]]]] = {
+    POSSIBLE_DUPLICATE: build_possible_duplicate,
     NEEDS_ASSIGNMENT: build_needs_assignment,
     NEEDS_RENAME: build_needs_rename,
     NEEDS_REVIEW: build_needs_review,
@@ -1186,6 +1319,7 @@ async def load_inputs(session: Any, *, threshold: Optional[int] = None) -> Atten
         ComplianceFinding,
         Disc,
         DiscMediaLink,
+        DiscSet,
         Episode,
         IngestOperation,
         IngressQueueItem,
@@ -1251,6 +1385,11 @@ async def load_inputs(session: Any, *, threshold: Optional[int] = None) -> Atten
     inputs.discs = await _all(session, select(Disc))
     inputs.disc_links = await _all(session, select(DiscMediaLink))
     inputs.release_contents = await _all(session, select(ReleaseContent))
+    inputs.release_barcodes = {
+        r[0]: r[1] for r in (await session.execute(
+            select(DiscSet.id, DiscSet.barcode).where(DiscSet.barcode.isnot(None), DiscSet.barcode != "")
+        )).all()
+    }
     series_ids = sorted({f.series_id for f in inputs.files if f.series_id})
     if series_ids:
         # One query serves both the rename titles and missing_episodes.

@@ -6,6 +6,7 @@ import type { SvgIconComponent } from '@mui/icons-material';
 import {
   AlbumOutlined,
   AssignmentIndOutlined,
+  ContentCopyOutlined,
   DriveFileRenameOutlineOutlined,
   HighQualityOutlined,
   LinkOffOutlined,
@@ -57,11 +58,21 @@ export const ATTENTION_KINDS: AttentionKindMeta[] = [
   {
     kind: 'needs_review',
     label: 'Needs a second look',
-    description: 'Files that were flagged, matched with low confidence, or look like duplicates.',
+    description: 'Files that were flagged, matched with low confidence, or put somewhere unplanned.',
     emptyText: 'Nothing needs a second look',
     icon: TroubleshootOutlined,
     tone: 'warning',
     order: 2,
+    inBadge: true,
+  },
+  {
+    kind: 'possible_duplicate',
+    label: 'Possible duplicates',
+    description: 'Titles with two main features, and discs that look like they were entered twice (same barcode, or same title and format).',
+    emptyText: 'Nothing looks like a duplicate',
+    icon: ContentCopyOutlined,
+    tone: 'warning',
+    order: 3,
     inBadge: true,
   },
   {
@@ -71,7 +82,7 @@ export const ATTENTION_KINDS: AttentionKindMeta[] = [
     emptyText: 'No files are missing',
     icon: ReportProblemOutlined,
     tone: 'error',
-    order: 3,
+    order: 4,
     inBadge: true,
   },
   {
@@ -81,7 +92,7 @@ export const ATTENTION_KINDS: AttentionKindMeta[] = [
     emptyText: 'Every title is linked to its disc',
     icon: LinkOffOutlined,
     tone: 'info',
-    order: 4,
+    order: 5,
     inBadge: true,
   },
   {
@@ -91,7 +102,7 @@ export const ATTENTION_KINDS: AttentionKindMeta[] = [
     emptyText: 'No episodes are missing',
     icon: PlaylistRemoveOutlined,
     tone: 'info',
-    order: 5,
+    order: 6,
     inBadge: true,
   },
   {
@@ -101,7 +112,7 @@ export const ATTENTION_KINDS: AttentionKindMeta[] = [
     emptyText: 'The last name check found nothing else',
     icon: SpellcheckOutlined,
     tone: 'neutral',
-    order: 6,
+    order: 7,
     inBadge: false,
   },
   {
@@ -111,7 +122,7 @@ export const ATTENTION_KINDS: AttentionKindMeta[] = [
     emptyText: 'Every file has its technical details',
     icon: SearchOffOutlined,
     tone: 'neutral',
-    order: 7,
+    order: 8,
     inBadge: false,
   },
   {
@@ -121,7 +132,7 @@ export const ATTENTION_KINDS: AttentionKindMeta[] = [
     emptyText: 'No title has a better disc waiting to be ripped',
     icon: HighQualityOutlined,
     tone: 'neutral',
-    order: 8,
+    order: 9,
     inBadge: false,
   },
   {
@@ -131,7 +142,7 @@ export const ATTENTION_KINDS: AttentionKindMeta[] = [
     emptyText: 'Every disc has been ripped',
     icon: AlbumOutlined,
     tone: 'neutral',
-    order: 9,
+    order: 10,
     inBadge: false,
   },
 ];
@@ -265,6 +276,16 @@ export const hasFindingFix = (item: AttentionItem): boolean => item.subjectType 
 
 const fixFinding = (item: AttentionItem): AttentionAction => ({ type: 'fix-finding', label: 'Fix…', findingId: item.subjectId });
 
+/**
+ * The discs of a possible-duplicate disc item: `discIds`, else the ids in the subject
+ * ("<id>+<id>", for a server that sends no `discIds`).
+ */
+export function duplicateDiscIds(item: Pick<AttentionItem, 'subjectType' | 'subjectId' | 'discIds'>): string[] {
+  if (item.subjectType !== 'disc') return [];
+  if (item.discIds && item.discIds.length > 0) return item.discIds;
+  return item.subjectId.split('+').filter(Boolean);
+}
+
 /** The action that fixes an item, plus the other useful links. */
 export function itemActions(item: AttentionItem): ItemActions {
   switch (item.kind) {
@@ -302,6 +323,19 @@ export function itemActions(item: AttentionItem): ItemActions {
       if (item.reasons.includes('extra_unconfirmed')) {
         return { primary: { type: 'link', label: 'Confirm in the Inbox', href: INBOX_EXTRAS_PATH }, secondary: compact([open]) };
       }
+      return { primary: open, secondary: [] };
+    }
+    case 'possible_duplicate': {
+      if (item.subjectType === 'disc') {
+        const discIds = duplicateDiscIds(item);
+        const discLinks: AttentionAction[] = discIds.map((id, index) => ({ type: 'link', label: `Open disc ${index + 1}`, href: discHref(id) }));
+        return {
+          primary: discLinks[0] ?? openTitle(item, 'Open title', 'discs'),
+          secondary: compact([...discLinks.slice(1), openTitle(item, 'Open title', 'discs')]),
+        };
+      }
+      const open = openTitle(item, 'Open title files');
+      if (hasFindingFix(item)) return { primary: fixFinding(item), secondary: compact([open]) };
       return { primary: open, secondary: [] };
     }
     case 'missing_file': {
@@ -423,6 +457,8 @@ function phrase(kind: AttentionKind, items: AttentionItem[]): string {
       return `${n} ${files ? 'file' : 'item'}${s(n)} need${n === 1 ? 's' : ''} renaming`;
     case 'needs_review':
       return items.every(isHandFlagged) ? `${n} flagged for a second look` : `${n} need${n === 1 ? 's' : ''} a second look`;
+    case 'possible_duplicate':
+      return `${n} possible duplicate${s(n)}`;
     case 'missing_file':
       return `${n} file${s(n)} missing`;
     case 'no_disc_link':
