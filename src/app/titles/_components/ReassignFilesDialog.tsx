@@ -136,7 +136,7 @@ export default function ReassignFilesDialog({
         <Stack direction="row" spacing={1.5} alignItems="center">
           <WarningAmberIcon color="warning" />
           <Box>
-            <Typography variant="h6">Reassign Files to Another Title</Typography>
+            <Typography variant="h6">{selectedDiscs.length === 1 ? 'Move disc to another title' : 'Move discs to another title'}</Typography>
             <Typography variant="body2" color="text.secondary">
               {selectedDiscs.length} disc record{selectedDiscs.length !== 1 ? 's' : ''} •{' '}
               {totalFiles} file{totalFiles !== 1 ? 's' : ''}
