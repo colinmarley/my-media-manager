@@ -43,6 +43,7 @@ only, values live in a password manager:
 | `MEDIA_LIBRARY_NAS_MOUNT_CHECK_PATH` | `/ark/media` |
 | `MEDIA_LIBRARY_NAS_HOST` | `<nas-ip>` (enables the SMB reachability probe in the ingress health check) |
 | `DISC_RIPPER_URL` | `http://<ripper-host-ip>:8083` |
+| `RIPPER_SERVICE_TOKEN` | shared secret with disc-ripper-service (`openssl rand -hex 32`); the **same value** goes in the ripper host's `.env`. See below. |
 | `LOCALAI_URL` | `http://<ripper-host-ip>:8080` |
 | `MEDIA_LIBRARY_OMDB_API_KEY`, `MEDIA_LIBRARY_TMDB_API_KEY`, `MEDIA_LIBRARY_LOCALAI_API_KEY` | API keys |
 | `NEXT_PUBLIC_OMDB_API_KEY`, `NEXT_PUBLIC_TMDB_API_KEY` | browser-side keys (build args) |
@@ -50,6 +51,28 @@ only, values live in a password manager:
 
 An optional `backend/.env` beside it carries tuning overrides
 (`MEDIA_LIBRARY_INGRESS_AUTO_*`, `MEDIA_LIBRARY_INVENTORY_*`).
+
+### Ripper service token
+
+`RIPPER_SERVICE_TOKEN` is one secret used in both directions as
+`Authorization: Bearer <token>`: the frontend's `/api/disc-ripper` proxy and the
+backend's rip-status proxy send it to disc-ripper-service, and the ripper sends
+it on the backend routes it calls (`GET /api/catalog/discs/search`,
+`GET`/`POST /api/catalog/discs[/{id}]`, `POST /api/catalog/link-source`,
+`PUT /api/rips/{job_id}`). It opens those routes only. Once it is set, they
+also refuse callers with neither the token nor a sign-in, and so does
+`POST /api/catalog/tapes`.
+
+```bash
+openssl rand -hex 32   # put the output in this host's .env and the ripper host's .env
+docker compose up -d   # both backend and frontend read it at start
+```
+
+While it is empty everything behaves as before (those routes are open to the
+LAN) and the backend logs one warning at start saying so. Set it on both hosts
+at about the same time: a mismatch makes the ripper's catalog calls fail with
+401 (rips still complete; the rip record and disc link are retried or can be
+re-imported with `POST /api/rips/import-manifests`).
 
 ## NAS mount on each host
 
@@ -156,6 +179,7 @@ host's `backend/.env`):
 | `POSTGRES_PASSWORD` | **a new password** (`openssl rand -hex 24`). The restore below creates a fresh cluster, so this rotates the DB password as a side effect. |
 | `POSTGRES_HOST_PORT` | `5432` unless `ss -ltn` shows it taken |
 | `DISC_RIPPER_URL` | `http://<ripper-host-ip>:8083` |
+| `RIPPER_SERVICE_TOKEN` | copy from the old host (it must match the ripper host's) |
 | `LOCALAI_URL` | `http://<ripper-host-ip>:8080` |
 | `MEDIA_LIBRARY_OMDB_API_KEY`, `MEDIA_LIBRARY_TMDB_API_KEY`, `MEDIA_LIBRARY_LOCALAI_API_KEY` | copy from the old host's `backend/.env` |
 | `NEXT_PUBLIC_OMDB_API_KEY`, `NEXT_PUBLIC_TMDB_API_KEY` | copy from wherever the old frontend build read them (`.env.local` / `.env` in the old checkout); they are now build args |

@@ -121,7 +121,7 @@ matter are in [docs/architecture/STORAGE_AND_HOSTS.md](docs/architecture/STORAGE
 | Project | What it adds | How it connects |
 |---|---|---|
 | [media-manager-mobile](https://github.com/colinmarley/media-manager-mobile) | An Expo phone app for cataloguing discs and tapes while you sort: barcode scan, cover photo, storage location, rip status. | Talks to the backend on port 8082 with a bearer token (log in with the same passphrase). |
-| [disc-ripper-service](https://github.com/colinmarley/disc-ripper-service) | Rips discs on the machine with the optical drive and delivers the files into the ingest folder. | `DISC_RIPPER_URL`. The frontend proxies `/api/disc-ripper/*` to it, and it calls the backend to link rips to catalog entries. It must see the media share at the same `/ark/media` path. |
+| [disc-ripper-service](https://github.com/colinmarley/disc-ripper-service) | Rips discs on the machine with the optical drive and delivers the files into the ingest folder. | `DISC_RIPPER_URL`. The frontend proxies `/api/disc-ripper/*` to it, and it calls the backend to link rips to catalog entries. It must see the media share at the same `/ark/media` path. Set `RIPPER_SERVICE_TOKEN` (`openssl rand -hex 32`) to the same value on both hosts so the two authenticate each other; see [docs/homelab-deploy.md](docs/homelab-deploy.md#ripper-service-token). |
 | [LocalAI](https://localai.io/) | A local vision model for the mobile "scan cover" step. | `LOCALAI_URL`, `MEDIA_LIBRARY_LOCALAI_API_KEY`. |
 
 The end-to-end workflow across the apps is described in
