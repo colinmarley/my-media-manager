@@ -38,12 +38,12 @@ import {
   ImportMediaType,
   ImportSource,
   saveExternalMetadataToCatalog,
-  saveManualMovieTitle,
   SaveMetadataResult,
   searchExternalMetadata,
   searchExternalMetadataByImdbId,
 } from '@/service/library/LibraryMetadataImportService';
 import MetadataConflictDialog from './_components/MetadataConflictDialog';
+import ManualAddTitle from './_components/ManualAddTitle';
 import DestFolderBrowser from './_components/DestFolderBrowser';
 import TitleCard, { PosterPlaceholder, TitleCardSkeleton, posterFrameSx } from './_components/TitleCard';
 
@@ -111,11 +111,6 @@ const MyLibraryPage = () => {
   const [manualAdds, setManualAdds] = useState<(CatalogMovie | CatalogSeries)[]>([]);
   const [pendingConflict, setPendingConflict] = useState<SaveMetadataResult | null>(null);
   const [posterCheckCounts, setPosterCheckCounts] = useState<Record<string, number>>({});
-  const [manualTitle, setManualTitle] = useState('');
-  const [manualYear, setManualYear] = useState('');
-  const [manualSaveLoading, setManualSaveLoading] = useState(false);
-  const [manualSaveStatus, setManualSaveStatus] = useState<string | null>(null);
-  const [manualSaveError, setManualSaveError] = useState<string | null>(null);
   const [librarySearchQuery, setLibrarySearchQuery] = useState('');
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('all');
   const [addOpen, setAddOpen] = useState(false);
@@ -213,28 +208,6 @@ const MyLibraryPage = () => {
     } finally {
       setSearchLoading(false);
     }
-  };
-
-  const handleManualSave = async () => {
-    if (!manualTitle.trim()) return;
-    setManualSaveLoading(true);
-    setManualSaveStatus(null);
-    setManualSaveError(null);
-
-    const subType = movieSubType || 'live_performance';
-    const result = await saveManualMovieTitle(manualTitle, manualYear, subType);
-
-    if (result.status === 'error') {
-      setManualSaveError(result.message);
-    } else {
-      setManualSaveStatus(result.message);
-      if (result.status === 'created' && result.document) {
-        setManualAdds((prev) => [result.document as unknown as CatalogMovie | CatalogSeries, ...prev]);
-      }
-      setManualTitle('');
-      setManualYear('');
-    }
-    setManualSaveLoading(false);
   };
 
   const handleSaveResult = async (result: ExternalSearchResult) => {
@@ -421,46 +394,10 @@ const MyLibraryPage = () => {
             </Box>
           )}
 
-          {movieSubType === 'live_performance' && (
-            <Box sx={{ mt: 2.5, pt: 2.5, borderTop: 1, borderColor: 'divider' }}>
-              <Typography variant="h6" component="h3">Not on OMDB or TMDB?</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 2 }}>
-                Enter a title and year to add a live performance by hand.
-              </Typography>
-
-              {manualSaveError && <Alert severity="error" sx={{ mb: 1.5 }}>{manualSaveError}</Alert>}
-              {manualSaveStatus && <Alert severity="success" sx={{ mb: 1.5 }}>{manualSaveStatus}</Alert>}
-
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                <TextField
-                  label="Title"
-                  value={manualTitle}
-                  onChange={(event) => setManualTitle(event.target.value)}
-                  placeholder="The Rolling Stones – Shine a Light"
-                  onKeyDown={(event) => { if (event.key === 'Enter' && manualTitle.trim()) handleManualSave(); }}
-                  sx={{ flex: '1 1 260px', maxWidth: { sm: 420 } }}
-                />
-                <TextField
-                  label="Year"
-                  value={manualYear}
-                  onChange={(event) => setManualYear(event.target.value.replace(/\D/g, '').slice(0, 4))}
-                  placeholder="2008"
-                  slotProps={{ htmlInput: { maxLength: 4, inputMode: 'numeric' } }}
-                  onKeyDown={(event) => { if (event.key === 'Enter' && manualTitle.trim()) handleManualSave(); }}
-                  sx={{ width: { sm: 110 } }}
-                />
-                <Button
-                  variant="outlined"
-                  onClick={handleManualSave}
-                  disabled={manualSaveLoading || !manualTitle.trim()}
-                  startIcon={manualSaveLoading ? <CircularProgress size={14} color="inherit" /> : null}
-                  sx={{ minHeight: 37 }}
-                >
-                  Add to Library
-                </Button>
-              </Stack>
-            </Box>
-          )}
+          <ManualAddTitle
+            defaultKind={searchType === 'series' ? 'series' : movieSubType || 'movie'}
+            onAdded={(document) => setManualAdds((prev) => [document as unknown as CatalogMovie | CatalogSeries, ...prev])}
+          />
         </Paper>
       </Collapse>
 

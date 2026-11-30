@@ -588,6 +588,64 @@ export const saveExternalMetadataToCatalog = async (
   }
 };
 
+/** What a title added by hand is: a show, or a movie of one of the library's movie kinds. */
+export type ManualTitleKind = 'movie' | 'series' | 'documentary' | 'live_performance' | 'home_video';
+
+const fallbackOmdbFor = (title: string, year: string, type: 'movie' | 'series'): OmdbResponseFull => ({
+  Title: title,
+  Year: year || 'N/A',
+  Rated: 'N/A',
+  Released: year ? `01 Jan ${year}` : 'N/A',
+  Runtime: 'N/A',
+  Genre: 'N/A',
+  Director: 'N/A',
+  Writer: 'N/A',
+  Actors: 'N/A',
+  Plot: 'N/A',
+  Language: 'N/A',
+  Country: 'N/A',
+  Awards: 'N/A',
+  Poster: 'N/A',
+  Ratings: [],
+  Metascore: 'N/A',
+  imdbRating: 'N/A',
+  imdbVotes: 'N/A',
+  imdbID: 'N/A',
+  Type: type,
+  Response: 'True',
+});
+
+/**
+ * Adds a title that is not on OMDB or TMDB. A show goes to the series collection; every other
+ * kind is a movie record whose `mediaSubType` says which list it belongs in. A plain movie is
+ * saved with `mediaSubType: "movie"`, which the type rule (getMediaType / derive_media_type)
+ * lets win over anything else, so it lands under Movies.
+ */
+export const saveManualTitle = async (
+  title: string,
+  year: string,
+  kind: ManualTitleKind
+): Promise<SaveMetadataResult> => {
+  if (kind !== 'series') return saveManualMovieTitle(title, year, kind);
+  const collection = 'series';
+  try {
+    const titleTrimmed = title.trim();
+    const existingId = await findExistingDocument(collection, undefined, titleTrimmed.toLowerCase());
+    if (existingId) {
+      return { status: 'updated', message: 'A show with that name already exists in your catalog.', collection, documentId: existingId };
+    }
+    const id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `series-${Date.now()}`;
+    const document = stripUndefinedDeep(buildSeriesDocument(id, fallbackOmdbFor(titleTrimmed, year, 'series')));
+    await api.put(`/api/catalog/${collection}/${id}`, document);
+    return { status: 'created', message: `"${titleTrimmed}" added to your library.`, collection, documentId: id, document };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to save entry.';
+    return { status: 'error', message, collection };
+  }
+};
+
 export const saveManualMovieTitle = async (
   title: string,
   year: string,
@@ -605,29 +663,7 @@ export const saveManualMovieTitle = async (
         ? crypto.randomUUID()
         : `movies-${Date.now()}`);
 
-    const fallbackOmdb: OmdbResponseFull = {
-      Title: titleTrimmed,
-      Year: year || 'N/A',
-      Rated: 'N/A',
-      Released: year ? `01 Jan ${year}` : 'N/A',
-      Runtime: 'N/A',
-      Genre: 'N/A',
-      Director: 'N/A',
-      Writer: 'N/A',
-      Actors: 'N/A',
-      Plot: 'N/A',
-      Language: 'N/A',
-      Country: 'N/A',
-      Awards: 'N/A',
-      Poster: 'N/A',
-      Ratings: [],
-      Metascore: 'N/A',
-      imdbRating: 'N/A',
-      imdbVotes: 'N/A',
-      imdbID: 'N/A',
-      Type: 'movie',
-      Response: 'True',
-    };
+    const fallbackOmdb = fallbackOmdbFor(titleTrimmed, year, 'movie');
 
     const document = stripUndefinedDeep(buildMovieDocument(id, fallbackOmdb, undefined, undefined, mediaSubType));
 
