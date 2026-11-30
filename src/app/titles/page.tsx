@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -15,10 +15,22 @@ import {
   Select,
   Stack,
   Tab,
+  TablePagination,
   TextField,
   Tabs,
   Typography
 } from '@mui/material';
+import { clampPage, pageRows, readStoredChoice, storeChoice } from '@/utils/listSort';
+import {
+  DEFAULT_TITLE_PAGE_SIZE,
+  DEFAULT_TITLE_SORT,
+  sortTitleCards,
+  TITLE_PAGE_SIZE_OPTIONS,
+  TITLE_SORT_LABELS,
+  TITLE_SORT_STORAGE_KEY,
+  TITLE_SORTS,
+  type TitleSort,
+} from './_components/titleSort';
 import { Add, Close, MovieFilterOutlined, Search } from '@mui/icons-material';
 import useMovies from '@/hooks/catalog/useMovies';
 import useSeries from '@/hooks/catalog/useSeries';
@@ -96,8 +108,11 @@ const tabLabel = (label: string, count: number) => (
   </Box>
 );
 
+type TitlesTab = LibraryMediaType | 'files';
+const TAB_VALUES = ['movie', 'series', 'documentary', 'live_performance', 'home_video', 'needs_review', 'files'] as const;
+
 const MyLibraryPage = () => {
-  const [selectedTab, setSelectedTab] = useState<LibraryMediaType | 'files'>('movie');
+  const [selectedTab, setSelectedTab] = useState<TitlesTab>('movie');
   const [searchSource, setSearchSource] = useState<ImportSource>('omdb');
   const [searchType, setSearchType] = useState<ImportMediaType>('movie');
   const [movieSubType, setMovieSubType] = useState<'live_performance' | 'home_video' | ''>('');
@@ -114,6 +129,22 @@ const MyLibraryPage = () => {
   const [librarySearchQuery, setLibrarySearchQuery] = useState('');
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('all');
   const [addOpen, setAddOpen] = useState(false);
+  const [sort, setSort] = useState<TitleSort>(DEFAULT_TITLE_SORT);
+  const [page, setPage] = useState(0);
+  const [perPage, setPerPage] = useState(DEFAULT_TITLE_PAGE_SIZE);
+
+  // `?tab=files` (from the top bar's search) opens Library files; the sort is remembered.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('tab');
+    if (wanted && (TAB_VALUES as readonly string[]).includes(wanted)) setSelectedTab(wanted as TitlesTab);
+    const stored = readStoredChoice(TITLE_SORT_STORAGE_KEY, TITLE_SORTS);
+    if (stored) setSort(stored);
+  }, []);
+
+  // A different list starts on its first page.
+  useEffect(() => {
+    setPage(0);
+  }, [selectedTab, librarySearchQuery, libraryFilter, sort, perPage]);
 
   const { movies, loading: moviesLoading, error: moviesError } = useMovies();
   const { series, loading: seriesLoading, error: seriesError } = useSeries();
@@ -178,6 +209,15 @@ const MyLibraryPage = () => {
       return title.includes(searchLower) || yearLabel.includes(searchLower) || mediaId.includes(searchLower);
     });
   }, [visibleCards, libraryFilter, librarySearchQuery]);
+
+  const sortedCards = useMemo(() => sortTitleCards(filteredVisibleCards, sort), [filteredVisibleCards, sort]);
+  const currentPage = clampPage(page, sortedCards.length, perPage);
+  const pagedCards = useMemo(() => pageRows(sortedCards, currentPage, perPage), [sortedCards, currentPage, perPage]);
+
+  const changeSort = (next: TitleSort) => {
+    setSort(next);
+    storeChoice(TITLE_SORT_STORAGE_KEY, next);
+  };
 
   const markPosterChecked = (posterKey: string) => {
     setPosterCheckCounts((prev) => {
@@ -453,6 +493,17 @@ const MyLibraryPage = () => {
               <MenuItem value="no_files">No files</MenuItem>
             </Select>
           </FormControl>
+          <FormControl sx={{ minWidth: { xs: '100%', sm: 160 } }}>
+            <Select
+              value={sort}
+              onChange={(event) => changeSort(event.target.value as TitleSort)}
+              inputProps={{ 'aria-label': 'Sort by' }}
+            >
+              {TITLE_SORTS.map((value) => (
+                <MenuItem key={value} value={value}>{TITLE_SORT_LABELS[value]}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
           <Typography
             variant="body2"
             color="text.secondary"
@@ -502,7 +553,7 @@ const MyLibraryPage = () => {
 
       {!loading && showGrid && filteredVisibleCards.length > 0 && (
         <Box sx={gridSx}>
-          {filteredVisibleCards.map((item) => {
+          {pagedCards.map((item) => {
             const media = item.media;
             const posterKey = `${item.mediaType}-${item.mediaId}`;
             return (
@@ -521,6 +572,23 @@ const MyLibraryPage = () => {
             );
           })}
         </Box>
+      )}
+
+      {!loading && showGrid && sortedCards.length > perPage && (
+        <TablePagination
+          component="div"
+          count={sortedCards.length}
+          page={currentPage}
+          onPageChange={(_, next) => {
+            setPage(next);
+            window.scrollTo?.({ top: 0, behavior: 'smooth' });
+          }}
+          rowsPerPage={perPage}
+          onRowsPerPageChange={(event) => setPerPage(parseInt(event.target.value, 10))}
+          rowsPerPageOptions={TITLE_PAGE_SIZE_OPTIONS}
+          labelRowsPerPage="Per page"
+          sx={{ mt: 2 }}
+        />
       )}
 
       {selectedTab === 'files' && (

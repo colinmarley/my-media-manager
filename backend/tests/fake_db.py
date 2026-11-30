@@ -3,7 +3,7 @@ A small in-memory stand-in for an async SQLAlchemy session.
 
 It evaluates the subset of SQLAlchemy Core/ORM statements the inventory code
 uses (select of an entity or of columns, ``where`` with ==, !=, IN, IS [NOT],
-LIKE, AND/OR, JSONB ``->`` / ``->>``, ``order_by``, ``limit``; ``update`` and
+[I]LIKE, AND/OR, JSONB ``->`` / ``->>``, ``order_by``, ``limit``; ``update`` and
 ``delete`` with ``where``) against plain ORM objects held in memory. It is not
 a database: there are no transactions, and ``commit`` only counts.
 
@@ -311,12 +311,13 @@ def _eval(expr: Any, obj: Any) -> Any:
         if op is operators.not_in_op:
             right = _eval(expr.right, obj)
             return left not in (right or [])
-        if op is operators.like_op or op is operators.not_like_op:
+        if op in (operators.like_op, operators.not_like_op, operators.ilike_op, operators.not_ilike_op):
             right = _eval(expr.right, obj)
-            matched = left is not None and bool(
-                _like_to_regex(str(right), expr.modifiers.get("escape")).match(str(left))
-            )
-            return matched if op is operators.like_op else not matched
+            regex = _like_to_regex(str(right), expr.modifiers.get("escape"))
+            if op in (operators.ilike_op, operators.not_ilike_op):
+                regex = re.compile(regex.pattern, re.DOTALL | re.IGNORECASE)
+            matched = left is not None and bool(regex.match(str(left)))
+            return matched if op in (operators.like_op, operators.ilike_op) else not matched
         if op in _COMPARISONS:
             right = _eval(expr.right, obj)
             if left is None or right is None:

@@ -56,6 +56,7 @@ from api.loans import router as loans_router
 from api.episodes import router as episodes_router
 from api.attention import router as attention_router
 from api.activity import router as activity_router
+from api.search import router as search_router
 from api.metrics import MetricsMiddleware, router as metrics_router
 from api.errors import install_error_handling
 from db.database import engine, Base, AsyncSessionLocal
@@ -564,6 +565,7 @@ app.include_router(loans_router)
 app.include_router(episodes_router)
 app.include_router(attention_router)
 app.include_router(activity_router)
+app.include_router(search_router)
 app.include_router(ingress_router, prefix="/api/ingress", tags=["Ingress Operations"], dependencies=SIGNED_IN)
 # Unauthenticated like /health — Prometheus pulls metrics and has no session cookie.
 app.include_router(metrics_router)

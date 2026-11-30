@@ -1,7 +1,10 @@
 'use client';
 
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import KeyboardShortcutsHelp from '@/components/ui/KeyboardShortcutsHelp';
+import useListShortcuts, { scrollFocusedRowIntoView } from '@/hooks/shell/useListShortcuts';
 import { Alert, Box, Button, Chip, CircularProgress, InputAdornment, Skeleton, Stack, TextField, Typography } from '@mui/material';
 import { BuildOutlined, CloudOffOutlined, DriveFileRenameOutlineOutlined, RefreshOutlined, SearchOutlined, SpellcheckOutlined, TaskAltOutlined } from '@mui/icons-material';
 
@@ -17,7 +20,10 @@ import {
   hasFindingFix,
   INBOX_PATH,
   isRenamableFile,
+  itemActions,
+  itemTitleTab,
   kindMeta,
+  titleHref,
 } from '@/service/attention/attentionModel';
 import type { AttentionKind } from '@/types/attention/Attention.type';
 import DismissedList from './_components/DismissedList';
@@ -29,6 +35,14 @@ import useTodoFilters, { DISMISSED_VIEW, type TodoView } from './_components/use
 
 /** Title mode loads every item of the title at once; the API caps a page at 500. */
 const TITLE_PAGE_SIZE = 500;
+
+/** The list's own actions, as the help popover lists them (the move keys and ? are added). */
+const TODO_SHORTCUT_HELP = [
+  { keys: ['Enter'], label: 'Do the row’s main action' },
+  { keys: ['o'], label: 'Open the title' },
+  { keys: ['d'], label: 'Dismiss until it changes' },
+  { keys: ['x'], label: 'Select or unselect' },
+];
 
 const formatTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
@@ -73,6 +87,70 @@ function TodoPage() {
   const titleName = titleMode ? items.items.find((item) => item.mediaTitle)?.mediaTitle ?? 'this title' : null;
   const allClear = !titleMode && summary.summary !== null && Object.values(summary.summary.counts).every((n) => n === 0);
   const unsupported = summary.unsupported || items.unsupported;
+  const rowSelectable = kind === 'needs_rename' ? isRenamableFile : kind === 'name_check' ? hasFindingFix : undefined;
+
+  const router = useRouter();
+  const listShown = view !== DISMISSED_VIEW && !unsupported;
+  const shortcuts = useListShortcuts({
+    count: listShown ? visible.length : 0,
+    enabled: listShown,
+    shortcuts: [
+      {
+        keys: ['Enter'],
+        label: 'Main action',
+        run: (index) => {
+          const item = visible[index];
+          const primary = item ? itemActions(item).primary : null;
+          if (!item || !primary) return false;
+          if (primary.type === 'link') router.push(primary.href);
+          else if (!actions.busy) actions.perform(item, primary);
+          return true;
+        },
+      },
+      {
+        keys: ['o'],
+        label: 'Open the title',
+        run: (index) => {
+          const item = visible[index];
+          const href = item ? titleHref(item, itemTitleTab(item)) : null;
+          if (!href) return false;
+          router.push(href);
+          return true;
+        },
+      },
+      {
+        keys: ['d'],
+        label: 'Dismiss',
+        run: (index) => {
+          const item = visible[index];
+          if (!item?.dismissible || actions.busy) return false;
+          actions.onDismiss(item, { days: null });
+          return true;
+        },
+      },
+      {
+        keys: ['x'],
+        label: 'Select',
+        run: (index) => {
+          const item = visible[index];
+          if (!item || !rowSelectable?.(item)) return false;
+          setSelected((prev) => {
+            const next = new Set(prev);
+            if (next.has(item.id)) next.delete(item.id);
+            else next.add(item.id);
+            return next;
+          });
+          return true;
+        },
+      },
+    ],
+  });
+  const { setFocusedIndex } = shortcuts;
+  useEffect(() => setFocusedIndex(-1), [view, titleFilter?.mediaId, setFocusedIndex]);
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (shortcuts.focusedIndex >= 0) scrollFocusedRowIntoView(listRef.current);
+  }, [shortcuts.focusedIndex]);
 
   const header = (
     <PageHeader
@@ -196,13 +274,15 @@ function TodoPage() {
         <TodoItemTable
           items={visible}
           label={meta?.label ?? 'To-Do items'}
-          selectable={kind === 'needs_rename' ? isRenamableFile : kind === 'name_check' ? hasFindingFix : undefined}
+          selectable={rowSelectable}
           selected={selected}
           onToggle={toggle}
           onToggleAll={toggleAll}
           busy={actions.busy}
           onAction={actions.perform}
           onDismiss={actions.onDismiss}
+          focusedIndex={shortcuts.focusedIndex}
+          onFocusRow={shortcuts.setFocusedIndex}
         />
         {!titleMode && items.hasMore && !query.trim() && (
           <Box sx={{ display: 'flex', justifyContent: 'center', mt: 2 }}>
@@ -238,8 +318,19 @@ function TodoPage() {
           <Chip label={`Title: ${titleName}`} onDelete={clearTitleFilter} aria-label={`Showing only ${titleName}. Remove filter`} sx={{ alignSelf: { xs: 'flex-start', sm: 'center' } }} />
         )}
         {meta && <Typography variant="body2" color="text.secondary">{meta.description}</Typography>}
+        {listShown && (
+          <Box sx={{ ml: { sm: 'auto !important' }, flexShrink: 0 }}>
+            <KeyboardShortcutsHelp
+              actions={TODO_SHORTCUT_HELP}
+              open={shortcuts.helpOpen}
+              onOpen={() => shortcuts.setHelpOpen(true)}
+              onClose={() => shortcuts.setHelpOpen(false)}
+              note="Fixes that change files still ask first."
+            />
+          </Box>
+        )}
       </Stack>
-      <Box role="tabpanel" id={todoPanelId(view)} aria-labelledby={todoTabId(view)}>
+      <Box role="tabpanel" id={todoPanelId(view)} aria-labelledby={todoTabId(view)} ref={listRef}>
         {body}
       </Box>
       <TodoDialogs actions={actions} refetch={refetch} />

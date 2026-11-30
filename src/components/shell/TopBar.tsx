@@ -6,6 +6,7 @@ import { Box, Button, IconButton, Link as MuiLink, Typography } from '@mui/mater
 import { alpha } from '@mui/material/styles';
 import { Menu as MenuIcon } from '@mui/icons-material';
 import ProfileAccess from '@/app/_components/ProfileAccess';
+import GlobalSearch from './GlobalSearch';
 import useAuthenticationStore from '@/store/useAuthenticationStore';
 import { borders, layout, surfaces, text } from '@/theme/tokens';
 
@@ -61,6 +62,7 @@ const TopBar: React.FC<TopBarProps> = ({ section, sectionHref, title, showMenuBu
           {title}
         </Typography>
       </Box>
+      {authenticated && <GlobalSearch />}
       {authenticated ? (
         <ProfileAccess />
       ) : sessionChecked === false ? null : (

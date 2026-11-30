@@ -6,13 +6,16 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import IngressStatusAlerts from './ingress/IngressStatusAlerts';
 import IngressStatusStrip from './ingress/IngressStatusStrip';
 import IngressQueueCard from './ingress/IngressQueueCard';
+import IngressQueueFilters from './ingress/IngressQueueFilters';
 import IngressHistoryCard from './ingress/IngressHistoryCard';
 import IngressManualAssignDialog from './ingress/IngressManualAssignDialog';
 import useIngressAssignDialog from '@/hooks/ingress/useIngressAssignDialog';
 import useIngressBulkConfirm from '@/hooks/ingress/useIngressBulkConfirm';
 import { bulkConfirmCopy } from '@/service/ingress/ingressQueueModel';
 import useIngressQueueActions from '@/hooks/ingress/useIngressQueueActions';
+import useIngressQueueFilters from '@/hooks/ingress/useIngressQueueFilters';
 import useIngressQueueSelection from '@/hooks/ingress/useIngressQueueSelection';
+import useIngressQueueShortcuts from '@/hooks/ingress/useIngressQueueShortcuts';
 import useIngressStatus from '@/hooks/ingress/useIngressStatus';
 
 /**
@@ -25,9 +28,10 @@ import useIngressStatus from '@/hooks/ingress/useIngressStatus';
 
 const IngressAutomationPanel: React.FC = () => {
   const status = useIngressStatus();
+  const filters = useIngressQueueFilters(status.filteredQueueItems);
   const selection = useIngressQueueSelection({
     queueItems: status.queueItems,
-    filteredQueueItems: status.filteredQueueItems,
+    filteredQueueItems: filters.listedItems,
     selectedQueueItemIds: status.selectedQueueItemIds,
     setSelectedQueueItemIds: status.setSelectedQueueItemIds,
     lastSelectedQueueItemId: status.lastSelectedQueueItemId,
@@ -49,6 +53,21 @@ const IngressAutomationPanel: React.FC = () => {
     refreshAll: status.refreshAll,
     setError: status.setError,
     setSelectedQueueItemIds: status.setSelectedQueueItemIds,
+  });
+  const shortcuts = useIngressQueueShortcuts({
+    rows: selection.visibleQueueItems,
+    listedCount: filters.listedItems.length,
+    page: selection.queuePage,
+    rowsPerPage: selection.queueRowsPerPage,
+    setPage: selection.setQueuePage,
+    busy: status.working || assignDialog.assignDialogOpen || Boolean(bulkConfirm.confirming),
+    enabled: !status.loading,
+    onAccept: (itemId) => void queueActions.handleMarkDone(itemId),
+    onDismiss: (itemId) => void queueActions.handleMarkFailed(itemId),
+    onAssign: assignDialog.openAssignDialog,
+    onRetry: (itemId) => void queueActions.handleRetry(itemId),
+    onToggleSelection: selection.toggleQueueItemSelection,
+    resetOn: [filters.statusFilter, filters.searchQuery],
   });
 
   if (status.loading) {
@@ -78,8 +97,19 @@ const IngressAutomationPanel: React.FC = () => {
       />
 
       <Grid container spacing={2}>
-        <Grid size={{ xs: 12 }}>
+        <Grid size={{ xs: 12 }} ref={shortcuts.listRef}>
           <IngressQueueCard
+            toolbar={(
+              <IngressQueueFilters
+                filters={filters}
+                helpOpen={shortcuts.helpOpen}
+                onOpenHelp={() => shortcuts.setHelpOpen(true)}
+                onCloseHelp={() => shortcuts.setHelpOpen(false)}
+              />
+            )}
+            emptyMessage={filters.filtersActive && filters.openCount > 0 ? 'No files match these filters.' : undefined}
+            focusedIndex={shortcuts.focusedIndex}
+            onFocusRow={shortcuts.setFocusedIndex}
             working={status.working}
             selectedQueueItemIds={status.selectedQueueItemIds}
             selectableVisibleItems={selection.selectableVisibleItems}
@@ -88,7 +118,7 @@ const IngressAutomationPanel: React.FC = () => {
             selectedRejectCount={selection.selectedRejectCount}
             selectedRetryCount={selection.selectedRetryCount}
             visibleQueueItems={selection.visibleQueueItems}
-            filteredQueueItemsCount={status.filteredQueueItems.length}
+            filteredQueueItemsCount={filters.listedItems.length}
             queuePage={selection.queuePage}
             queueRowsPerPage={selection.queueRowsPerPage}
             setQueuePage={selection.setQueuePage}

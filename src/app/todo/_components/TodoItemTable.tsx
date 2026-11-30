@@ -19,6 +19,7 @@ import { ArrowForward } from '@mui/icons-material';
 
 import FileTechChips from '@/components/ui/FileTechChips';
 import StatusChip from '@/components/ui/StatusChip';
+import { focusedRowSx } from '@/components/ui/focusedRow';
 import { itemActions, itemTitleTab, SEVERITY_META, titleHref, type AttentionAction } from '@/service/attention/attentionModel';
 import { borders, fontFamilies, surfaces } from '@/theme/tokens';
 import type { AttentionItem } from '@/types/attention/Attention.type';
@@ -37,6 +38,9 @@ interface Props {
   busy?: boolean;
   onAction: (item: AttentionItem, action: AttentionAction) => void;
   onDismiss: (item: AttentionItem, choice: DismissChoice) => void;
+  /** The row the keyboard shortcuts act on (index into `items`). */
+  focusedIndex?: number;
+  onFocusRow?: (index: number) => void;
 }
 
 const mono = { fontFamily: fontFamilies.mono, fontSize: '0.75rem', overflowWrap: 'anywhere' } as const;
@@ -53,14 +57,29 @@ const CurrentExpected = ({ current, expected }: { current: string | null; expect
   );
 };
 
-const TodoItemRow = ({ item, selectable, selected, onToggle, busy, onAction, onDismiss }: Omit<Props, 'items' | 'label' | 'onToggleAll' | 'selectable'> & { item: AttentionItem; selectable: boolean }) => {
+type RowProps = Omit<Props, 'items' | 'label' | 'onToggleAll' | 'selectable' | 'focusedIndex' | 'onFocusRow'> & {
+  item: AttentionItem;
+  selectable: boolean;
+  focused: boolean;
+  onFocusRow?: () => void;
+};
+
+const TodoItemRow = ({ item, selectable, selected, onToggle, busy, onAction, onDismiss, focused, onFocusRow }: RowProps) => {
   const actions = itemActions(item);
   const severity = SEVERITY_META[item.severity] ?? SEVERITY_META.low;
   const href = titleHref(item, itemTitleTab(item));
   const file = item.file;
 
   return (
-    <TableRow hover selected={selected?.has(item.id)} data-item-id={item.id}>
+    <TableRow
+      hover
+      selected={selected?.has(item.id)}
+      data-item-id={item.id}
+      data-focused={focused ? 'true' : undefined}
+      aria-current={focused ? 'true' : undefined}
+      onClick={onFocusRow}
+      sx={focusedRowSx(focused)}
+    >
       {onToggle && (
         <TableCell padding="checkbox">
           {selectable && (
@@ -109,7 +128,7 @@ const TodoItemRow = ({ item, selectable, selected, onToggle, busy, onAction, onD
 };
 
 /** A dense table of one kind's items: what is wrong, the title it belongs to, severity, and the fix. */
-const TodoItemTable = ({ items, label, selectable, selected, onToggle, onToggleAll, busy, onAction, onDismiss }: Props) => {
+const TodoItemTable = ({ items, label, selectable, selected, onToggle, onToggleAll, busy, onAction, onDismiss, focusedIndex = -1, onFocusRow }: Props) => {
   const selectableIds = selectable ? items.filter(selectable).map((item) => item.id) : [];
   const selectedCount = selectableIds.filter((id) => selected?.has(id)).length;
   const withSelection = Boolean(selectable && onToggle && selectableIds.length > 0);
@@ -137,10 +156,12 @@ const TodoItemTable = ({ items, label, selectable, selected, onToggle, onToggleA
           </TableRow>
         </TableHead>
         <TableBody>
-          {items.map((item) => (
+          {items.map((item, index) => (
             <TodoItemRow
               key={item.id}
               item={item}
+              focused={index === focusedIndex}
+              onFocusRow={onFocusRow ? () => onFocusRow(index) : undefined}
               selectable={Boolean(selectable?.(item))}
               selected={selected}
               onToggle={withSelection ? onToggle : undefined}
