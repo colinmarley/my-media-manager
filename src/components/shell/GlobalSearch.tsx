@@ -337,11 +337,15 @@ const GlobalSearch: React.FC = () => {
         fullScreen
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
-        slotProps={{ paper: { 'aria-label': 'Search' } as React.HTMLAttributes<HTMLDivElement> }}
+        slotProps={{
+          paper: { 'aria-label': 'Search' } as React.HTMLAttributes<HTMLDivElement>,
+          // The dialog takes focus for itself as it opens; hand it to the field once it is in.
+          transition: { onEntered: () => inputRef.current?.focus() },
+        }}
       >
         <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', p: 2, bgcolor: surfaces.canvas }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: 1, minHeight: 0 }}>
-            <SearchBox variant="inline" autoFocus onDone={() => setDialogOpen(false)} />
+          <Box sx={{ display: 'flex', alignItems: 'stretch', gap: 1, flex: 1, minHeight: 0 }}>
+            <SearchBox variant="inline" autoFocus inputRef={inputRef} onDone={() => setDialogOpen(false)} />
             <IconButton
               onClick={() => setDialogOpen(false)}
               aria-label="Close search"
