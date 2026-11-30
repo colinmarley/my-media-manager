@@ -40,7 +40,7 @@ from api.posters import router as posters_router
 from api.library_compliance import router as library_compliance_router
 from api.extras import router as extras_router
 from api.tape_ingest import router as tape_ingest_router
-from api.tape_settings import router as tape_settings_router
+from api.tape_settings import apply_saved_tape_settings, router as tape_settings_router
 from api.mobile_auth import require_any_auth, router as mobile_auth_router
 from api.media_images import router as media_images_router
 from api.metadata_search import router as metadata_search_router
@@ -239,6 +239,14 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("Could not load the persisted ingress config; using settings", error=str(exc))
     storage_paths.set_overrides(persisted_ingress_config)
+
+    # Tape ingest settings saved in Settings; without this the service fell back to the env
+    # defaults after a restart while the screen kept showing the saved values.
+    try:
+        async with AsyncSessionLocal() as tape_db:
+            await apply_saved_tape_settings(tape_db)
+    except Exception as exc:
+        logger.warning("Could not load the saved tape ingest settings; using settings", error=str(exc))
 
     auto_matcher_service = AutoMatcherService(
         omdb_api_key=settings.omdb_api_key,
