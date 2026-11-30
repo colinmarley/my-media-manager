@@ -125,6 +125,8 @@ async def run_ingress_auto_processor(app: FastAPI):
                     except QueueItemBusy:
                         continue  # a person is acting on it right now
                     logger.info("Auto-retrying failed ingress item", item_id=item_id)
+                # Rows whose write failed even after its retries (database briefly unreachable).
+                await queue_service.flush_unsaved_items()
 
             if (
                 watcher_service
@@ -274,6 +276,12 @@ async def lifespan(app: FastAPI):
         await ingress_queue_service.load_persisted_paths()
     except Exception as exc:
         logger.warning("Could not load the ingress queue path index", error=str(exc))
+
+    try:
+        # Rows a failed write left open after their file was filed: the operations log says where it went.
+        await ingress_queue_service.reconcile_filed_rows()
+    except Exception as exc:
+        logger.warning("Could not reconcile ingress rows with the operations log", error=str(exc))
 
     try:
         # Rips that announced their files but had not confirmed delivery when the service stopped.

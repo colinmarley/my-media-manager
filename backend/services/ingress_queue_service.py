@@ -245,6 +245,8 @@ class IngressQueueService:
         # else gets QueueItemBusy (409) instead of running concurrently. In process and under
         # self.lock: there is one backend process and the in-memory item is what every path writes.
         self._claimed_ids: Set[str] = set()
+        # Items whose row write failed after every retry; flush_unsaved_items tries them again.
+        self._unsaved_item_ids: Set[str] = set()
         # One proposal refresh at a time, so an older snapshot can never be
         # written over a newer one.
         self._proposal_refresh_lock = threading.Lock()
@@ -2672,6 +2674,8 @@ class IngressQueueService:
             return {
                 "total": len(self.item_order),
                 "counts": counts,
+                # Items whose latest state could not be written to the database (retried in the background).
+                "unsaved": len(self._unsaved_item_ids),
                 "recent": [
                     history_item
                     for history_item in self.processing_history[-25:]
@@ -3646,37 +3650,210 @@ class IngressQueueService:
                 self._claimed_ids.discard(old_id)
                 self._claimed_ids.add(row_id)
 
-    async def _persist_queue_item(self, item: IngressQueueItem) -> None:
-        if self.db_session_factory is not None:
+    # A row write is tried this many times, with these pauses between tries. A failure after a file
+    # was moved would otherwise leave the row open at a path that no longer exists.
+    PERSIST_ATTEMPTS = 3
+    PERSIST_RETRY_DELAYS_SECONDS = (0.25, 1.0)
+    # ingest_operations row recorded when a filed item's queue row could not be written (D6).
+    OP_QUEUE_ROW_UNSAVED = "queue_row_unsaved"
+
+    async def _write_queue_item_once(self, item: IngressQueueItem) -> None:
+        async with self.db_session_factory() as session:
+            existing = await session.get(DBIngressQueueItem, item.id)
             try:
-                async with self.db_session_factory() as session:
-                    existing = await session.get(DBIngressQueueItem, item.id)
-                    try:
-                        self._write_queue_row(session, existing, item)
-                        await session.commit()
-                    except IntegrityError:
-                        # file_path is unique. The path index normally hands a re-detected file the
-                        # id of its row; when it could not (index not loaded, row written elsewhere)
-                        # the insert collides. Adopt the row that tracks this file instead of failing.
-                        await session.rollback()
-                        if existing is not None:
-                            raise
-                        by_path = await session.execute(
-                            select(DBIngressQueueItem).where(DBIngressQueueItem.file_path == item.file_path)
-                        )
-                        existing = by_path.scalar_one_or_none()
-                        if existing is None:
-                            raise
-                        self._adopt_row_id(item, str(existing.id))
-                        self._write_queue_row(session, existing, item)
-                        await session.commit()
-                self.persisted_paths[item.file_path] = (item.id, item.status)
-            except Exception as exc:
-                logger.warning(
-                    "Failed to persist ingress queue item to database",
-                    item_id=item.id,
-                    error=str(exc),
+                self._write_queue_row(session, existing, item)
+                await session.commit()
+            except IntegrityError:
+                # file_path is unique. The path index normally hands a re-detected file the
+                # id of its row; when it could not (index not loaded, row written elsewhere)
+                # the insert collides. Adopt the row that tracks this file instead of failing.
+                await session.rollback()
+                if existing is not None:
+                    raise
+                by_path = await session.execute(
+                    select(DBIngressQueueItem).where(DBIngressQueueItem.file_path == item.file_path)
                 )
+                existing = by_path.scalar_one_or_none()
+                if existing is None:
+                    raise
+                self._adopt_row_id(item, str(existing.id))
+                self._write_queue_row(session, existing, item)
+                await session.commit()
+        self.persisted_paths[item.file_path] = (item.id, item.status)
+
+    async def _persist_queue_item(
+        self, item: IngressQueueItem, attempts: Optional[int] = None, record_failure: bool = True
+    ) -> bool:
+        """Write the item's row; True when it was saved.
+
+        Retried a few times. When every try fails the item stays as it is in memory (the live
+        queue keeps working from it), is listed in ``_unsaved_item_ids`` for
+        ``flush_unsaved_items`` to try again, the failure is logged as an error and, for an item
+        that was already filed, recorded in ``ingest_operations`` so the mismatch can be found
+        (and ``reconcile_filed_rows`` repairs the row on the next start).
+        """
+        if self.db_session_factory is None:
+            return True
+        tries = max(1, attempts if attempts is not None else self.PERSIST_ATTEMPTS)
+        last_error: Optional[BaseException] = None
+        for attempt in range(tries):
+            try:
+                await self._write_queue_item_once(item)
+            except Exception as exc:  # pylint: disable=broad-except
+                last_error = exc
+                if attempt + 1 < tries:
+                    delays = self.PERSIST_RETRY_DELAYS_SECONDS
+                    delay = delays[min(attempt, len(delays) - 1)] if delays else 0
+                    logger.warning(
+                        "Failed to persist ingress queue item; retrying",
+                        item_id=item.id,
+                        attempt=attempt + 1,
+                        error=str(exc),
+                    )
+                    await asyncio.sleep(delay)
+                continue
+            with self.lock:
+                self._unsaved_item_ids.discard(item.id)
+            return True
+
+        with self.lock:
+            self._unsaved_item_ids.add(item.id)
+        if record_failure:
+            logger.error(
+                "Ingress queue item could not be saved; the database row is out of date",
+                item_id=item.id,
+                status=item.status,
+                file_path=item.file_path,
+                proposed_path=item.proposed_path,
+                attempts=tries,
+                error=str(last_error),
+            )
+            if item.status == QUEUE_COMPLETED:
+                await self._record_unsaved_filed_row(item, last_error)
+        return False
+
+    async def _record_unsaved_filed_row(self, item: IngressQueueItem, error: Optional[BaseException]) -> None:
+        """Leave a trace in ingest_operations: the file was filed, its queue row does not say so."""
+        from db.models import IngestOperation
+
+        try:
+            async with self.db_session_factory() as session:
+                session.add(IngestOperation(
+                    id=str(uuid.uuid4()),
+                    queue_item_id=item.id,
+                    assignment_id=item.assignment_id,
+                    op=self.OP_QUEUE_ROW_UNSAVED,
+                    src=item.file_path,
+                    dst=item.proposed_path,
+                    status="failed",
+                    error=f"queue row not saved after the file was filed: {error}",
+                    created_at=datetime.now(timezone.utc),
+                ))
+                await session.commit()
+        except Exception as exc:  # pylint: disable=broad-except
+            logger.error("Could not record the unsaved queue row either", item_id=item.id, error=str(exc))
+
+    async def flush_unsaved_items(self) -> int:
+        """Try once more to save every item whose row write failed. Returns how many were saved."""
+        with self.lock:
+            ids = list(self._unsaved_item_ids)
+        saved = 0
+        for item_id in ids:
+            with self.lock:
+                item = self.items_by_id.get(item_id)
+                if item is None:
+                    self._unsaved_item_ids.discard(item_id)
+                    continue
+                if item_id in self._claimed_ids:
+                    continue  # its holder saves it when it finishes
+            if await self._persist_queue_item(item, attempts=1, record_failure=False):
+                saved += 1
+                logger.info("Unsaved ingress queue item saved", item_id=item.id, status=item.status)
+        return saved
+
+    # Row statuses a filed file's row can be stuck in when the write after the move failed.
+    RECONCILE_STATUSES = (
+        QUEUE_PENDING, QUEUE_PROCESSING, QUEUE_AUTO_ASSIGNED, QUEUE_NEEDS_REVIEW, QUEUE_FAILED,
+    )
+
+    async def reconcile_filed_rows(self) -> Dict[str, Any]:
+        """Close open rows whose file the operations log shows was filed.
+
+        Finds rows still open while a recorded move of theirs is done and not undone, its source
+        (the row's file_path) is gone and its destination exists. The row is set ``completed`` at
+        the destination, as the write after the move would have done. Runs at startup, before the
+        processor; anything else (the file is back at its source, the destination is missing, the
+        move was undone) is left alone.
+        """
+        summary: Dict[str, Any] = {"found": 0, "repaired": 0, "items": []}
+        if self.db_session_factory is None:
+            return summary
+        from db.models import IngestOperation
+        from services.ingest_operations import OP_MOVE, STATUS_DONE
+
+        async with self.db_session_factory() as session:
+            pairs = list((await session.execute(
+                select(DBIngressQueueItem, IngestOperation.dst)
+                .join(IngestOperation, IngestOperation.queue_item_id == DBIngressQueueItem.id)
+                .where(
+                    DBIngressQueueItem.status.in_(self.RECONCILE_STATUSES),
+                    IngestOperation.op == OP_MOVE,
+                    IngestOperation.status == STATUS_DONE,
+                    IngestOperation.undone_at.is_(None),
+                    IngestOperation.src == DBIngressQueueItem.file_path,
+                )
+                .order_by(IngestOperation.created_at)
+            )).all())
+        by_id: Dict[str, Tuple[Any, str]] = {}
+        for row, dst in pairs:
+            if dst:
+                by_id[str(row.id)] = (row, str(dst))  # the latest move of the file wins
+
+        def _filed(src: str, dst: str) -> bool:
+            return not os.path.exists(src) and os.path.isfile(dst)
+
+        for item_id, (row, dst) in by_id.items():
+            if not await asyncio.to_thread(_filed, str(row.file_path), dst):
+                continue
+            summary["found"] += 1
+            with self.lock:
+                tracked = self.items_by_id.get(item_id)
+                if tracked is not None:
+                    try:
+                        self.claim_locked(tracked)
+                    except QueueItemBusy:
+                        continue
+            if tracked is None:
+                payload = queue_item_from_row(row)
+                if payload is None:
+                    continue
+                item = IngressQueueItem(**{k: v for k, v in payload.items() if k in QUEUE_ITEM_FIELDS})
+            else:
+                item = tracked
+            try:
+                previous = item.status
+                with self.lock:
+                    item.status = QUEUE_COMPLETED
+                    item.proposed_path = dst
+                    item.last_error = None
+                    item.processed_at = item.processed_at or time.time()
+                if await self._persist_queue_item(item):
+                    summary["repaired"] += 1
+                    if len(summary["items"]) < 200:
+                        summary["items"].append({"id": item_id, "file_path": item.file_path, "library_path": dst})
+                    await self._record_history_event(
+                        item, "reconciled_after_move", {"previous_status": previous, "library_path": dst}
+                    )
+            finally:
+                if tracked is not None:
+                    self.release_claim(tracked)
+        if summary["found"]:
+            logger.warning(
+                "Ingress rows left open after their file was filed were repaired from the operations log",
+                found=summary["found"],
+                repaired=summary["repaired"],
+            )
+        return summary
 
 
     async def _persist_processing_history(self, history_item: Dict[str, Any]) -> None:
