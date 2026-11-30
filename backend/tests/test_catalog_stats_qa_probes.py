@@ -136,6 +136,10 @@ def test_stats_auth_posture_matches_sibling_catalog_gets(app):
         "/api/catalog/media/{media_type}/{media_id}/detail",
         "/api/catalog/media/{media_type}/{media_id}/files",
             "/api/catalog/media/{media_type}/{media_id}/edit",
+        # Missing TMDB IDs (api/tmdb_backfill.py): a signed-in Settings tool.
+        "/api/catalog/tmdb-ids/preview",
+        "/api/catalog/tmdb-ids/backfill/status",
+        "/api/catalog/tmdb-ids/results",
     }
     siblings = [
         route.path for route in app.routes

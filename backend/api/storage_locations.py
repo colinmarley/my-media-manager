@@ -26,6 +26,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from api.mobile_auth import require_any_auth
 from db.database import get_db
 from db.models import Disc, GenericDataStore, Tape
+from services import deleted_records
 
 router = APIRouter(prefix="/api/storage-locations", tags=["Storage Locations"])
 
@@ -101,6 +102,14 @@ async def set_location_meta(
 
 @router.delete("/{storage_type}/{storage_id}", dependencies=[Depends(require_any_auth)])
 async def delete_location_meta(storage_type: StorageType, storage_id: str, db: AsyncSession = Depends(get_db)) -> dict:
+    row = (await db.execute(
+        select(GenericDataStore).where(
+            GenericDataStore.collection == COLLECTION, GenericDataStore.id == _doc_id(storage_type, storage_id)
+        )
+    )).scalar_one_or_none()
+    if row is not None:
+        # The name, capacity and notes are kept on the Activity page (Deleted) so they can be restored.
+        deleted_records.record_document(db, deleted_records.KIND_LOCATION, row)
     await db.execute(
         delete(GenericDataStore).where(
             GenericDataStore.collection == COLLECTION, GenericDataStore.id == _doc_id(storage_type, storage_id)

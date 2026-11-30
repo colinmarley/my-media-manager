@@ -229,7 +229,7 @@ def define_standard_jobs(registry: JobStatusRegistry = job_status) -> None:
     )
     registry.define(
         RETENTION, "Retention / purge",
-        "Deletes expired sign-ins, old history and old finished Inbox items.",
+        "Deletes expired sign-ins, old history, old finished Inbox items and old records of deleted items.",
     )
     registry.define(
         CONTENT_VERIFY, "Content check",

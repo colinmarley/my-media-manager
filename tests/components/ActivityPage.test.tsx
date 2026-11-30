@@ -25,10 +25,13 @@ import ActivityRoute from '../../src/app/activity/page';
 import { ApiError } from '../../src/service/api/apiClient';
 import {
   folderOf,
+  restoreConfirmCopy,
+  restoreErrorText,
   undoConfirmCopy,
   undoErrorText,
   undoLabel,
   type ActivityEntry,
+  type DeletedEntry,
 } from '../../src/service/activity/ActivityService';
 
 const entry = (overrides: Partial<ActivityEntry>): ActivityEntry => ({
@@ -120,7 +123,8 @@ describe('Activity page', () => {
 
     await waitFor(() => expect(notify).toHaveBeenCalledWith('Moved 1 file back.', 'success'));
     expect(post).toHaveBeenCalledWith('/api/activity/undo', { id: 'item:q1' });
-    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    // Each load reads the list and the Deleted count: two on open, two more on the reload.
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(4));
   });
 
   it('says why when the undo is refused', async () => {
@@ -147,5 +151,95 @@ describe('Activity page', () => {
     get.mockResolvedValue({ items: [], total: 0, counts: { all: 0, filed: 0, renamed: 0, ignored: 0 } });
     render(<ActivityRoute />);
     expect(await screen.findByText('Nothing here yet')).toBeInTheDocument();
+  });
+});
+
+const deletedEntry = (overrides: Partial<DeletedEntry>): DeletedEntry => ({
+  id: 'del-1',
+  kind: 'disc',
+  kindLabel: 'Disc',
+  recordId: 'disc-1',
+  name: 'Heat',
+  deletedAt: '2026-11-29T10:00:00+00:00',
+  restoredAt: null,
+  note: null,
+  linked: '2 files, 1 loan',
+  state: 'deleted',
+  canRestore: true,
+  ...overrides,
+});
+
+const DELETED = [
+  deletedEntry({}),
+  deletedEntry({ id: 'del-2', kind: 'wishlist', kindLabel: 'Wishlist entry', name: 'Ran', linked: null }),
+  deletedEntry({ id: 'del-3', name: 'Alien', state: 'restored', canRestore: false, restoredAt: '2026-11-30T09:00:00+00:00' }),
+];
+
+describe('Activity page: Deleted', () => {
+  beforeEach(() => {
+    get.mockReset();
+    post.mockReset();
+    notify.mockReset();
+    get.mockImplementation((path: string) => Promise.resolve(
+      path.startsWith('/api/activity/deleted') ? { items: DELETED, total: DELETED.length } : page(),
+    ));
+  });
+
+  it('shows the count, then what was deleted with a Restore button', async () => {
+    render(<ActivityRoute />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Deleted (3)' }));
+    await screen.findByText('Heat');
+
+    expect(get).toHaveBeenCalledWith('/api/activity/deleted?limit=50&offset=0');
+    expect(within(rowOf('Heat')).getByText('Had linked: 2 files, 1 loan')).toBeInTheDocument();
+    expect(within(rowOf('Heat')).getByRole('button', { name: 'Restore Heat' })).toBeEnabled();
+    expect(within(rowOf('Ran')).getByText('Wishlist entry')).toBeInTheDocument();
+    expect(within(rowOf('Alien')).getByText(/^Restored /)).toBeInTheDocument();
+    expect(within(rowOf('Alien')).queryByRole('button')).toBeNull();
+  });
+
+  it('asks before restoring, then says what could not come back', async () => {
+    post.mockResolvedValue({ success: true, data: {
+      message: 'Restored Heat. 1 file linked to this disc is linked to something else now, so it was left there.',
+      problems: ['1 file linked to this disc is linked to something else now, so it was left there.'],
+    } });
+    render(<ActivityRoute />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Deleted (3)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore Heat' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Restore Heat?')).toBeInTheDocument();
+    expect(within(dialog).getByText(/It had 2 files, 1 loan linked to it/)).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore' }));
+
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.stringMatching(/linked to something else now/), 'info'));
+    expect(post).toHaveBeenCalledWith('/api/activity/deleted/del-1/restore', {});
+  });
+
+  it('says why a restore was refused', async () => {
+    const body = JSON.stringify({ detail: { code: 'ID_TAKEN', message: 'Something with the same id is in the catalog again, so Heat was not restored. Nothing was changed.' } });
+    post.mockRejectedValue(new ApiError(409, body));
+    render(<ActivityRoute />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Deleted (3)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore Heat' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.stringMatching(/^Something with the same id/), 'error'));
+    expect(restoreErrorText(new Error('offline'))).toBe('offline');
+  });
+
+  it('says so when nothing was deleted', async () => {
+    get.mockImplementation((path: string) => Promise.resolve(
+      path.startsWith('/api/activity/deleted') ? { items: [], total: 0 } : page(),
+    ));
+    render(<ActivityRoute />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Deleted (0)' }));
+    expect(await screen.findByText('Nothing deleted')).toBeInTheDocument();
+  });
+
+  it('words the restore question by kind', () => {
+    const copy = restoreConfirmCopy(deletedEntry({ kindLabel: 'Wishlist entry', name: 'Ran', linked: null }));
+    expect(copy.description).toMatch(/^The wishlist entry comes back/);
+    expect(copy.description).not.toMatch(/linked to it/);
   });
 });

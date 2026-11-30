@@ -54,6 +54,7 @@ from api.media_files import router as media_files_router
 from api.title_edit import router as title_edit_router
 from api.loans import router as loans_router
 from api.episodes import router as episodes_router
+from api.tmdb_backfill import router as tmdb_backfill_router
 from api.attention import router as attention_router
 from api.activity import router as activity_router
 from api.search import router as search_router
@@ -635,6 +636,7 @@ app.include_router(media_files_router)
 app.include_router(title_edit_router)
 app.include_router(loans_router)
 app.include_router(episodes_router)
+app.include_router(tmdb_backfill_router)
 app.include_router(attention_router)
 app.include_router(activity_router)
 app.include_router(search_router)

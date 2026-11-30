@@ -11,6 +11,7 @@ import TapeSettingsTab from './_components/TapeSettingsTab';
 import SecurityTab from './_components/SecurityTab';
 import PhonesSection from './_components/PhonesSection';
 import EpisodesSettingsTab from './_components/EpisodesSettingsTab';
+import TmdbIdsSettingsSection from './_components/TmdbIdsSettingsSection';
 import ConnectionsCard from './_components/ConnectionsCard';
 import BackgroundJobsCard from './_components/BackgroundJobsCard';
 import ExportSection from './_components/ExportSection';
@@ -36,6 +37,16 @@ function IngestPanel() {
   );
 }
 
+/** TMDB IDs first (episodes, artwork and matching need them), then episodes for all series. */
+function MetadataPanel() {
+  return (
+    <>
+      <TmdbIdsSettingsSection />
+      <EpisodesSettingsTab />
+    </>
+  );
+}
+
 /** The passphrase, then the phones signed in with it. */
 function SecurityPanel() {
   return (
@@ -49,7 +60,8 @@ function SecurityPanel() {
 const SETTINGS_TABS = [
   { value: 'ingest', label: 'Ingest', Panel: IngestPanel },
   { value: 'tape', label: 'Tape', Panel: TapeSettingsTab },
-  { value: 'episodes', label: 'Episodes', Panel: EpisodesSettingsTab },
+  // The value stays 'episodes' so existing ?tab=episodes links keep working.
+  { value: 'episodes', label: 'Metadata', Panel: MetadataPanel },
   { value: 'notifications', label: 'Notifications', Panel: NotificationsSection },
   { value: 'security', label: 'Security', Panel: SecurityPanel },
   { value: 'status', label: 'Status', Panel: StatusPanel },

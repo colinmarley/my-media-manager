@@ -649,6 +649,36 @@ class AttentionDismissal(Base):
     )
 
 
+class DeletedRecord(Base):
+    """A snapshot of a catalog record taken just before it was deleted (migration f1a2b3c4d5e6).
+
+    Written in the same transaction as the delete (services/deleted_records.py),
+    so a delete that rolls back leaves no snapshot and a committed one always
+    has its record. ``data`` is every column of the row as stored; ``links`` is
+    what pointed at it (files, title links, loans, release contents). No
+    foreign keys: the row it describes is gone. The Activity page lists these
+    and can restore one; retention purges them after
+    ``retention_deleted_records_days``.
+    """
+
+    __tablename__ = "deleted_records"
+
+    id          = Column(Text, primary_key=True, server_default=sa.text("(gen_random_uuid())::text"))
+    kind        = Column(Text, nullable=False)  # movie | series | disc | tape | release | wishlist | location
+    record_id   = Column(Text, nullable=False)
+    name        = Column(Text)
+    data        = Column(JSONB, nullable=False, default={})
+    links       = Column(JSONB, nullable=False, default={})
+    note        = Column(Text)
+    deleted_at  = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    restored_at = Column(DateTime(timezone=True))
+
+    __table_args__ = (
+        sa.Index("ix_deleted_records_deleted_at", "deleted_at"),
+        sa.Index("ix_deleted_records_kind_record", "kind", "record_id"),
+    )
+
+
 class IngressProcessingHistory(Base):
     __tablename__ = "ingress_processing_history"
 

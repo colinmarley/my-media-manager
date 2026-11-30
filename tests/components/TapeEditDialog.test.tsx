@@ -6,11 +6,11 @@ import TapeEditDialog from '../../src/app/discs/_components/TapeEditDialog';
 import { CatalogTape } from '../../src/types/catalog/Tape.type';
 
 const createTapeMock = vi.fn();
-const updateTapeMock = vi.fn();
+const mergeTapeMock = vi.fn();
 
 vi.mock('../../src/service/catalog/TapeCatalogService', () => ({
   createTape: (...args: unknown[]) => createTapeMock(...args),
-  updateTape: (...args: unknown[]) => updateTapeMock(...args),
+  mergeTape: (...args: unknown[]) => mergeTapeMock(...args),
 }));
 
 const EXISTING_TAPE: CatalogTape = {
@@ -27,7 +27,7 @@ const EXISTING_TAPE: CatalogTape = {
 describe('TapeEditDialog', () => {
   beforeEach(() => {
     createTapeMock.mockReset().mockResolvedValue({ id: 'new-tape', title: 'New Tape' });
-    updateTapeMock.mockReset().mockResolvedValue({ id: 'tape-1', title: 'Updated' });
+    mergeTapeMock.mockReset().mockResolvedValue({ id: 'tape-1', title: 'Updated' });
   });
 
   it('renders in create mode with empty fields', () => {
@@ -70,17 +70,40 @@ describe('TapeEditDialog', () => {
     expect(onSaved).toHaveBeenCalledWith({ id: 'new-tape', title: 'New Tape' });
   });
 
-  it('calls updateTape with the tape id on save in edit mode', async () => {
+  it('calls mergeTape with the tape id on save in edit mode', async () => {
     render(<TapeEditDialog open tape={EXISTING_TAPE} onClose={vi.fn()} onSaved={vi.fn()} />);
 
     fireEvent.change(screen.getByLabelText('Title', { exact: false }), { target: { value: 'Family Vacation (Restored)' } });
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
     await waitFor(() => {
-      expect(updateTapeMock).toHaveBeenCalledTimes(1);
+      expect(mergeTapeMock).toHaveBeenCalledTimes(1);
     });
-    expect(updateTapeMock.mock.calls[0][0]).toBe('tape-1');
-    expect(updateTapeMock.mock.calls[0][1]).toMatchObject({ title: 'Family Vacation (Restored)' });
+    expect(mergeTapeMock.mock.calls[0][0]).toBe('tape-1');
+    expect(mergeTapeMock.mock.calls[0][1]).toMatchObject({ title: 'Family Vacation (Restored)' });
+  });
+
+  it('sends a partial edit: only its own fields, a cleared one as null', async () => {
+    render(<TapeEditDialog open tape={EXISTING_TAPE} onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Physical Label'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => expect(mergeTapeMock).toHaveBeenCalledTimes(1));
+    const body = mergeTapeMock.mock.calls[0][1];
+    expect(body.tapeLabel).toBeNull();
+    expect(body.brand).toBe('TDK');
+    expect(Object.values(body)).not.toContain(undefined);
+    // Nothing the dialog does not edit (photos, the id, video files) is sent.
+    expect(body).not.toHaveProperty('imageFiles');
+    expect(body).not.toHaveProperty('videoFiles');
+    expect(body).not.toHaveProperty('id');
+  });
+
+  it('says plainly when the tape was deleted elsewhere', async () => {
+    mergeTapeMock.mockRejectedValueOnce(new Error('This tape is no longer in the catalog. It may have been deleted elsewhere.'));
+    render(<TapeEditDialog open tape={EXISTING_TAPE} onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(await screen.findByText(/no longer in the catalog/)).toBeInTheDocument();
   });
 
   it('pre-fills and saves the loan fields', async () => {
@@ -93,9 +116,9 @@ describe('TapeEditDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
     await waitFor(() => {
-      expect(updateTapeMock).toHaveBeenCalledTimes(1);
+      expect(mergeTapeMock).toHaveBeenCalledTimes(1);
     });
-    expect(updateTapeMock.mock.calls[0][1]).toMatchObject({
+    expect(mergeTapeMock.mock.calls[0][1]).toMatchObject({
       loanedTo: 'Sam', loanedAt: '2026-01-02', returnedAt: '2026-01-09',
     });
   });
@@ -109,7 +132,7 @@ describe('TapeEditDialog', () => {
     await waitFor(() => {
       expect(screen.getByText(/can't be in the future/)).toBeInTheDocument();
     });
-    expect(updateTapeMock).not.toHaveBeenCalled();
+    expect(mergeTapeMock).not.toHaveBeenCalled();
   });
   describe('storage location', () => {
     const pickStorage = async (name: string) => {
@@ -147,8 +170,8 @@ describe('TapeEditDialog', () => {
       await pickStorage('None');
       fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
-      await waitFor(() => expect(updateTapeMock).toHaveBeenCalledTimes(1));
-      expect(updateTapeMock.mock.calls[0][1]).toMatchObject({ storageType: null, storageId: null });
+      await waitFor(() => expect(mergeTapeMock).toHaveBeenCalledTimes(1));
+      expect(mergeTapeMock.mock.calls[0][1]).toMatchObject({ storageType: null, storageId: null });
     });
 
     it('keeps an older non-MED#### ID unchanged on save', async () => {
@@ -156,8 +179,8 @@ describe('TapeEditDialog', () => {
       render(<TapeEditDialog open tape={tape} onClose={vi.fn()} onSaved={vi.fn()} />);
       fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
-      await waitFor(() => expect(updateTapeMock).toHaveBeenCalledTimes(1));
-      expect(updateTapeMock.mock.calls[0][1]).toMatchObject({ storageType: 'Box', storageId: 'box-b' });
+      await waitFor(() => expect(mergeTapeMock).toHaveBeenCalledTimes(1));
+      expect(mergeTapeMock.mock.calls[0][1]).toMatchObject({ storageType: 'Box', storageId: 'box-b' });
     });
   });
 });
