@@ -21,6 +21,7 @@ import StatTile from '@/components/ui/StatTile';
 import StatusChip from '@/components/ui/StatusChip';
 import PipelineStrip from './PipelineStrip';
 import SectionError from './SectionError';
+import SetupChecklist from './SetupChecklist';
 
 export const REVIEW_QUEUE_HREF = '/inbox';
 const PIPELINE_POLL_MS = 15_000;
@@ -150,6 +151,13 @@ const HomeOverview: React.FC<HomeOverviewProps> = ({ todoSlot }) => {
   return (
     <PageContainer>
       <PageHeader title="Home" subtitle={PAGE_PURPOSE.home} />
+
+      <SetupChecklist
+        watcherRunning={watcherSummary ? watcherSummary.running : null}
+        watcherLoading={watcher.loading}
+        discCount={stats.data ? stats.data.byType?.disc ?? 0 : null}
+        statsLoading={stats.loading}
+      />
 
       <Box component="section" aria-labelledby="home-pipeline" sx={{ mb: 4 }}>
         <SectionTitle id="home-pipeline" aside={<Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>{actions}</Stack>}>

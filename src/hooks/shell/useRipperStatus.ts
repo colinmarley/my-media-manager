@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { DiscRipperService, type RipJob } from '@/service/disc-ripper/DiscRipperService';
 import type { StatusTone } from '@/theme/tokens';
+import { publishRipperJobs } from '@/store/useRipperJobsStore';
 
 export const RIPPER_POLL_MS = 10_000;
 
@@ -69,7 +70,8 @@ export function ripperStatusFromJobs(jobs: RipJob[] | null, seenThrough: number 
 }
 
 /**
- * Polls the disc ripper's job list every 10 s while the tab is visible. While `onRipPage`,
+ * Polls the disc ripper's job list every 10 s while the tab is visible, and shares each answer
+ * through useRipperJobsStore (notifications, the Home checklist). While `onRipPage`,
  * the failures it sees count as looked at, which clears the red dot.
  */
 export default function useRipperStatus(enabled = true, onRipPage = false): RipperStatus {
@@ -95,8 +97,16 @@ export default function useRipperStatus(enabled = true, onRipPage = false): Ripp
       inFlight = true;
       Promise.resolve()
         .then(() => DiscRipperService.listJobs())
-        .then((next) => { if (!cancelled) setJobs(next); })
-        .catch(() => { if (!cancelled) setJobs(null); })
+        .then((next) => {
+          if (cancelled) return;
+          setJobs(next);
+          publishRipperJobs(next);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setJobs(null);
+          publishRipperJobs(null);
+        })
         .finally(() => {
           inFlight = false;
           if (!cancelled) setChecked(true);

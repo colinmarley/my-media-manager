@@ -8,6 +8,10 @@ Settings > Status: what the app depends on, and what the background jobs did las
   GET /api/system/jobs          {jobs: [{id, label, description, enabled, note, running,
                                 lastStartedAt, lastFinishedAt, result, summary, lastError,
                                 lastErrorAt}]}
+  GET /api/system/setup         the Home checklist's server-side steps, all cheap (no network):
+                                {ingestFolder, libraryFolder, metadataKey, ripperConfigured,
+                                checklistDismissed} (booleans)
+  PUT /api/system/setup/checklist   {dismissed: bool}: hide the finished checklist for good
 
 Nothing here returns a key, a token or a URL (services/connection_checks.py). /health stays
 the public, cheap liveness check.
@@ -15,14 +19,21 @@ the public, cheap liveness check.
 
 from __future__ import annotations
 
+import json
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.mobile_auth import require_any_auth
 from config.settings import settings
+from db.database import get_db
+from db.models import AppConfig
 from services import connection_checks, episode_sync
 from services.job_status import count_summary, define_standard_jobs, job_status
+from utils.logging import logger
 
 router = APIRouter(prefix="/api/system", tags=["System status"], dependencies=[Depends(require_any_auth)])
 
@@ -109,3 +120,66 @@ async def get_jobs(request: Request) -> Dict[str, List[Dict[str, Any]]]:
     jobs.append(inventory_job(inventory.status() if inventory is not None else None))
     jobs.append(episodes_job(episode_sync.runner.status()))
     return {"jobs": jobs}
+
+
+# ---------------------------------------------------------------------------
+# the Home checklist
+# ---------------------------------------------------------------------------
+
+# app_config key for small preferences of the web app ({"homeChecklistDismissed": true}).
+UI_PREFERENCES_KEY = "ui_preferences"
+
+
+async def load_ui_preferences(db: AsyncSession) -> Dict[str, Any]:
+    result = await db.execute(select(AppConfig).where(AppConfig.key == UI_PREFERENCES_KEY))
+    row = result.scalar_one_or_none()
+    if row is None:
+        return {}
+    try:
+        data = json.loads(row.value)
+    except (TypeError, ValueError):
+        logger.warning("Ignoring stored web app preferences that are not JSON")
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+async def save_ui_preferences(db: AsyncSession, data: Dict[str, Any]) -> None:
+    result = await db.execute(select(AppConfig).where(AppConfig.key == UI_PREFERENCES_KEY))
+    row = result.scalar_one_or_none()
+    serialized = json.dumps(data)
+    if row is not None:
+        row.value = serialized
+    else:
+        db.add(AppConfig(key=UI_PREFERENCES_KEY, value=serialized))
+    await db.commit()
+
+
+@router.get("/setup")
+async def get_setup(db: AsyncSession = Depends(get_db)) -> Dict[str, bool]:
+    """
+    The checklist steps only the server can answer. A folder counts once it is set and exists;
+    a metadata key once OMDb or TMDB has a key (not tested here: Settings > Status does that).
+    The watcher, the first disc and reaching the ripper come from routes the page already reads.
+    """
+    ingest = await connection_checks.check_ingest_folders()
+    library = await connection_checks.check_library_folder()
+    preferences = await load_ui_preferences(db)
+    return {
+        "ingestFolder": ingest.status == connection_checks.OK,
+        "libraryFolder": library.status == connection_checks.OK,
+        "metadataKey": bool(settings.omdb_api_key or settings.tmdb_api_key),
+        "ripperConfigured": bool((settings.disc_ripper_url or "").strip()),
+        "checklistDismissed": bool(preferences.get("homeChecklistDismissed")),
+    }
+
+
+class ChecklistDismissal(BaseModel):
+    dismissed: bool
+
+
+@router.put("/setup/checklist")
+async def put_setup_checklist(body: ChecklistDismissal, db: AsyncSession = Depends(get_db)) -> Dict[str, bool]:
+    preferences = await load_ui_preferences(db)
+    preferences["homeChecklistDismissed"] = body.dismissed
+    await save_ui_preferences(db, preferences)
+    return {"checklistDismissed": body.dismissed}
