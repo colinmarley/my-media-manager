@@ -11,6 +11,7 @@ import AddIcon from '@mui/icons-material/Add';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
+import PageHelp from '@/components/help/PageHelp';
 import EmptyState from '@/components/ui/EmptyState';
 import { PAGE_PURPOSE } from '@/components/shell/navConfig';
 import useDiscs from '@/hooks/catalog/useDiscs';
@@ -64,6 +65,7 @@ export default function ShelvesPage() {
           </>
         }
       />
+      <PageHelp page="shelves" />
 
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} action={<Button color="inherit" size="small" onClick={() => void load()}>Retry</Button>}>

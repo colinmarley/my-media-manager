@@ -9,6 +9,7 @@ import ExtrasReviewPanel from '@/app/inbox/_components/ExtrasReviewPanel';
 import IngressAutomationPanel from '@/app/inbox/_components/IngressAutomationPanel';
 import IngressTriageGroups from '@/app/inbox/_components/IngressTriageGroups';
 import IngressMissingFilesBanner from '@/app/inbox/_components/ingress/IngressMissingFilesBanner';
+import PageHelp from '@/components/help/PageHelp';
 import { PAGE_PURPOSE } from '@/components/shell/navConfig';
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
 import useExtrasReviewStore from '@/store/useExtrasReviewStore';
@@ -76,6 +77,7 @@ function InboxPage() {
           </Button>
         )}
       />
+      <PageHelp page="inbox" />
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
         <ToggleButtonGroup
           exclusive size="small" value={view} aria-label="Which files are listed, and how"

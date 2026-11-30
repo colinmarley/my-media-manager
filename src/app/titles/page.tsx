@@ -38,6 +38,7 @@ import useDiscs from '@/hooks/catalog/useDiscs';
 import { CatalogMovie } from '@/types/catalog/Movie.type';
 import { CatalogSeries } from '@/types/catalog/Series.type';
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
+import PageHelp from '@/components/help/PageHelp';
 import { PAGE_PURPOSE } from '@/components/shell/navConfig';
 import EmptyState from '@/components/ui/EmptyState';
 import {
@@ -303,6 +304,7 @@ const MyLibraryPage = () => {
           </Button>
         )}
       />
+      <PageHelp page="titles" />
 
       <Collapse in={addOpen} unmountOnExit>
         <Paper variant="outlined" id="add-title-panel" sx={{ p: 2.5, mb: 3 }}>

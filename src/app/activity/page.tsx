@@ -25,6 +25,7 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import EmptyState from '@/components/ui/EmptyState';
 import { PAGE_PURPOSE } from '@/components/shell/navConfig';
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
+import PageHelp from '@/components/help/PageHelp';
 import { useNotify } from '@/context/NotificationContext';
 import ActivityService, {
   ACTIVITY_FILTERS,
@@ -207,6 +208,7 @@ export default function ActivityRoute() {
           </Button>
         )}
       />
+      <PageHelp page="activity" />
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} action={<Button color="inherit" size="small" onClick={() => void reload()}>Retry</Button>}>
           Could not load the activity list: {error}

@@ -97,3 +97,12 @@ describe('DiscScanStep: short titles', () => {
     expect(screen.queryByRole('button', { name: 'Show short titles' })).not.toBeInTheDocument();
   });
 });
+
+describe('DiscScanStep: first step wording', () => {
+  it('points to Settings > Status in plain words, without the developer setup', () => {
+    renderStep(null);
+    const intro = screen.getByText(/Insert the disc and click Read disc/);
+    expect(intro).not.toHaveTextContent(/DISC_RIPPER_URL|disc-ripper-service|8083/);
+    expect(screen.getByRole('link', { name: 'Settings > Status' })).toHaveAttribute('href', '/settings?tab=status');
+  });
+});

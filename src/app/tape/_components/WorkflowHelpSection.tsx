@@ -1,11 +1,10 @@
 'use client';
 import React from 'react';
-import { Accordion, AccordionDetails, AccordionSummary, List, ListItem, ListItemText, Stack, Typography } from '@mui/material';
-import { ExpandMore as ExpandIcon, HelpOutline as HelpIcon } from '@mui/icons-material';
+import HelpPanel, { type HelpItem } from '@/components/help/HelpPanel';
 
 type WorkflowStep = 'pre-scan' | 'post-scan' | 'classify' | 'process';
 
-const HELP: Record<WorkflowStep, { title: string; items: { primary: string; secondary?: string }[] }> = {
+const HELP: Record<WorkflowStep, { title: string; items: HelpItem[] }> = {
   'pre-scan': {
     title: 'Setup Guide: VCR → Portta VD10 → USB',
     items: [
@@ -53,26 +52,5 @@ const HELP: Record<WorkflowStep, { title: string; items: { primary: string; seco
 
 export default function WorkflowHelpSection({ step }: { step: WorkflowStep }) {
   const help = HELP[step];
-  return (
-    <Accordion disableGutters elevation={0}
-      sx={{ border: 1, borderColor: 'divider', borderRadius: 1, '&:before': { display: 'none' } }}>
-      <AccordionSummary expandIcon={<ExpandIcon />}>
-        <Stack direction="row" spacing={1} alignItems="center">
-          <HelpIcon fontSize="small" color="action" />
-          <Typography variant="body2" color="text.secondary">{help.title}</Typography>
-        </Stack>
-      </AccordionSummary>
-      <AccordionDetails sx={{ pt: 0 }}>
-        <List dense disablePadding>
-          {help.items.map((item) => (
-            <ListItem key={item.primary} disableGutters sx={{ alignItems: 'flex-start', py: 0.5 }}>
-              <ListItemText primary={item.primary} secondary={item.secondary}
-                primaryTypographyProps={{ variant: 'body2', fontWeight: 500 }}
-                secondaryTypographyProps={{ variant: 'caption' }} />
-            </ListItem>
-          ))}
-        </List>
-      </AccordionDetails>
-    </Accordion>
-  );
+  return <HelpPanel title={help.title} items={help.items} />;
 }
