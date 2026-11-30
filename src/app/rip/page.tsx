@@ -86,7 +86,8 @@ export default function DiscRipperPage() {
 
       <RipNextList />
 
-      <Stepper nonLinear activeStep={activeStep} sx={{ mb: 4 }}>
+      {/* On a phone the four steps are wider than the screen: scroll the steps, not the page. */}
+      <Stepper nonLinear activeStep={activeStep} sx={{ mb: 4, overflowX: 'auto', pb: 0.5 }}>
         {STEPS.map((label, i) => (
           <Step
             key={label}
