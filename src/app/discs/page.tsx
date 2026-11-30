@@ -5,7 +5,7 @@ import Link from 'next/link';
 import {
   Box, Button, Chip, CircularProgress, FormControl, FormControlLabel, IconButton, InputLabel, MenuItem,
   Paper, Select, Stack, Switch, Tab, Tabs,
-  Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography,
+  Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TableSortLabel, Tooltip, Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
@@ -29,6 +29,63 @@ import {
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
 import EmptyState from '@/components/ui/EmptyState';
 import { PAGE_PURPOSE } from '@/components/shell/navConfig';
+import useSortedPage, { TABLE_PAGE_SIZE_OPTIONS } from '@/hooks/catalog/useSortedPage';
+import { titleSortKey, type SortValue } from '@/utils/listSort';
+
+type DiscColumn = 'title' | 'format' | 'condition' | 'region' | 'location';
+type TapeColumn = 'title' | 'type' | 'label' | 'brand' | 'condition' | 'location';
+
+/** Boxes before binders, then by ID (the order of the Location filter). */
+const locationSortValue = (item: CatalogDisc | CatalogTape): SortValue =>
+  item.storageType && item.storageId ? `${item.storageType === 'Box' ? 0 : 1} ${item.storageId}` : null;
+
+const DISC_COLUMNS: Record<DiscColumn, (disc: CatalogDisc) => SortValue> = {
+  title: (disc) => titleSortKey(disc.title),
+  format: (disc) => disc.format,
+  condition: (disc) => disc.condition,
+  region: (disc) => disc.regionCode,
+  location: locationSortValue,
+};
+
+const TAPE_COLUMNS: Record<TapeColumn, (tape: CatalogTape) => SortValue> = {
+  title: (tape) => titleSortKey(tape.title),
+  type: (tape) => tape.tapeType,
+  label: (tape) => tape.tapeLabel,
+  brand: (tape) => tape.brand,
+  condition: (tape) => tape.condition,
+  location: locationSortValue,
+};
+
+type SortState<K extends string> = { sortKey: K; direction: 'asc' | 'desc'; toggleSort: (key: K) => void };
+
+function SortableHead<K extends string>({ label, column, state }: { label: string; column: K; state: SortState<K> }) {
+  const active = state.sortKey === column;
+  return (
+    <TableCell sortDirection={active ? state.direction : false}>
+      <TableSortLabel active={active} direction={active ? state.direction : 'asc'} onClick={() => state.toggleSort(column)}>
+        {label}
+      </TableSortLabel>
+    </TableCell>
+  );
+}
+
+function ListPagination({ total, page, perPage, onPage, onPerPage }: {
+  total: number; page: number; perPage: number; onPage: (page: number) => void; onPerPage: (perPage: number) => void;
+}) {
+  if (total <= TABLE_PAGE_SIZE_OPTIONS[0]) return null;
+  return (
+    <TablePagination
+      component="div"
+      count={total}
+      page={page}
+      onPageChange={(_, next) => onPage(next)}
+      rowsPerPage={perPage}
+      onRowsPerPageChange={(event) => onPerPage(parseInt(event.target.value, 10))}
+      rowsPerPageOptions={TABLE_PAGE_SIZE_OPTIONS}
+      labelRowsPerPage="Per page"
+    />
+  );
+}
 
 export default function PhysicalMediaPage() {
   const [tab, setTab] = useState<'discs' | 'tapes' | 'sets'>('discs');
@@ -55,6 +112,9 @@ export default function PhysicalMediaPage() {
   const locatedTapes = filterByStorageLocation(rippingTapes, locationFilter);
   const discs = lentOnly ? filterCurrentlyLent(locatedDiscs) : locatedDiscs;
   const tapes = lentOnly ? filterCurrentlyLent(locatedTapes) : locatedTapes;
+  const filters = [needsRippingOnly, lentOnly, locationFilter];
+  const discList = useSortedPage<CatalogDisc, DiscColumn>(discs, DISC_COLUMNS, { initialKey: 'title', resetOn: filters });
+  const tapeList = useSortedPage<CatalogTape, TapeColumn>(tapes, TAPE_COLUMNS, { initialKey: 'title', resetOn: filters });
   const emptyNote = (kind: string, total: number, otherwise: string) => {
     if (lentOnly) return `No ${kind} are lent out right now${needsRippingOnly ? ' that need ripping' : ''}.`;
     if (locationFilter && total > 0) return `No ${kind} match these filters.`;
@@ -149,17 +209,17 @@ export default function PhysicalMediaPage() {
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>Title</TableCell>
-                    <TableCell>Format</TableCell>
-                    <TableCell>Condition</TableCell>
-                    <TableCell>Region</TableCell>
-                    <TableCell>Location</TableCell>
+                    <SortableHead label="Title" column="title" state={discList} />
+                    <SortableHead label="Format" column="format" state={discList} />
+                    <SortableHead label="Condition" column="condition" state={discList} />
+                    <SortableHead label="Region" column="region" state={discList} />
+                    <SortableHead label="Location" column="location" state={discList} />
                     <TableCell />
                     <TableCell align="right">Actions</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {discs.map((disc) => (
+                  {discList.pageItems.map((disc) => (
                     <TableRow key={disc.id} hover>
                       <TableCell>
                         <Link href={`/discs/discs/${disc.id}`}>{disc.title}</Link>
@@ -199,6 +259,10 @@ export default function PhysicalMediaPage() {
                   ))}
                 </TableBody>
               </Table>
+              <ListPagination
+                total={discList.total} page={discList.page} perPage={discList.perPage}
+                onPage={discList.setPage} onPerPage={discList.setPerPage}
+              />
             </TableContainer>
           )}
         </Box>
@@ -224,18 +288,18 @@ export default function PhysicalMediaPage() {
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>Title</TableCell>
-                    <TableCell>Type</TableCell>
-                    <TableCell>Label</TableCell>
-                    <TableCell>Brand</TableCell>
-                    <TableCell>Condition</TableCell>
-                    <TableCell>Location</TableCell>
+                    <SortableHead label="Title" column="title" state={tapeList} />
+                    <SortableHead label="Type" column="type" state={tapeList} />
+                    <SortableHead label="Label" column="label" state={tapeList} />
+                    <SortableHead label="Brand" column="brand" state={tapeList} />
+                    <SortableHead label="Condition" column="condition" state={tapeList} />
+                    <SortableHead label="Location" column="location" state={tapeList} />
                     <TableCell />
                     <TableCell align="right">Actions</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {tapes.map((tape) => (
+                  {tapeList.pageItems.map((tape) => (
                     <TableRow key={tape.id} hover>
                       <TableCell>
                         <Link href={`/discs/tapes/${tape.id}`}>{tape.title}</Link>
@@ -277,6 +341,10 @@ export default function PhysicalMediaPage() {
                   ))}
                 </TableBody>
               </Table>
+              <ListPagination
+                total={tapeList.total} page={tapeList.page} perPage={tapeList.perPage}
+                onPage={tapeList.setPage} onPerPage={tapeList.setPerPage}
+              />
             </TableContainer>
           )}
         </Box>
