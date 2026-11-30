@@ -26,12 +26,6 @@ os.environ.setdefault(
     f"postgresql+asyncpg://media_user:test_password@localhost:{_TEST_DB_PORT}/media_manager_test",
 )
 
-# Use a throwaway secret key — session tokens issued during tests must never
-# be accepted by the production database.
-os.environ.setdefault(
-    "MEDIA_LIBRARY_SESSION_SECRET_KEY",
-    "test-only-secret-key-do-not-use-in-production",
-)
 
 
 # ---------------------------------------------------------------------------
@@ -45,6 +39,16 @@ os.environ.setdefault(
 # ---------------------------------------------------------------------------
 
 import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _fresh_sign_in_limits():
+    """Wrong-passphrase counts are process-wide; each test starts with none."""
+    from api.auth import get_login_throttle
+
+    get_login_throttle().reset()
+    yield
+    get_login_throttle().reset()
 
 _SIGNED_IN_MODULES = {
     "test_activity",

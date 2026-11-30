@@ -179,12 +179,28 @@ class LibrarySettings(BaseSettings):
         validation_alias=AliasChoices("DATABASE_URL", "MEDIA_LIBRARY_DATABASE_URL"),
     )
 
-    # Session auth
-    session_secret_key: str = Field(
-        default="",
-        validation_alias=AliasChoices("SESSION_SECRET_KEY", "MEDIA_LIBRARY_SESSION_SECRET_KEY"),
-    )
+    # Session auth. Sessions are random ids stored in the sessions table; nothing
+    # is signed, so there is no secret key to set.
     session_expiry_hours: int = 24 * 7  # 7 days by default
+    # Mark the session cookie Secure (sent over HTTPS only). Leave off while the
+    # app is served over plain HTTP: browsers drop a Secure cookie there and
+    # sign-in stops working. MEDIA_LIBRARY_SESSION_COOKIE_SECURE
+    session_cookie_secure: bool = False
+
+    # Sign-in attempt limits for the web and phone sign-in (services/login_throttle.py).
+    # After auth_login_max_failures wrong passphrases from one address within
+    # auth_login_window_seconds, that address waits auth_login_lockout_seconds.
+    # Once auth_login_global_max_failures wrong passphrases from any addresses fall
+    # within the window, addresses that have not signed in recently wait too.
+    auth_login_max_failures: int = 5  # MEDIA_LIBRARY_AUTH_LOGIN_MAX_FAILURES
+    auth_login_window_seconds: int = 900  # MEDIA_LIBRARY_AUTH_LOGIN_WINDOW_SECONDS
+    auth_login_lockout_seconds: int = 300  # MEDIA_LIBRARY_AUTH_LOGIN_LOCKOUT_SECONDS
+    auth_login_global_max_failures: int = 30  # MEDIA_LIBRARY_AUTH_LOGIN_GLOBAL_MAX_FAILURES
+    # Proxies (IPs or CIDRs, JSON list) whose X-Forwarded-For is believed when
+    # counting attempts per address. Empty: every attempt counts against the
+    # connecting address, so all web sign-ins (which arrive through the web
+    # server's proxy route) share one count. MEDIA_LIBRARY_AUTH_TRUSTED_PROXIES
+    auth_trusted_proxies: List[str] = []
 
     # Mobile app bearer-token auth (parallel to cookie sessions above)
     mobile_token_expiry_days: int = Field(

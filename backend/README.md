@@ -186,7 +186,9 @@ See `.env.example` (and the root `.env.example` for the Docker deploy) for the f
 | Variable | Description |
 |---|---|
 | `DATABASE_URL` | `postgresql+asyncpg://user:pass@host:5432/db` |
-| `SESSION_SECRET_KEY` | Read by settings but unused today (sessions are DB-stored tokens) |
+| `MEDIA_LIBRARY_SESSION_COOKIE_SECURE` | `true` marks the session cookie Secure; only for an HTTPS-served web app (default `false`) |
+| `MEDIA_LIBRARY_AUTH_LOGIN_*` | Wrong-passphrase limits: `MAX_FAILURES` (5) per address within `WINDOW_SECONDS` (900), then `LOCKOUT_SECONDS` (300); `GLOBAL_MAX_FAILURES` (30) across all addresses |
+| `MEDIA_LIBRARY_AUTH_TRUSTED_PROXIES` | JSON list of proxy IPs/CIDRs whose `X-Forwarded-For` is believed when counting attempts (default `[]`) |
 | `MEDIA_LIBRARY_DISC_RIPPER_URL` | disc-ripper-service base URL (compose: `DISC_RIPPER_URL`) |
 | `MEDIA_LIBRARY_LOCALAI_URL` | LocalAI base URL (compose: `LOCALAI_URL`) |
 | `MEDIA_LIBRARY_OMDB_API_KEY` | From https://www.omdbapi.com |

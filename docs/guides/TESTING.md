@@ -259,7 +259,6 @@ markers =
 | Variable | Test value (`conftest.py`) | Dev value (`.env`) | Prod value (`docker-compose.yml`) |
 |---|---|---|---|
 | `DATABASE_URL` | `...localhost:55433/media_manager_test` | `...localhost:5432/media_manager` | `...postgres:5432/media_manager` |
-| `MEDIA_LIBRARY_SESSION_SECRET_KEY` | `test-only-secret-key` | your chosen secret | set in `.env` or secrets manager |
 
 The hostname `postgres` in the production URL is the Docker Compose service name, not `localhost`. This is the key reason the backend container cannot accidentally reach any database that is not defined in `docker-compose.yml`.
 

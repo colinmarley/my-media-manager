@@ -12,6 +12,8 @@ require_any_auth() is the dependency other routers should use to protect
 endpoints the mobile app needs to call — it accepts either a valid session
 cookie or a valid bearer token, so the web app's existing cookie flow is
 completely unaffected.
+
+Sign-in attempts share the web sign-in's limits (api/auth.check_sign_in).
 """
 
 import secrets
@@ -22,16 +24,14 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth import _get_password_hash
+from api.auth import check_sign_in, get_login_throttle
 from config.settings import settings
 from db.database import get_db
 from db.models import MobileToken, Session as DBSession
+from services.login_throttle import LoginThrottle
 from utils.logging import logger
 
-import bcrypt
-
 router = APIRouter(prefix="/api/mobile", tags=["Mobile Auth"])
-
 
 class MobileLoginRequest(BaseModel):
     password: str
@@ -43,6 +43,22 @@ class MobileLoginResponse(BaseModel):
     expiresAt: str
 
 
+async def _note_use(token_row: MobileToken, db: AsyncSession) -> None:
+    token_row.last_used_at = datetime.now(timezone.utc)
+    await db.commit()
+
+
+async def _active_token(token_value: str, db: AsyncSession) -> MobileToken | None:
+    result = await db.execute(
+        select(MobileToken).where(
+            MobileToken.token == token_value,
+            MobileToken.revoked_at.is_(None),
+            MobileToken.expires_at > datetime.now(timezone.utc),
+        )
+    )
+    return result.scalar_one_or_none()
+
+
 async def require_mobile_token(request: Request, db: AsyncSession = Depends(get_db)) -> MobileToken:
     """Dependency that validates a bearer token on every mobile-protected request."""
     auth_header = request.headers.get("authorization") or ""
@@ -52,19 +68,11 @@ async def require_mobile_token(request: Request, db: AsyncSession = Depends(get_
     if not token_value:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    result = await db.execute(
-        select(MobileToken).where(
-            MobileToken.token == token_value,
-            MobileToken.revoked_at.is_(None),
-            MobileToken.expires_at > datetime.now(timezone.utc),
-        )
-    )
-    token_row = result.scalar_one_or_none()
+    token_row = await _active_token(token_value, db)
     if not token_row:
         raise HTTPException(status_code=401, detail="Token expired or invalid")
 
-    token_row.last_used_at = datetime.now(timezone.utc)
-    await db.commit()
+    await _note_use(token_row, db)
     return token_row
 
 
@@ -88,30 +96,22 @@ async def require_any_auth(request: Request, db: AsyncSession = Depends(get_db))
     if auth_header.lower().startswith("bearer "):
         token_value = auth_header.split(" ", 1)[1].strip()
         if token_value:
-            result = await db.execute(
-                select(MobileToken).where(
-                    MobileToken.token == token_value,
-                    MobileToken.revoked_at.is_(None),
-                    MobileToken.expires_at > datetime.now(timezone.utc),
-                )
-            )
-            token_row = result.scalar_one_or_none()
+            token_row = await _active_token(token_value, db)
             if token_row:
-                token_row.last_used_at = datetime.now(timezone.utc)
-                await db.commit()
+                await _note_use(token_row, db)
                 return token_row
 
     raise HTTPException(status_code=401, detail="Not authenticated")
 
 
 @router.post("/login", response_model=MobileLoginResponse)
-async def mobile_login(body: MobileLoginRequest, db: AsyncSession = Depends(get_db)):
-    stored_hash = await _get_password_hash(db)
-    if not stored_hash:
-        raise HTTPException(status_code=500, detail="App password not configured")
-
-    if not bcrypt.checkpw(body.password.encode(), stored_hash.encode()):
-        raise HTTPException(status_code=401, detail="Incorrect password")
+async def mobile_login(
+    body: MobileLoginRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    throttle: LoginThrottle = Depends(get_login_throttle),
+):
+    await check_sign_in(request, body.password, db, throttle)
 
     expires_at = datetime.now(timezone.utc) + timedelta(days=settings.mobile_token_expiry_days)
     token_row = MobileToken(

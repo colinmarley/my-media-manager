@@ -33,9 +33,13 @@ async function proxy(request: NextRequest): Promise<NextResponse> {
   const backendPath = rawBackendPath.startsWith('/api/') ? rawBackendPath : `/api${rawBackendPath}`;
   const url = `${BACKEND_URL}${backendPath}${search}`;
 
-  // Forward headers that the backend needs (content-type, cookie, user-agent)
+  // Forward headers that the backend needs (content-type, cookie, user-agent).
+  // x-forwarded-for is what Next.js puts there: the browser's address, unless
+  // the request already carried one (Next keeps it, so it can be made up by
+  // the caller). The backend ignores it unless MEDIA_LIBRARY_AUTH_TRUSTED_PROXIES
+  // names this server.
   const forwardHeaders: Record<string, string> = {};
-  const forward = ['content-type', 'cookie', 'user-agent', 'accept', 'authorization', 'x-correlation-id'];
+  const forward = ['content-type', 'cookie', 'user-agent', 'accept', 'authorization', 'x-correlation-id', 'x-forwarded-for'];
   for (const key of forward) {
     const val = request.headers.get(key);
     if (val) forwardHeaders[key] = val;
