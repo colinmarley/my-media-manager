@@ -20,6 +20,7 @@ import DiscEditDialog from './_components/DiscEditDialog';
 import QuickAddDiscs from './_components/QuickAddDiscs';
 import TapeEditDialog from './_components/TapeEditDialog';
 import ConfirmDeleteDialog from './_components/ConfirmDeleteDialog';
+import ReleaseCoverageList from './_components/ReleaseCoverageList';
 import { filterCurrentlyLent } from '@/utils/loanUtils';
 import LoanChip from './_components/LoanChip';
 import {
@@ -30,7 +31,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import { PAGE_PURPOSE } from '@/components/shell/navConfig';
 
 export default function PhysicalMediaPage() {
-  const [tab, setTab] = useState<'discs' | 'tapes'>('discs');
+  const [tab, setTab] = useState<'discs' | 'tapes' | 'sets'>('discs');
   const [needsRippingOnly, setNeedsRippingOnly] = useState(false);
   const { discs: allDiscs, loading: discsLoading, error: discsError, refetch: refetchDiscs } = useDiscs();
   const { tapes: allTapes, loading: tapesLoading, error: tapesError, refetch: refetchTapes } = useTapes();
@@ -39,8 +40,12 @@ export default function PhysicalMediaPage() {
   const [locationFilter, setLocationFilter] = useState('');
   // `?location=none` (from Shelves) or `?location=Box:MED0001` starts with that filter on.
   useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get('location');
+    const query = new URLSearchParams(window.location.search);
+    const wanted = query.get('location');
     if (wanted) setLocationFilter(wanted);
+    // `?tab=sets` (from a box set page) opens the box sets list.
+    const wantedTab = query.get('tab');
+    if (wantedTab === 'sets' || wantedTab === 'tapes') setTab(wantedTab);
   }, []);
   const locations = listStorageLocations([...allDiscs, ...allTapes]);
 
@@ -78,7 +83,9 @@ export default function PhysicalMediaPage() {
         <Tabs value={tab} onChange={(_, v) => setTab(v)}>
           <Tab label={`Discs (${allDiscs.length})`} value="discs" />
           <Tab label={`Tapes (${allTapes.length})`} value="tapes" />
+          <Tab label="Box sets & files" value="sets" />
         </Tabs>
+        {tab !== 'sets' && (
         <Stack direction="row" spacing={2} alignItems="center">
           <FormControl size="small" sx={{ minWidth: 180 }}>
             <InputLabel id="location-filter-label">Location</InputLabel>
@@ -115,7 +122,12 @@ export default function PhysicalMediaPage() {
             </Button>
           )}
         </Stack>
+        )}
       </Stack>
+
+      {tab === 'sets' && (
+        <ReleaseCoverageList onAddDisc={() => { setEditingDisc(null); setDiscDialogOpen(true); }} />
+      )}
 
       {tab === 'discs' && (
         <Box>

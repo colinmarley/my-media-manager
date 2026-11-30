@@ -441,7 +441,10 @@ def _suggested_file_to_dict(entry: dict) -> dict:
 
 
 @router.get("/coverage")
-async def get_coverage(db: AsyncSession = Depends(get_db)) -> dict:
+async def get_coverage(
+    per_release: bool = Query(default=False),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
     """How much of the physical collection has files, and how many files have
     a disc. All derived on request (services/release_coverage.py):
 
@@ -456,9 +459,44 @@ async def get_coverage(db: AsyncSession = Depends(get_db)) -> dict:
     - ``otherFiles``: versions, extras, other and unassigned files, not
       counted above.
     - ``titles``: with both files and discs, files only, discs only.
+
+    ``per_release=true`` adds ``perRelease``: every release with its
+    ``contents`` (each title it holds with ``have`` / ``expected`` /
+    ``satisfied`` / ``missing``), ``missing`` (the countable gaps added up),
+    ``unknownTargets`` (series whose episode count is not known), disc counts,
+    ``linkedFileCount`` and the ``candidates`` / ``preselected`` counts of
+    ``GET /releases/{id}/file-suggestions``. Unsorted; the client orders it.
     """
     index = await load_coverage_index(db)
-    return release_coverage.build_coverage(index)
+    coverage = release_coverage.build_coverage(index)
+    if per_release:
+        rows = release_coverage.release_rows(index)
+        titles = await catalog_api._titles_for_media(
+            db, list({t["target"].title_key for row in rows for t in row["targets"]}),
+        )
+        coverage["perRelease"] = [
+            {
+                # Only the columns a list needs: raw_data can carry photos.
+                "id": row["release"].id,
+                "title": row["release"].title,
+                "edition": row["release"].edition,
+                "packaging": row["release"].packaging,
+                "expectedDiscCount": row["release"].expected_disc_count,
+                **{k: v for k, v in row.items() if k not in ("release", "targets")},
+                "contents": [
+                    {
+                        **_target_to_dict(t["target"], titles),
+                        "have": t["have"],
+                        "expected": t["expected"],
+                        "satisfied": t["satisfied"],
+                        "missing": t["missing"],
+                    }
+                    for t in row["targets"]
+                ],
+            }
+            for row in rows
+        ]
+    return coverage
 
 
 @router.get("/release-suggestions")
