@@ -17,6 +17,36 @@ export function StatusChip({ status }: { status: string }) {
   return <Chip label={status} color={STATUS_COLORS[status] ?? 'default'} size="small" />;
 }
 
+/** What a job is doing, in plain words. */
+export const RIP_STATUS_WORDS: Record<string, string> = {
+  queued: 'Waiting to start',
+  ripping: 'Copying from the disc',
+  delivering: 'Moving the files into the library',
+  done: 'Finished',
+  failed: 'Failed',
+  cancelled: 'Stopped',
+};
+
+/**
+ * A job's progress as a whole percent. The ripper reports `progress` as 0-100 for the whole
+ * job (delivery included), not 0-1, so it is only rounded and kept in range.
+ */
+export function ripProgressPercent(progress: number | null | undefined): number {
+  const value = Number(progress);
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(Math.min(100, Math.max(0, value)));
+}
+
+/** The reason a ripper call failed: its `detail` when it sent one, else the error's message. */
+export function ripperErrorMessage(error: unknown, fallback: string): string {
+  const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+  if (typeof detail === 'string' && detail.trim()) return detail.trim();
+  const message = (detail as { message?: unknown } | undefined)?.message;
+  if (typeof message === 'string' && message.trim()) return message.trim();
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
+
 export function fmtDur(s: number) {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
   return h > 0

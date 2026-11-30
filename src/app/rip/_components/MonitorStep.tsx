@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress,
   Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
-  IconButton, Paper, Stack,
+  IconButton, LinearProgress, Paper, Stack,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
   Tooltip, Typography,
 } from '@mui/material';
@@ -14,7 +14,7 @@ import ReplayIcon from '@mui/icons-material/Replay';
 import StopIcon from '@mui/icons-material/Stop';
 import { DiscRipperService } from '@/service/disc-ripper/DiscRipperService';
 import type { JobAnalysis, RipJob } from '@/types/disc-ripper/DiscRipper.type';
-import { StatusChip, syncStatus } from './discRipperUtils';
+import { RIP_STATUS_WORDS, ripProgressPercent, ripperErrorMessage, StatusChip, syncStatus } from './discRipperUtils';
 import { borders, surfaces, text } from '@/theme/tokens';
 
 export default function MonitorStep({ jobs, serviceError, onRefresh, onViewResults, onRetry }: {
@@ -31,6 +31,8 @@ export default function MonitorStep({ jobs, serviceError, onRefresh, onViewResul
   const [analyses, setAnalyses] = useState<Map<string, JobAnalysis>>(new Map());
   const [analyzeErrors, setAnalyzeErrors] = useState<Record<string, string>>({});
   const [stopConfirmJobId, setStopConfirmJobId] = useState<string | null>(null);
+  // Why a stop or a retry did not work, by job.
+  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
 
   const streamLog = useCallback((jobId: string) => {
     if (liveLog[jobId]) return;
@@ -84,15 +86,31 @@ export default function MonitorStep({ jobs, serviceError, onRefresh, onViewResul
 
   const stop = (jobId: string) => setStopConfirmJobId(jobId);
 
+  const setActionError = (jobId: string, message: string) =>
+    setActionErrors((prev) => ({ ...prev, [jobId]: message }));
+
   const confirmStop = async () => {
     if (!stopConfirmJobId) return;
-    try { await DiscRipperService.stopJob(stopConfirmJobId); } catch { /* ignore */ }
+    const jobId = stopConfirmJobId;
+    setActionError(jobId, '');
+    try {
+      await DiscRipperService.stopJob(jobId);
+    } catch (e: unknown) {
+      setActionError(jobId, `The rip could not be stopped: ${ripperErrorMessage(e, 'the ripper did not answer.')}`);
+    }
     setStopConfirmJobId(null);
     onRefresh();
   };
 
   const retry = async (jobId: string) => {
-    try { await DiscRipperService.retryJob(jobId); } catch { /* ignore */ }
+    setActionError(jobId, '');
+    try {
+      await DiscRipperService.retryJob(jobId);
+    } catch (e: unknown) {
+      setActionError(jobId, `The rip could not be started again: ${ripperErrorMessage(e, 'the ripper did not answer.')}`);
+      onRefresh();
+      return;
+    }
     onRetry(jobId);
     onRefresh();
   };
@@ -123,6 +141,22 @@ export default function MonitorStep({ jobs, serviceError, onRefresh, onViewResul
                   <TableRow hover>
                     <TableCell>
                       <StatusChip status={job.status} />
+                      {['queued', 'ripping', 'delivering'].includes(job.status) && (() => {
+                        const percent = ripProgressPercent(job.progress);
+                        const words = RIP_STATUS_WORDS[job.status] ?? job.status;
+                        return (
+                          <Box sx={{ mt: 0.75, minWidth: 140 }}>
+                            <LinearProgress
+                              variant="determinate"
+                              value={percent}
+                              aria-label={`${job.title}: ${words}, ${percent}%`}
+                            />
+                            <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.25 }}>
+                              {words} · {percent}%
+                            </Typography>
+                          </Box>
+                        );
+                      })()}
                       {(() => {
                         const sync = syncStatus(job);
                         if (!sync) return null;
@@ -227,6 +261,16 @@ export default function MonitorStep({ jobs, serviceError, onRefresh, onViewResul
                     <TableRow>
                       <TableCell colSpan={5}>
                         <Alert severity="error" sx={{ py: 0 }}>{job.error}</Alert>
+                      </TableCell>
+                    </TableRow>
+                  )}
+
+                  {actionErrors[job.id] && (
+                    <TableRow>
+                      <TableCell colSpan={5}>
+                        <Alert severity="error" sx={{ py: 0 }} onClose={() => setActionError(job.id, '')}>
+                          {actionErrors[job.id]}
+                        </Alert>
                       </TableCell>
                     </TableRow>
                   )}

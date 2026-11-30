@@ -12,6 +12,8 @@ import DiscScanStep from './_components/DiscScanStep';
 import ConfigureStep from './_components/ConfigureStep';
 import MonitorStep from './_components/MonitorStep';
 import ResultsStep from './_components/ResultsStep';
+import { ripperErrorMessage } from './_components/discRipperUtils';
+import { useNotify } from '@/context/NotificationContext';
 
 const STEPS = ['Read disc', 'Configure', 'Monitor', 'Results'];
 
@@ -28,6 +30,7 @@ export default function DiscRipperPage() {
   const [submitError, setSubmitError] = useState('');
   const [resultsJobId, setResultsJobId] = useState<string | null>(null);
   const [queuedJobIds, setQueuedJobIds] = useState<Set<string>>(new Set());
+  const notify = useNotify();
 
   const loadJobs = useCallback(async () => {
     try {
@@ -146,7 +149,17 @@ export default function DiscRipperPage() {
           selectedJobId={resultsJobId}
           onSelectJob={setResultsJobId}
           onQueued={(id) => setQueuedJobIds((prev) => new Set(prev).add(id))}
-          onRetry={async (id) => { try { await DiscRipperService.retryJob(id); } catch { /* ignore */ } await loadJobs(); setResultsJobId(id); setActiveStep(2); }}
+          onRetry={async (id) => {
+            try {
+              await DiscRipperService.retryJob(id);
+            } catch (e: unknown) {
+              notify(`The rip could not be started again: ${ripperErrorMessage(e, 'the ripper did not answer.')}`, 'error');
+              return;
+            }
+            await loadJobs();
+            setResultsJobId(id);
+            setActiveStep(2);
+          }}
         />
       )}
     </PageContainer>
