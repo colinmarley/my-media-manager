@@ -7,6 +7,7 @@ import {
   InboxOutlined,
   Inventory2Outlined,
   LibraryBooksOutlined,
+  MenuBookOutlined,
   MovieFilterOutlined,
   SettingsOutlined,
   VideocamOutlined,
@@ -50,8 +51,14 @@ export const PAGE_PURPOSE = {
   stats: 'Your collection in numbers: what you own, where it is stored and what is lent out.',
   todo: 'Problems in the library, one list, each with a fix button.',
   activity: 'Everything the app moved, renamed or deleted, with undo.',
-  settings: 'Folders, automation, connections, passphrase.',
+  settings: 'Folders, automation, connections, notifications, passphrase.',
+  glossary: 'The words the app uses, in plain language.',
 } as const;
+
+/** Links in the sidebar footer, under the main groups. Not part of the workflow groups. */
+export const FOOTER_ITEMS: NavItem[] = [
+  { id: 'glossary', label: 'Glossary', href: '/glossary', icon: MenuBookOutlined },
+];
 
 export const NAV_GROUPS: NavGroup[] = [
   {

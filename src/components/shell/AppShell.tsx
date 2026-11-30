@@ -11,8 +11,9 @@ import useAttentionSummary from '@/hooks/attention/useAttentionSummary';
 import useTapeCaptureVisible, { TAPE_NAV_ID } from '@/hooks/shell/useTapeCaptureVisible';
 import { accent, borders, layout, surfaces, text } from '@/theme/tokens';
 import NavSection, { type NavIndicator } from './NavSection';
+import NotificationWatcher from './NotificationWatcher';
 import TopBar from './TopBar';
-import { findActiveNavItem, getNavGroups, type NavGroup } from './navConfig';
+import { FOOTER_ITEMS, findActiveNavItem, getNavGroups, type NavGroup } from './navConfig';
 
 export interface AppShellProps {
   children: React.ReactNode;
@@ -27,7 +28,11 @@ interface ActiveNav {
   href: string | null;
 }
 
-function resolveActive(groups: NavGroup[], pathname: string | null, view: string | null): ActiveNav {
+/** The sidebar footer's links, as a group so they resolve like the others (title, active item). */
+const FOOTER_GROUP: NavGroup = { id: 'footer', items: FOOTER_ITEMS };
+
+function resolveActive(navGroups: NavGroup[], pathname: string | null, view: string | null): ActiveNav {
+  const groups = [...navGroups, FOOTER_GROUP];
   const activeId = findActiveNavItem(groups, pathname, view);
   for (const group of groups) {
     const item = group.items.find((i) => i.id === activeId);
@@ -107,15 +112,46 @@ function Sidebar({ groups, activeId, collapsed, showCollapseToggle, badges, indi
           />
         ))}
       </Box>
-      {showCollapseToggle && (
-        <Box sx={{ borderTop: `1px solid ${borders.subtle}`, p: 1, display: 'flex', justifyContent: collapsed ? 'center' : 'flex-end' }}>
+      <Box
+        sx={{
+          borderTop: `1px solid ${borders.subtle}`, p: 1, display: 'flex', gap: 0.5,
+          flexDirection: collapsed ? 'column' : 'row', alignItems: 'center', justifyContent: 'space-between',
+        }}
+      >
+        <Box component="nav" aria-label="Help" sx={{ display: 'flex', gap: 0.5 }}>
+          {FOOTER_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = item.id === activeId;
+            return (
+              <Tooltip key={item.id} title={collapsed ? item.label : ''} placement="right">
+                <Box
+                  component={Link}
+                  href={item.href}
+                  onClick={onNavigate}
+                  aria-current={active ? 'page' : undefined}
+                  aria-label={collapsed ? item.label : undefined}
+                  sx={{
+                    display: 'inline-flex', alignItems: 'center', gap: 0.75, px: collapsed ? 0.75 : 1, py: 0.5, borderRadius: 1,
+                    color: active ? text.primary : text.secondary, textDecoration: 'none', fontSize: '0.8125rem',
+                    '&:hover': { bgcolor: surfaces.raised, color: text.primary },
+                    '&:focus-visible': { outline: `2px solid ${accent.light}`, outlineOffset: -2 },
+                  }}
+                >
+                  <Icon sx={{ fontSize: 18 }} aria-hidden />
+                  {!collapsed && item.label}
+                </Box>
+              </Tooltip>
+            );
+          })}
+        </Box>
+        {showCollapseToggle && (
           <Tooltip title={toggleLabel} placement="right">
             <IconButton onClick={onToggleCollapsed} aria-label={toggleLabel} aria-expanded={!collapsed} size="small" sx={{ color: text.secondary }}>
               {collapsed ? <KeyboardDoubleArrowRight fontSize="small" /> : <KeyboardDoubleArrowLeft fontSize="small" />}
             </IconButton>
           </Tooltip>
-        </Box>
-      )}
+        )}
+      </Box>
     </Box>
   );
 }
@@ -175,6 +211,7 @@ export default function AppShell({ children, badges }: AppShellProps) {
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
+      <NotificationWatcher />
       <Box
         component="a"
         href="#main-content"

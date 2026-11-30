@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
+import { CONNECTIONS_PANEL_HREF } from '@/service/system/SystemStatusService';
 import {
   Alert, Box, Button, Chip, CircularProgress, Paper,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography,
@@ -71,7 +73,8 @@ export default function DiscScanStep({
     <Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
         Insert the disc and click Read disc to list what is on it.
-        disc-ripper-service must be running and reachable at DISC_RIPPER_URL (port 8083 by default).
+        The disc ripper has to be switched on and connected; if reading fails, check it
+        in <Link href={CONNECTIONS_PANEL_HREF}>Settings &gt; Status</Link>.
       </Typography>
       <Button
         variant="contained"

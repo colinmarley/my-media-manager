@@ -48,6 +48,28 @@ export async function getBackgroundJobs(): Promise<BackgroundJob[]> {
   return (await api.get<{ jobs: BackgroundJob[] }>('/api/system/jobs')).jobs;
 }
 
+/** The Home checklist's server-side steps (GET /api/system/setup). Booleans only. */
+export interface SetupState {
+  /** The ingest folder is set and exists. */
+  ingestFolder: boolean;
+  /** The library folder is set and exists. */
+  libraryFolder: boolean;
+  /** An OMDb or TMDB key is set on the server. */
+  metadataKey: boolean;
+  /** A disc ripper address is set on the server. */
+  ripperConfigured: boolean;
+  /** The finished checklist was put away for good. */
+  checklistDismissed: boolean;
+}
+
+export function getSetupState(): Promise<SetupState> {
+  return api.get<SetupState>('/api/system/setup');
+}
+
+export async function setChecklistDismissed(dismissed: boolean): Promise<void> {
+  await api.put<{ checklistDismissed: boolean }>('/api/system/setup/checklist', { dismissed });
+}
+
 /** Same-origin links (through the backend proxy, with the session cookie) for the CSV downloads. */
 export const EXPORT_LINKS = {
   titles: '/api/backend/api/export/titles.csv',

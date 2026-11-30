@@ -31,6 +31,7 @@ import {
   filterByStorageLocation, formatStorageLocation, listStorageLocations, NO_LOCATION,
 } from '@/utils/storageLocation';
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
+import PageHelp from '@/components/help/PageHelp';
 import EmptyState from '@/components/ui/EmptyState';
 import { PAGE_PURPOSE } from '@/components/shell/navConfig';
 import useSortedPage, { TABLE_PAGE_SIZE_OPTIONS } from '@/hooks/catalog/useSortedPage';
@@ -170,6 +171,7 @@ export default function PhysicalMediaPage() {
         title="Discs & Tapes"
         subtitle={PAGE_PURPOSE.discs}
       />
+      <PageHelp page="discs" />
 
       <Stack
         direction="row" justifyContent="space-between" alignItems="center" useFlexGap flexWrap="wrap" rowGap={1}

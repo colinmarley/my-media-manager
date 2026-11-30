@@ -6,6 +6,7 @@ import { Alert, Box, Button, Chip, Step, StepButton, Stepper } from '@mui/materi
 import { CONNECTIONS_PANEL_HREF } from '@/service/system/SystemStatusService';
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
 import { PAGE_PURPOSE } from '@/components/shell/navConfig';
+import PageHelp from '@/components/help/PageHelp';
 import { DiscRipperService } from '@/service/disc-ripper/DiscRipperService';
 import type {
   DiscScanInfo, DiscTitle, RipJob, StartJobRequest, StoredRip,
@@ -78,6 +79,7 @@ export default function DiscRipperPage() {
         subtitle={PAGE_PURPOSE.rip}
         actions={activeJobs.length > 0 ? <Chip label={`${activeJobs.length} active`} size="small" color="info" /> : undefined}
       />
+      <PageHelp page="rip" />
 
       {jobsError && (
         <Alert

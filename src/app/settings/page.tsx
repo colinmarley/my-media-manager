@@ -15,6 +15,7 @@ import TmdbIdsSettingsSection from './_components/TmdbIdsSettingsSection';
 import ConnectionsCard from './_components/ConnectionsCard';
 import BackgroundJobsCard from './_components/BackgroundJobsCard';
 import ExportSection from './_components/ExportSection';
+import NotificationsSection from './_components/NotificationsSection';
 
 /** What the app depends on, then what its background jobs did last. */
 function StatusPanel() {
@@ -61,6 +62,7 @@ const SETTINGS_TABS = [
   { value: 'tape', label: 'Tape', Panel: TapeSettingsTab },
   // The value stays 'episodes' so existing ?tab=episodes links keep working.
   { value: 'episodes', label: 'Metadata', Panel: MetadataPanel },
+  { value: 'notifications', label: 'Notifications', Panel: NotificationsSection },
   { value: 'security', label: 'Security', Panel: SecurityPanel },
   { value: 'status', label: 'Status', Panel: StatusPanel },
   { value: 'export', label: 'Export', Panel: ExportSection },

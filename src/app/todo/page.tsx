@@ -10,6 +10,7 @@ import { BuildOutlined, CloudOffOutlined, DriveFileRenameOutlineOutlined, Refres
 
 import EmptyState from '@/components/ui/EmptyState';
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
+import PageHelp from '@/components/help/PageHelp';
 import { PAGE_PURPOSE } from '@/components/shell/navConfig';
 import useAttentionItems from '@/hooks/attention/useAttentionItems';
 import useAttentionSummary from '@/hooks/attention/useAttentionSummary';
@@ -153,34 +154,37 @@ function TodoPage() {
   }, [shortcuts.focusedIndex]);
 
   const header = (
-    <PageHeader
-      title="To-Do"
-      subtitle={PAGE_PURPOSE.todo}
-      actions={(
-        <>
-          {summary.lastCheckedAt !== null && (
-            <Typography variant="caption" color="text.secondary" aria-live="polite">Last checked {formatTime(summary.lastCheckedAt)}</Typography>
-          )}
-          <Button
-            variant="outlined"
-            onClick={() => void actions.nameCheck.start()}
-            disabled={unsupported || actions.nameCheck.checking}
-            startIcon={actions.nameCheck.checking ? <CircularProgress size={14} color="inherit" /> : <SpellcheckOutlined />}
-            title="Look through every library folder for wrong episode and folder names, and for specials or extras in the wrong folder"
-          >
-            {actions.nameCheck.checking ? actions.nameCheck.progress ?? 'Checking names…' : 'Check names'}
-          </Button>
-          <Button
-            variant="outlined"
-            onClick={() => void refetch()}
-            disabled={unsupported}
-            startIcon={items.loading || summary.status === 'loading' ? <CircularProgress size={14} color="inherit" /> : <RefreshOutlined />}
-          >
-            Refresh
-          </Button>
-        </>
-      )}
-    />
+    <>
+      <PageHeader
+        title="To-Do"
+        subtitle={PAGE_PURPOSE.todo}
+        actions={(
+          <>
+            {summary.lastCheckedAt !== null && (
+              <Typography variant="caption" color="text.secondary" aria-live="polite">Last checked {formatTime(summary.lastCheckedAt)}</Typography>
+            )}
+            <Button
+              variant="outlined"
+              onClick={() => void actions.nameCheck.start()}
+              disabled={unsupported || actions.nameCheck.checking}
+              startIcon={actions.nameCheck.checking ? <CircularProgress size={14} color="inherit" /> : <SpellcheckOutlined />}
+              title="Look through every library folder for wrong episode and folder names, and for specials or extras in the wrong folder"
+            >
+              {actions.nameCheck.checking ? actions.nameCheck.progress ?? 'Checking names…' : 'Check names'}
+            </Button>
+            <Button
+              variant="outlined"
+              onClick={() => void refetch()}
+              disabled={unsupported}
+              startIcon={items.loading || summary.status === 'loading' ? <CircularProgress size={14} color="inherit" /> : <RefreshOutlined />}
+            >
+              Refresh
+            </Button>
+          </>
+        )}
+      />
+      <PageHelp page="todo" />
+    </>
   );
 
   if (unsupported) {
