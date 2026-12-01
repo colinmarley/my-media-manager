@@ -3,6 +3,7 @@
 import React from 'react';
 import { Chip, FormControl, MenuItem, Select } from '@mui/material';
 import { EXTRAS_CATEGORIES, EXTRAS_CATEGORY_LABELS, ExtrasCategory } from '@/types/disc-ripper/DiscRipper.type';
+import type { ExtrasTypeOption } from '@/types/disc-ripper/DiscRipper.type';
 
 /**
  * Compact per-title extras-taxonomy picker for the title selection list in
@@ -11,16 +12,27 @@ import { EXTRAS_CATEGORIES, EXTRAS_CATEGORY_LABELS, ExtrasCategory } from '@/typ
  * rather than a ButtonGroup, since it needs to fit inline in a dense per-title
  * row alongside the show episode-assignment control.
  *
- * "Main Feature" (empty string) means this title is NOT an extra — it's
- * handled by the normal movie/episode naming logic in _build_dest_name.
+ * "Main Feature" (empty string) means this title is NOT an extra — the ripper
+ * names it by the normal movie/episode rule.
+ *
+ * `options` is the ripper's own list (GET /naming/extras-types); without it
+ * (an older ripper, or not loaded yet) the library's categories are offered.
  */
 export default function ExtrasTypeSelector({
   value,
   onChange,
+  options,
 }: {
   value: ExtrasCategory | '';
   onChange: (value: ExtrasCategory | '') => void;
+  options?: ExtrasTypeOption[] | null;
 }) {
+  const choices = options?.length
+    ? options.map((o) => ({ value: o.value, label: o.label }))
+    : EXTRAS_CATEGORIES.map((c) => ({ value: c as string, label: EXTRAS_CATEGORY_LABELS[c] }));
+  const labelOf = (v: string) =>
+    choices.find((c) => c.value === v)?.label ?? EXTRAS_CATEGORY_LABELS[v as ExtrasCategory] ?? v;
+
   return (
     <FormControl size="small" sx={{ minWidth: 180 }}>
       <Select
@@ -31,15 +43,15 @@ export default function ExtrasTypeSelector({
         <MenuItem value="">
           <em>Main Feature</em>
         </MenuItem>
-        {EXTRAS_CATEGORIES.map((category) => (
-          <MenuItem key={category} value={category}>
-            {EXTRAS_CATEGORY_LABELS[category]}
+        {choices.map((choice) => (
+          <MenuItem key={choice.value} value={choice.value}>
+            {choice.label}
           </MenuItem>
         ))}
       </Select>
       {value !== '' && (
         <Chip
-          label={EXTRAS_CATEGORY_LABELS[value]}
+          label={labelOf(value)}
           size="small"
           color="secondary"
           variant="outlined"
