@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 
+import { api } from '@/service/api/apiClient';
+
 import { LibraryMedia } from '@/app/titles/_components/libraryHelpers';
 import {
   getEpisodeHintFromFileName,
@@ -80,10 +82,9 @@ const useEpisodeAssignment = ({
     const selectedEpisode = episodesForSelectedSeason.find((episode) => String(episode.episodeNumber) === episodeAssignEpisode);
 
     try {
-      const response = await fetch('/api/backend/api/files/dest-folder/assign-episode', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const data = await api.post<{ data?: { targetDir?: string } }>(
+        '/api/files/dest-folder/assign-episode',
+        {
           filePath: episodeAssignFile.path,
           seriesFolderPath: effectiveFolderPath,
           seriesTitle: matchedMedia.title || 'Unknown Series',
@@ -91,15 +92,12 @@ const useEpisodeAssignment = ({
           episodeNumber: keepOriginalName ? undefined : Number(episodeAssignEpisode),
           episodeTitle: keepOriginalName ? undefined : selectedEpisode?.title,
           keepOriginalName,
-        }),
-      });
+        },
+        // No time limit, as before: the file is moved on disk.
+        { timeoutMs: 0, errorMessage: 'Episode assignment failed.' },
+      );
 
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.detail ?? 'Episode assignment failed.');
-      }
-
-      const targetDir = data?.data?.targetDir as string | undefined;
+      const targetDir = data?.data?.targetDir;
       onAssigned({
         targetDir,
         message: keepOriginalName

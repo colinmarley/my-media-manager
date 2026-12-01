@@ -1,6 +1,8 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
+import { api } from '@/service/api/apiClient';
+
 /**
  * "Remove from library" (send the organized folder to _NeedsReview) plus its confirm dialog.
  */
@@ -23,14 +25,12 @@ const useMediaRemoval = ({ mediaTypeFromRoute, mediaIdFromRoute }: { mediaTypeFr
     setDeleteError(null);
     const collection = mediaTypeFromRoute === 'series' ? 'series' : 'movies';
     try {
-      const res = await fetch(
-        `/api/backend/api/catalog/${collection}/${encodeURIComponent(mediaIdFromRoute)}/remove-to-review`,
-        { method: 'POST' }
+      await api.post(
+        `/api/catalog/${collection}/${encodeURIComponent(mediaIdFromRoute)}/remove-to-review`,
+        undefined,
+        // No time limit, as before: the folder is moved on disk.
+        { timeoutMs: 0, errorMessage: (status) => `Server error ${status}` },
       );
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.detail ?? `Server error ${res.status}`);
-      }
       router.push('/titles');
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Remove failed.');

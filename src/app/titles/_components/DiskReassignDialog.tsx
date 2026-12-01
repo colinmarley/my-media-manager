@@ -31,6 +31,7 @@ import LibraryMusicIcon from '@mui/icons-material/LibraryMusic';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import { useCallback, useState } from 'react';
 import { api } from '@/service/api/apiClient';
+import { ApiError } from '@/service/api/apiErrors';
 import { formatBytes } from '@/utils/format';
 import MediaAssignmentSearchService, {
   FolderFileStats,
@@ -132,17 +133,11 @@ function generateCustomId(prefix: 'movie' | 'series'): string {
 }
 
 async function browseDestFolder(path: string): Promise<DestEntry[]> {
-  const response = await fetch('/api/backend/api/files/dest-folder/browse', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path }),
+  const payload = await api.post<{ data?: unknown }>('/api/files/dest-folder/browse', { path }, {
+    timeoutMs: 0,
+    errorMessage: (status) => `Failed to browse destination folder (${status})`,
   });
-
-  if (!response.ok) {
-    throw new Error(`Failed to browse destination folder (${response.status})`);
-  }
-  const payload = await response.json();
-  return Array.isArray(payload.data) ? payload.data as DestEntry[] : [];
+  return Array.isArray(payload?.data) ? payload.data as DestEntry[] : [];
 }
 
 async function resolveRepresentativeFile(folderPath: string, targetFilePath?: string): Promise<DestEntry | null> {
@@ -176,17 +171,13 @@ async function resolveRepresentativeFile(folderPath: string, targetFilePath?: st
 }
 
 async function extractTechnicalMetadata(filePath: string): Promise<ExtractedFileMetadata | undefined> {
-  const response = await fetch('/api/backend/api/metadata/extract', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ filePath, extractThumbnail: false }),
-  });
-
-  if (!response.ok) {
-    return undefined;
-  }
-
-  const payload = await response.json() as ExtractMetadataResponse;
+  // Best effort, as before: a refused extraction just leaves the new entry's technical fields empty.
+  const payload = await api
+    .post<ExtractMetadataResponse>('/api/metadata/extract', { filePath, extractThumbnail: false }, { timeoutMs: 0 })
+    .catch((err: unknown) => {
+      if (err instanceof ApiError) return undefined;
+      throw err;
+    });
   return payload?.data?.fileMetadata;
 }
 
@@ -272,8 +263,8 @@ export default function DiskReassignDialog({
 
     const endpoint =
       mode === 'folder'
-        ? '/api/backend/api/files/dest-folder/reassign-folder'
-        : '/api/backend/api/files/dest-folder/reassign-file';
+        ? '/api/files/dest-folder/reassign-folder'
+        : '/api/files/dest-folder/reassign-file';
 
     const backendMediaType = targetMediaType;
     const chosenTitle = useCustomName ? customTitle.trim() : selectedTarget?.title || '';
@@ -301,15 +292,10 @@ export default function DiskReassignDialog({
           };
 
     try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+      const data = await api.post<{ data: ReassignResult }>(endpoint, body, {
+        timeoutMs: 0,
+        errorMessage: (status) => `Server error ${status}`,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.detail ?? `Server error ${res.status}`);
-      }
       const resultData: ReassignResult = data.data;
       const newPath = resultData.newFolderPath ?? resultData.targetDir ?? sourcePath;
 

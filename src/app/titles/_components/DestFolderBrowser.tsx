@@ -32,6 +32,7 @@ import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import DeleteForeverIcon from '@mui/icons-material/DeleteForever';
 import DiskReassignDialog, { DiskReassignMode } from './DiskReassignDialog';
+import { api } from '@/service/api/apiClient';
 import { formatBytes } from '@/utils/format';
 
 // ---------------------------------------------------------------------------
@@ -187,25 +188,22 @@ function getParentPath(path: string): string {
 // API calls
 // ---------------------------------------------------------------------------
 
+// No time limit on these, as before: the library folders can be slow to list.
+
 async function fetchDestFolderInfo(): Promise<DestFolderInfo> {
-  const res = await fetch('/api/backend/api/files/dest-folder');
-  if (!res.ok) throw new Error(`Failed to load destination folder info (${res.status})`);
-  const json = await res.json();
-  return json.data as DestFolderInfo;
+  const json = await api.get<{ data: DestFolderInfo }>('/api/files/dest-folder', {
+    timeoutMs: 0,
+    errorMessage: (status) => `Failed to load destination folder info (${status})`,
+  });
+  return json.data;
 }
 
 async function fetchFolderChildren(path: string): Promise<FsEntry[]> {
-  const res = await fetch('/api/backend/api/files/dest-folder/browse', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path }),
+  const json = await api.post<{ data: FsEntry[] }>('/api/files/dest-folder/browse', { path }, {
+    timeoutMs: 0,
+    errorMessage: (status) => `Failed to browse ${path} (${status})`,
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error((err as { detail?: string }).detail || `Failed to browse ${path} (${res.status})`);
-  }
-  const json = await res.json();
-  return json.data as FsEntry[];
+  return json.data;
 }
 
 // ---------------------------------------------------------------------------
@@ -576,17 +574,10 @@ export default function DestFolderBrowser() {
     setIsMoving(true);
     setMoveError(null);
     try {
-      const res = await fetch('/api/backend/api/files/move', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sourcePath, destinationPath, mergeContents: false }),
+      await api.post('/api/files/move', { sourcePath, destinationPath, mergeContents: false }, {
+        timeoutMs: 0,
+        errorMessage: (status) => `Move failed (${status})`,
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        const detail = (err as { detail?: { message?: string } | string }).detail;
-        const msg = typeof detail === 'object' ? detail?.message : detail;
-        throw new Error(msg || `Move failed (${res.status})`);
-      }
       dispatch({ type: 'RESET' });
     } catch (err) {
       setMoveError(err instanceof Error ? err.message : 'Move operation failed.');
@@ -657,17 +648,10 @@ export default function DestFolderBrowser() {
     setDeleteError(null);
 
     try {
-      const res = await fetch('/api/backend/api/files/delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filePath: deleteTarget.path, useTrash: true }),
+      await api.post('/api/files/delete', { filePath: deleteTarget.path, useTrash: true }, {
+        timeoutMs: 0,
+        errorMessage: (status) => `Delete failed (${status})`,
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        const detail = (err as { detail?: { message?: string } | string }).detail;
-        const msg = typeof detail === 'object' ? detail?.message : detail;
-        throw new Error(msg || `Delete failed (${res.status})`);
-      }
 
       if (previewEntry?.path === deleteTarget.path) {
         const player = videoRef.current;
