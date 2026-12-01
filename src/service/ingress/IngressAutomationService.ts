@@ -1,3 +1,5 @@
+import { api } from '@/service/api/apiClient';
+import { ApiTimeoutError } from '@/service/api/apiErrors';
 import { INGRESS_TIMEOUT_ERROR_NAME } from './ingressQueueModel';
 
 export interface IngressWatcherStatus {
@@ -311,6 +313,13 @@ export interface QueueItemStatus {
   queue_item_id: string;
 }
 
+/** What /queue/add-files did with each file it was sent. */
+export interface IngressAddFilesResult {
+  added?: unknown[];
+  skipped?: unknown[];
+  errors?: Array<{ reason: string }>;
+}
+
 export interface IngressConfig {
   defaultIngressPaths: string[];
   autoProcessEnabled: boolean;
@@ -327,8 +336,8 @@ class IngressAutomationService {
   private readonly baseUrl: string;
 
   constructor() {
-    // Always use the frontend's same-origin proxy to avoid CORS and hardcoded host drift.
-    this.baseUrl = '/api/backend/api/ingress';
+    // Under the backend proxy (/api/backend), like every client call.
+    this.baseUrl = '/api/ingress';
   }
 
   /**
@@ -353,35 +362,31 @@ class IngressAutomationService {
   /** A content check reads dozens of frames and, for an episode, asks the CPU decider: minutes, not seconds. */
   private static readonly CONTENT_VERIFY_REQUEST_TIMEOUT_MS = 600000;
 
-  private async request(path: string, init?: RequestInit, timeoutMs = IngressAutomationService.REQUEST_TIMEOUT_MS): Promise<any> {
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
-
+  /**
+   * One ingress call through the shared client. A failed call is an ApiError whose message is the
+   * backend's `detail` (or a plain-text body as sent); the client's time limit becomes an
+   * `IngressTimeoutError`, since the backend may still be applying the request.
+   */
+  private async request(
+    path: string,
+    init?: { method?: 'POST' | 'PUT'; body?: unknown },
+    timeoutMs = IngressAutomationService.REQUEST_TIMEOUT_MS,
+  ): Promise<any> {
     try {
-      const response = await fetch(`${this.baseUrl}${path}`, {
-        ...init,
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          ...(init?.headers || {}),
-        },
+      const response = await api.request(`${this.baseUrl}${path}`, {
+        method: init?.method,
+        json: init?.body,
+        timeoutMs,
+        errorMessage: (status, body) => body || `Ingress request failed: ${status}`,
       });
-
-      if (!response.ok) {
-        const errorBody = await response.text();
-        throw new Error(errorBody || `Ingress request failed: ${response.status}`);
-      }
-
-      return response.json();
+      return response.data;
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') {
+      if (error instanceof ApiTimeoutError) {
         const timeoutError = new Error('Ingress request timed out. The backend may still be working.');
         timeoutError.name = INGRESS_TIMEOUT_ERROR_NAME;
         throw timeoutError;
       }
       throw error;
-    } finally {
-      window.clearTimeout(timeoutId);
     }
   }
 
@@ -401,7 +406,7 @@ class IngressAutomationService {
   ): Promise<IngressWatcherStatus> {
     const result = await this.request('/watcher/start', {
       method: 'POST',
-      body: JSON.stringify({ ingressPaths, ...options }),
+      body: { ingressPaths, ...options },
     });
     return result.data;
   }
@@ -449,7 +454,7 @@ class IngressAutomationService {
       '/queue/bulk',
       {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: payload,
       },
       IngressAutomationService.BULK_REQUEST_TIMEOUT_MS
     );
@@ -467,7 +472,7 @@ class IngressAutomationService {
       '/queue/ai-classify',
       {
         method: 'POST',
-        body: JSON.stringify({ itemId }),
+        body: { itemId },
       },
       IngressAutomationService.AI_CLASSIFY_REQUEST_TIMEOUT_MS
     );
@@ -483,17 +488,26 @@ class IngressAutomationService {
       '/queue/content-verify',
       {
         method: 'POST',
-        body: JSON.stringify({ itemId }),
+        body: { itemId },
       },
       IngressAutomationService.CONTENT_VERIFY_REQUEST_TIMEOUT_MS
     );
     return result.data.verification;
   }
 
+  /**
+   * POST /api/ingress/queue/add-files: queue these files (the rip results page sends its output here).
+   * No time limit, as when the page called it directly: a long list is checked file by file.
+   */
+  async addFiles(filePaths: string[]): Promise<IngressAddFilesResult> {
+    const result = await this.request('/queue/add-files', { method: 'POST', body: { filePaths } }, 0);
+    return result.data ?? {};
+  }
+
   async processPending(maxItems: number = 25): Promise<number> {
     const result = await this.request('/queue/process-pending', {
       method: 'POST',
-      body: JSON.stringify({ maxItems }),
+      body: { maxItems },
     });
     return result.data.processedCount;
   }
@@ -501,7 +515,7 @@ class IngressAutomationService {
   async retryItem(itemId: string): Promise<IngressQueueItem> {
     const result = await this.request('/queue/retry', {
       method: 'POST',
-      body: JSON.stringify({ itemId }),
+      body: { itemId },
     });
     return result.data;
   }
@@ -509,7 +523,7 @@ class IngressAutomationService {
   async markComplete(itemId: string): Promise<IngressQueueItem> {
     const result = await this.request('/queue/mark-complete', {
       method: 'POST',
-      body: JSON.stringify({ itemId }),
+      body: { itemId },
     });
     return result.data;
   }
@@ -517,7 +531,7 @@ class IngressAutomationService {
   async updateClassification(itemId: string, classification: QueueClassificationOverride): Promise<IngressQueueItem> {
     const result = await this.request('/queue/update-classification', {
       method: 'POST',
-      body: JSON.stringify({ itemId, classification }),
+      body: { itemId, classification },
     });
     return result.data;
   }
@@ -526,7 +540,7 @@ class IngressAutomationService {
   async dismissItem(itemId: string): Promise<IngressQueueItem> {
     const result = await this.request('/queue/dismiss', {
       method: 'POST',
-      body: JSON.stringify({ itemId }),
+      body: { itemId },
     });
     return result.data;
   }
@@ -557,7 +571,7 @@ class IngressAutomationService {
   async markFailed(itemId: string, reason: string): Promise<IngressQueueItem> {
     const result = await this.request('/queue/mark-failed', {
       method: 'POST',
-      body: JSON.stringify({ itemId, reason }),
+      body: { itemId, reason },
     });
     return result.data;
   }
@@ -565,7 +579,7 @@ class IngressAutomationService {
   async manualAssign(payload: QueueManualAssignPayload): Promise<IngressQueueItem> {
     const result = await this.request('/queue/manual-assign', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: payload,
     });
     return result.data;
   }
@@ -573,7 +587,7 @@ class IngressAutomationService {
   async updateConfig(updates: Partial<IngressConfig>): Promise<IngressConfig> {
     const result = await this.request('/config', {
       method: 'PUT',
-      body: JSON.stringify(updates),
+      body: updates,
     });
     return result.data;
   }

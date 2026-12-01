@@ -511,16 +511,19 @@ export function getAiClassifyAnswers(result?: IngressAIClassifyResult): IngressA
 }
 
 /**
- * A 503 from /queue/ai-classify arrives as the raw JSON body the service throws with. Translate the one
- * code that means "this backend has no classifier at all" (the classifier lands on
- * feat/jev-ingest-decisions) into something a reviewer can act on; anything else is reported verbatim.
+ * A 503 from /queue/ai-classify carries a code in its body (an ApiError keeps the raw body next to the
+ * readable message). Translate the one code that means "this backend has no classifier at all" (the
+ * classifier lands on feat/jev-ingest-decisions) into something a reviewer can act on; anything else is
+ * reported verbatim.
  */
 export function describeAiClassifyError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error ?? '');
-  if (message.includes('INGEST_AI_NOT_CONFIGURED')) {
+  const body = typeof (error as { body?: unknown } | null)?.body === 'string' ? (error as { body: string }).body : '';
+  const said = `${message} ${body}`;
+  if (said.includes('INGEST_AI_NOT_CONFIGURED')) {
     return 'No Jev classifier on this backend — set MEDIA_LIBRARY_INGEST_AI_BASE_URL (local decider) or an API key to get answers';
   }
-  if (message.includes('INGEST_AI_NOT_APPLICABLE')) {
+  if (said.includes('INGEST_AI_NOT_APPLICABLE')) {
     return 'Jev only labels movie folders (feature, other cut, bonus) — episodes are numbered from their file names';
   }
   return message || 'Jev classification failed';

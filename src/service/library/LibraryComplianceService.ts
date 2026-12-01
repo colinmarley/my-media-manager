@@ -1,3 +1,4 @@
+import { api } from '@/service/api/apiClient';
 import {
   ComplianceApplyResult,
   ComplianceFinding,
@@ -16,24 +17,17 @@ class LibraryComplianceService {
   private readonly baseUrl: string;
 
   constructor() {
-    this.baseUrl = '/api/backend/api/library/compliance';
+    this.baseUrl = '/api/library/compliance';
   }
 
-  private async request<T>(path: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(`${this.baseUrl}${path}`, {
-      ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(init?.headers || {}),
-      },
+  private async request<T>(path: string, init?: { method?: 'POST' | 'PATCH'; body?: unknown }): Promise<T> {
+    const { data: payload } = await api.request<ApiResponse<T>>(`${this.baseUrl}${path}`, {
+      method: init?.method,
+      json: init?.body,
+      // No time limit, as before: applying a finding moves files.
+      timeoutMs: 0,
+      errorMessage: (status, body) => body || `Compliance request failed (${status})`,
     });
-
-    if (!response.ok) {
-      const message = await response.text();
-      throw new Error(message || `Compliance request failed (${response.status})`);
-    }
-
-    const payload = (await response.json()) as ApiResponse<T>;
     return payload.data;
   }
 
@@ -41,7 +35,7 @@ class LibraryComplianceService {
   async startScan(mediaType: string): Promise<{ scanId: string }> {
     return this.request<{ scanId: string; libraryPath: string; status: string }>('/scan', {
       method: 'POST',
-      body: JSON.stringify({ mediaType }),
+      body: { mediaType },
     });
   }
 
@@ -89,7 +83,7 @@ class LibraryComplianceService {
       `/findings/${encodeURIComponent(findingId)}`,
       {
         method: 'PATCH',
-        body: JSON.stringify({ status }),
+        body: { status },
       },
     );
     return data.finding;
@@ -104,10 +98,10 @@ class LibraryComplianceService {
       `/findings/${encodeURIComponent(findingId)}/actions/${encodeURIComponent(actionId)}`,
       {
         method: 'PATCH',
-        body: JSON.stringify({
+        body: {
           selected: updates.selected,
           targetPath: updates.targetPath,
-        }),
+        },
       },
     );
   }
@@ -115,28 +109,28 @@ class LibraryComplianceService {
   async previewFinding(findingId: string, actionIds?: string[]): Promise<CompliancePreview> {
     return this.request<CompliancePreview>(`/findings/${encodeURIComponent(findingId)}/preview`, {
       method: 'POST',
-      body: JSON.stringify({ actionIds }),
+      body: { actionIds },
     });
   }
 
   async applyFinding(findingId: string, actionIds?: string[]): Promise<ComplianceApplyResult> {
     return this.request<ComplianceApplyResult>(`/findings/${encodeURIComponent(findingId)}/apply`, {
       method: 'POST',
-      body: JSON.stringify({ actionIds }),
+      body: { actionIds },
     });
   }
 
   async bulkStatus(findingIds: string[], status: ComplianceStatus): Promise<void> {
     await this.request<{ requested: number; updated: number; status: string }>('/bulk/status', {
       method: 'POST',
-      body: JSON.stringify({ findingIds, status }),
+      body: { findingIds, status },
     });
   }
 
   async bulkApply(findingIds: string[]): Promise<{ total: number; successful: number; failed: number }> {
     return this.request<{ total: number; successful: number; failed: number }>('/bulk/apply', {
       method: 'POST',
-      body: JSON.stringify({ findingIds }),
+      body: { findingIds },
     });
   }
 

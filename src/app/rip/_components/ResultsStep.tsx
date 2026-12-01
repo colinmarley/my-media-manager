@@ -196,16 +196,10 @@ export default function ResultsStep({
     setIngestLoading(true);
     setIngestResult(null);
     try {
-      const res = await fetch('/api/backend/api/ingress/queue/add-files', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filePaths: localPaths }),
-      });
-      if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
-      const data = await res.json();
-      const added = data.data?.added?.length ?? 0;
-      const skipped = data.data?.skipped?.length ?? 0;
-      const errors = data.data?.errors ?? [];
+      const data = await IngressAutomationService.addFiles(localPaths);
+      const added = data.added?.length ?? 0;
+      const skipped = data.skipped?.length ?? 0;
+      const errors = data.errors ?? [];
       let msg = `${added} file(s) added to ingest queue`;
       if (skipped > 0) msg += `, ${skipped} skipped (already queued)`;
       if (errors.length > 0) msg += ` — ${errors.map((e: { reason: string }) => e.reason).join('; ')}`;
