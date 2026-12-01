@@ -3,7 +3,9 @@ import { ApiError } from '@/service/api/apiErrors';
 import { formatBytes as formatBytesShared } from '@/utils/format';
 import type {
   DiscInfoResponse,
+  ExtrasTypeOption,
   JobAnalysis,
+  NamingPreview,
   RipJob,
   RipTitleRecord,
   StartJobRequest,
@@ -49,6 +51,30 @@ export const DiscRipperService = {
 
   async startJob(req: StartJobRequest): Promise<RipJob> {
     return api.post<RipJob>('/jobs/start', req);
+  },
+
+  /**
+   * The folder and file names the ripper would deliver a job started with
+   * `req` under, from its own naming code. Null from a ripper build without
+   * the endpoint (404); any other failure, and a cancel through `signal`, throws.
+   */
+  async previewNames(req: StartJobRequest, signal?: AbortSignal): Promise<NamingPreview | null> {
+    try {
+      return await api.post<NamingPreview>('/naming/preview', req, { signal });
+    } catch (e: unknown) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
+  },
+
+  /** The extras categories the ripper names files for; null when it cannot say. */
+  async getExtrasTypes(): Promise<ExtrasTypeOption[] | null> {
+    try {
+      const data = await api.get<ExtrasTypeOption[]>('/naming/extras-types');
+      return Array.isArray(data) && data.length ? data : null;
+    } catch {
+      return null;
+    }
   },
 
   async stopJob(jobId: string): Promise<void> {

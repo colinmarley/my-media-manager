@@ -32,7 +32,10 @@ the open internet.
   resolution, and flags naming or layout problems. A mount guard stops an
   unmounted share from being read as an empty library.
 - **Disc ripping and tape ingest** screens (`/rip`,
-  `/tape`). Ripping is done by the companion disc-ripper-service.
+  `/tape`). Ripping is done by the companion disc-ripper-service, which
+  also names the files: the Rip page shows the folder and file names it
+  will deliver by asking the ripper (`POST /naming/preview`), and says the
+  preview is unavailable when the ripper cannot answer.
 - **Poster cache** on a persistent volume, so artwork keeps working offline.
 - **Stats and an "attention" list** of things that need a decision.
 - **Mobile API** (bearer tokens) for the companion phone app, including a

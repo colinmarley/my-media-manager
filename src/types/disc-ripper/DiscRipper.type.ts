@@ -199,8 +199,37 @@ export type Assignment =
   | { type: 'custom'; name: string };
 
 // ---------------------------------------------------------------------------
-// Extras taxonomy (mirrors my-media-manager backend's services/extras_taxonomy.py
-// and disc-ripper-service's CONTENT_TYPE_SUFFIX — keep these three in sync)
+// Naming preview (disc-ripper-service POST /naming/preview, GET /naming/extras-types)
+// ---------------------------------------------------------------------------
+
+/** One file a rip would deliver, as the ripper names it. */
+export interface PlannedFile {
+  title_index: number;
+  name: string;
+  content_type: string | null;
+  is_extra: boolean;
+}
+
+/** The folder and file names a start-job request would deliver under. */
+export interface NamingPreview {
+  folder: string;
+  season_folder: string | null;
+  files: PlannedFile[];
+  /** What POST /jobs/start would reject the names for. */
+  problems: string[];
+}
+
+/** An extras category as the ripper lists it. */
+export interface ExtrasTypeOption {
+  value: string;
+  label: string;
+  suffix: string;
+}
+
+// ---------------------------------------------------------------------------
+// Extras taxonomy: the library's categories (my-media-manager backend's
+// services/extras_taxonomy.py). The ripper names files from its own table,
+// which the Rip page reads from GET /naming/extras-types.
 // ---------------------------------------------------------------------------
 
 export const EXTRAS_CATEGORIES = [
@@ -218,25 +247,6 @@ export const EXTRAS_CATEGORIES = [
 ] as const;
 
 export type ExtrasCategory = typeof EXTRAS_CATEGORIES[number];
-
-/**
- * What the ripper ends an extra's file name with ("Title (Year)-clip.mkv"):
- * disc-ripper-service's CONTENT_TYPE_SUFFIX, copied so the output preview can
- * name files the way the ripper will.
- */
-export const EXTRAS_FILENAME_SUFFIX: Record<ExtrasCategory, string> = {
-  behind_the_scenes: 'behindthescenes',
-  deleted_scene: 'deletedscene',
-  interview: 'interview',
-  featurette: 'featurette',
-  trailer: 'trailer',
-  scene: 'scene',
-  sample: 'sample',
-  short: 'short',
-  clip: 'clip',
-  blooper: 'blooper',
-  other: 'other',
-};
 
 export const EXTRAS_CATEGORY_LABELS: Record<ExtrasCategory, string> = {
   behind_the_scenes: 'Behind the Scenes',

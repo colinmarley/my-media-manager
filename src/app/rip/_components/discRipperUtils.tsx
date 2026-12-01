@@ -1,7 +1,6 @@
 import React from 'react';
 import { Chip } from '@mui/material';
 import { ApiError, ApiNetworkError, ApiTimeoutError } from '@/service/api/apiErrors';
-import { EXTRAS_FILENAME_SUFFIX } from '@/types/disc-ripper/DiscRipper.type';
 import type {
   Assignment, DiscStream, DiscTitle, ExtrasCategory, RipJob, RipTitleRecord, StartJobRequest,
   StoredRip, TitleDeclaration, TmdbEpisode,
@@ -151,6 +150,9 @@ export interface StartJobInput {
 /**
  * The start-job request for the ripper.
  *
+ * The same request is sent to the ripper's POST /naming/preview for the names
+ * shown before the rip (see OutputNamesPreview): the page never names files itself.
+ *
  * `titles` is the structured record of what each selected title is. The older
  * `episode_map` / `title_content_types` are sent too, unchanged, because they
  * are what the ripper names files from: a title tagged with an extras category
@@ -223,85 +225,6 @@ export function buildStartJobRequest(input: StartJobInput): StartJobRequest {
     scan_id: input.scanId,
     titles,
   };
-}
-
-/** The ripper's `_safe_title`: a show title with the characters a filename cannot hold removed. */
-function safeTitle(text: string): string {
-  return [...text]
-    .filter((ch) => ch.charCodeAt(0) > 0x1f && !'/\\:*?"<>|'.includes(ch))
-    .join('')
-    .trim();
-}
-
-/** The ripper's `_unique_dest_name` within one job: a repeated name gets " - Copy N" before any extras suffix. */
-function uniqueName(name: string, taken: Set<string>): string {
-  if (!taken.has(name.toLowerCase())) return name;
-  let stem = name.toLowerCase().endsWith('.mkv') ? name.slice(0, -4) : name;
-  let tail = '';
-  for (const suffix of Object.values(EXTRAS_FILENAME_SUFFIX)) {
-    if (stem.endsWith(`-${suffix}`)) {
-      stem = stem.slice(0, -(suffix.length + 1));
-      tail = `-${suffix}`;
-      break;
-    }
-  }
-  for (let n = 2; ; n++) {
-    const candidate = `${stem} - Copy ${n}${tail}.mkv`;
-    if (!taken.has(candidate.toLowerCase())) return candidate;
-  }
-}
-
-/**
- * The file names the ripper gives a job's titles, in rip order. This is the
- * ripper's own rule (job_manager.py: `_plan_destinations`, `_build_dest_name`):
- *
- * - a title tagged with an extras category is "Title (Year)-clip.mkv", then
- *   "Title (Year) 2-clip.mkv", counted per category;
- * - every other title is a main title, numbered only among the main titles:
- *   a movie is "Title (Year).mkv" (or "- Version N" when there are several),
- *   an episode is "Title <its episode_map entry>.mkv", or "Title S01E0N.mkv"
- *   by its place among the main titles when it has no entry.
- *
- * A name already on disk gets " - Copy N" at delivery; that cannot be known here.
- */
-export function plannedOutputNames(req: StartJobRequest): string[] {
-  const declared: Record<string, string | undefined> = { ...(req.title_content_types ?? {}) };
-  for (const t of req.titles ?? []) {
-    if (t.content_type) declared[String(t.title_index)] = t.content_type;
-  }
-  const suffixOf = (idx: number): string | undefined =>
-    (EXTRAS_FILENAME_SUFFIX as Record<string, string>)[declared[String(idx)] ?? ''];
-
-  const mainIndices = req.mkv_title_indices.filter((idx) => !suffixOf(idx));
-  const episodeMap = req.episode_map ?? {};
-  const counts: Record<string, number> = {};
-  const taken = new Set<string>();
-
-  return req.mkv_title_indices.map((idx) => {
-    const suffix = suffixOf(idx);
-    let name: string;
-    if (suffix) {
-      const n = (counts[suffix] ?? 0) + 1;
-      counts[suffix] = n;
-      name = `${req.title} (${req.year})${n > 1 ? ` ${n}` : ''}-${suffix}.mkv`;
-    } else if (req.media_type === 'movie') {
-      name = mainIndices.length > 1
-        ? `${req.title} (${req.year}) - Version ${mainIndices.indexOf(idx) + 1}.mkv`
-        : `${req.title} (${req.year}).mkv`;
-    } else {
-      const code = episodeMap[String(idx)] ?? epCode(req.season || 1, mainIndices.indexOf(idx) + 1);
-      name = `${safeTitle(req.title)} ${code}.mkv`;
-    }
-    name = uniqueName(name, taken);
-    taken.add(name.toLowerCase());
-    return name;
-  });
-}
-
-/** The output file names for the Configure step as it stands, one per selected title. */
-export function previewFilenames(input: Omit<StartJobInput, 'catalogDiscId'>): string[] {
-  if (!input.title.trim() || !input.selectedIndices.length) return [];
-  return plannedOutputNames(buildStartJobRequest({ ...input, catalogDiscId: '' }));
 }
 
 /** Why Start Rip is not allowed yet, or null when it is. */

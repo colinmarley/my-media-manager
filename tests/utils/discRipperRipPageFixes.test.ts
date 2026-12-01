@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   analyzeTitles, autoAssignEpisodes, buildStartJobRequest, defaultsToExtra, formatEpisodeNumbers,
-  heldEpisodeNumbers, isPreselected, plannedOutputNames, previewFilenames, titleHintLabel, titleHintNote,
+  heldEpisodeNumbers, isPreselected, titleHintLabel, titleHintNote,
   type StartJobInput,
 } from '@/app/rip/_components/discRipperUtils';
 import { boxesNamed } from '@/app/rip/_components/DiscCatalogLinkPanel';
-import {
-  EXTRAS_CATEGORIES, EXTRAS_FILENAME_SUFFIX, type StoredRip, type TmdbEpisode,
-} from '@/types/disc-ripper/DiscRipper.type';
+import { type StoredRip, type TmdbEpisode } from '@/types/disc-ripper/DiscRipper.type';
 
 const base: StartJobInput = {
   discType: 'dvd', mediaType: 'show', title: 'The Office', year: 2005, imdbId: '', tmdbId: 2316,
@@ -19,9 +17,10 @@ const t = (index: number, duration_seconds: number, file_size_bytes = 0) => ({ i
 const eps = (count: number): TmdbEpisode[] =>
   Array.from({ length: count }, (_, i) => ({ episodeNumber: i + 1, name: `Episode ${i + 1}`, runtime: 22 }));
 
-describe('output preview (the ripper naming rule)', () => {
-  it('names extras "Title (Year)-clip.mkv", not as episodes', () => {
-    const names = previewFilenames({
+// The ripper names the files (POST /naming/preview); the page only says what each title is.
+describe('the request the ripper names files from', () => {
+  it('declares extras by type and leaves them out of the episode map', () => {
+    const req = buildStartJobRequest({
       ...base,
       selectedIndices: [0, 1, 5, 6, 7],
       assignments: {
@@ -30,72 +29,33 @@ describe('output preview (the ripper naming rule)', () => {
       },
       contentTypes: { 5: 'clip', 6: 'clip', 7: 'deleted_scene' },
     });
-    expect(names).toEqual([
-      'The Office S01E01 - Pilot.mkv',
-      'The Office S01E02 - Diversity Day.mkv',
-      'The Office (2005)-clip.mkv',
-      'The Office (2005) 2-clip.mkv',
-      'The Office (2005)-deletedscene.mkv',
-    ]);
+    expect(req.episode_map).toEqual({ 0: 'S01E01 - Pilot', 1: 'S01E02 - Diversity Day' });
+    expect(req.title_content_types).toEqual({ 5: 'clip', 6: 'clip', 7: 'deleted_scene' });
+    expect(req.titles?.filter((t) => t.content_type === 'clip').map((t) => t.title_index)).toEqual([5, 6]);
   });
 
-  it('numbers unassigned episodes only among the titles that are not extras', () => {
-    // Title 0 is an extra, so the first main title is S01E01, not S01E02.
-    expect(previewFilenames({ ...base, selectedIndices: [0, 1, 2], contentTypes: { 0: 'trailer' } })).toEqual([
-      'The Office (2005)-trailer.mkv',
-      'The Office S01E01.mkv',
-      'The Office S01E02.mkv',
-    ]);
-  });
-
-  it('names a movie and its versions, leaving extras out of the count', () => {
-    const movie = { ...base, mediaType: 'movie' as const, title: 'Alien', year: 1979 };
-    expect(previewFilenames({ ...movie, selectedIndices: [0, 3], contentTypes: { 3: 'featurette' } })).toEqual([
-      'Alien (1979).mkv',
-      'Alien (1979)-featurette.mkv',
-    ]);
-    expect(previewFilenames({ ...movie, selectedIndices: [0, 1, 3], contentTypes: { 3: 'featurette' } })).toEqual([
-      'Alien (1979) - Version 1.mkv',
-      'Alien (1979) - Version 2.mkv',
-      'Alien (1979)-featurette.mkv',
-    ]);
-  });
-
-  it('names special features and custom names, and falls back to the position without a name', () => {
-    expect(previewFilenames({
+  it('names special features and custom names, and leaves an empty custom name to the ripper', () => {
+    const req = buildStartJobRequest({
       ...base,
       selectedIndices: [0, 1, 2],
       assignments: { 0: { type: 'special' }, 1: { type: 'custom', name: ' Gag Reel ' }, 2: { type: 'custom', name: '' } },
-    })).toEqual([
-      'The Office SpecialFeature001.mkv',
-      'The Office Gag Reel.mkv',
-      'The Office S01E03.mkv',
-    ]);
+    });
+    expect(req.episode_map).toEqual({ 0: 'SpecialFeature001', 1: 'Gag Reel' });
+    expect(req.titles?.[0]).toEqual({ title_index: 0, content_type: 'special_feature', custom_name: 'SpecialFeature001' });
+    expect(req.titles?.[2]).toEqual({ title_index: 2 });
   });
 
-  it('strips what a file name cannot hold from a show title, and marks a repeated name', () => {
-    expect(previewFilenames({
-      ...base,
-      title: 'Who: What?',
-      selectedIndices: [0, 1],
-      assignments: { 0: { type: 'custom', name: 'Extra' }, 1: { type: 'custom', name: 'Extra' } },
-    })).toEqual(['Who What Extra.mkv', 'Who What Extra - Copy 2.mkv']);
+  it('keeps the title as typed: the ripper cleans it', () => {
+    expect(buildStartJobRequest({ ...base, title: ' Who: What? ', selectedIndices: [0] }).title).toBe('Who: What?');
   });
 
-  it('is empty without a title or a selection', () => {
-    expect(previewFilenames({ ...base, title: ' ', selectedIndices: [0] })).toEqual([]);
-    expect(previewFilenames(base)).toEqual([]);
-  });
-
-  it('follows the request the page sends, in rip order', () => {
-    const req = buildStartJobRequest({ ...base, selectedIndices: [2, 0], contentTypes: { 2: 'clip' } });
-    expect(plannedOutputNames(req)).toEqual(['The Office (2005)-clip.mkv', 'The Office S01E01.mkv']);
-    // An older request shape: only the legacy map says what is an extra.
-    expect(plannedOutputNames({ ...req, titles: undefined })).toEqual(plannedOutputNames(req));
-  });
-
-  it('has a file name suffix for every extras category', () => {
-    expect(Object.keys(EXTRAS_FILENAME_SUFFIX).sort()).toEqual([...EXTRAS_CATEGORIES].sort());
+  it('declares a movie\'s main feature only when there is one', () => {
+    const movie = { ...base, mediaType: 'movie' as const, title: 'Alien', year: 1979 };
+    const one = buildStartJobRequest({ ...movie, selectedIndices: [0, 3], contentTypes: { 3: 'featurette' } });
+    expect(one.titles?.[0]).toMatchObject({ content_type: 'main_feature', is_main_feature: true });
+    expect(one.episode_map).toBeUndefined();
+    const two = buildStartJobRequest({ ...movie, selectedIndices: [0, 1, 3], contentTypes: { 3: 'featurette' } });
+    expect(two.titles?.[0]).toMatchObject({ is_main_feature: false });
   });
 });
 
