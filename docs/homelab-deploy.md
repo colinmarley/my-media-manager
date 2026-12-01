@@ -46,7 +46,6 @@ only, values live in a password manager:
 | `RIPPER_SERVICE_TOKEN` | shared secret with disc-ripper-service (`openssl rand -hex 32`); the **same value** goes in the ripper host's `.env`. See below. |
 | `LOCALAI_URL` | `http://<ripper-host-ip>:8080` |
 | `MEDIA_LIBRARY_OMDB_API_KEY`, `MEDIA_LIBRARY_TMDB_API_KEY`, `MEDIA_LIBRARY_LOCALAI_API_KEY` | API keys |
-| `NEXT_PUBLIC_OMDB_API_KEY`, `NEXT_PUBLIC_TMDB_API_KEY` | browser-side keys (build args) |
 | `APP_DEFAULT_PASSWORD` | empty once the DB holds a passphrase hash |
 
 An optional `backend/.env` beside it carries tuning overrides
@@ -182,7 +181,6 @@ host's `backend/.env`):
 | `RIPPER_SERVICE_TOKEN` | copy from the old host (it must match the ripper host's) |
 | `LOCALAI_URL` | `http://<ripper-host-ip>:8080` |
 | `MEDIA_LIBRARY_OMDB_API_KEY`, `MEDIA_LIBRARY_TMDB_API_KEY`, `MEDIA_LIBRARY_LOCALAI_API_KEY` | copy from the old host's `backend/.env` |
-| `NEXT_PUBLIC_OMDB_API_KEY`, `NEXT_PUBLIC_TMDB_API_KEY` | copy from wherever the old frontend build read them (`.env.local` / `.env` in the old checkout); they are now build args |
 | `APP_DEFAULT_PASSWORD` | leave empty (the restored DB already has a passphrase hash) |
 
 ```bash

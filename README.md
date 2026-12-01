@@ -67,8 +67,9 @@ Edit `.env`. At minimum, set:
   used to seed an empty database; change it later in Settings > Security.
 - `MEDIA_ROOT`: the host folder holding your media. The default `./media`
   works for a first try. Point it at your NAS mount later.
-- Optional: `MEDIA_LIBRARY_OMDB_API_KEY` / `MEDIA_LIBRARY_TMDB_API_KEY` (and
-  the `NEXT_PUBLIC_*` copies) for metadata lookups. Free keys are available
+- Optional: `MEDIA_LIBRARY_OMDB_API_KEY` / `MEDIA_LIBRARY_TMDB_API_KEY` for
+  metadata lookups. Only the backend holds them; the web app looks titles up
+  through the backend's `/api/metadata-search` routes. Free keys are available
   from both services. The free OMDb tier allows 1,000 requests a day.
 
 `DISC_RIPPER_URL` and `LOCALAI_URL` must be set, but the placeholders are fine
@@ -140,7 +141,7 @@ cd backend && python3 -m venv venv && source venv/bin/activate   # Windows: venv
 pip install -r requirements-dev.txt && cd ..
 
 cp .env.example .env                         # compose / dev database
-cp .env.local.example .env.local             # `npm run dev` (BACKEND_URL, browser keys)
+cp .env.local.example .env.local             # `npm run dev` (BACKEND_URL)
 cp backend/.env.example backend/.env         # uvicorn outside Docker (DATABASE_URL, paths, keys)
 
 make dev-db                                  # Postgres on 127.0.0.1:5432
@@ -178,8 +179,9 @@ imported. Details are in [docs/guides/TESTING.md](docs/guides/TESTING.md).
 - The tracked templates are `.env.example` (Compose), `.env.local.example`
   (Next.js dev) and `backend/.env.example` (backend outside Docker). They
   hold placeholders only.
-- `NEXT_PUBLIC_*` keys are compiled into the browser bundle, so treat them as
-  public.
+- `NEXT_PUBLIC_*` values are compiled into the browser bundle, so never put a
+  key or token in one (a test, `tests/structure/noMetadataKeysInBrowser.test.ts`,
+  fails if one names an OMDb or TMDB setting).
 - If a secret is ever committed, rotate it. Removing it from history is not
   enough.
 

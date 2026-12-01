@@ -1,32 +1,52 @@
 """
 Metadata search proxy
 ======================
-Server-side proxy for OMDb title search/lookup, so the mobile app's
-"look up metadata by title" add-flow step never needs the OMDb API key
-embedded in the distributed app binary (unlike the web frontend, which
-calls OMDb directly from the browser using a NEXT_PUBLIC_* key — a
-worse exposure for a mobile binary than a web bundle).
+Server-side proxy for OMDb and TMDB, so neither the phone app nor the web app
+ever holds a metadata API key: the keys stay in the backend's environment
+(MEDIA_LIBRARY_OMDB_API_KEY / MEDIA_LIBRARY_TMDB_API_KEY) and every lookup
+goes through a signed-in route here.
 
   GET /api/metadata-search/omdb/search?query=&type=movie|series   search by title
   GET /api/metadata-search/omdb/details?imdbId=                   full record by IMDb id
+  GET /api/metadata-search/omdb/query?s=|t=|i=&type=&y=&plot=&season=&episode=&page=
+                                                                  OMDb's own reply, as is
+                                                                  (Response / Error kept)
+  GET /api/metadata-search/tmdb/search/movie?query=&year=&page=   TMDB's own replies, as is
+  GET /api/metadata-search/tmdb/search/tv?query=&page=
+  GET /api/metadata-search/tmdb/movie/{id}
+  GET /api/metadata-search/tmdb/tv/{id}
+  GET /api/metadata-search/tmdb/tv/{id}/external_ids
+  GET /api/metadata-search/tmdb/tv/{id}/season/{n}
+  GET /api/metadata-search/tmdb/tv/{id}/season/{n}/episode/{e}
+  GET /api/metadata-search/tmdb/find/{imdbId}
   GET /api/metadata-search/upc?code=                              barcode -> product title/format guess
 
-Mirrors the OMDb request shapes already used by the web frontend's
-OmdbService.ts (`s=` search, `i=` lookup) so the two stay easy to compare.
+The keys travel in the upstream query string, so no error or log line here
+carries an upstream URL or an HTTP library's message: errors are sentences
+written here (TMDB's come from services/episode_sync.TmdbClient, which is
+built the same way), and the HTTP client loggers are kept quiet
+(utils/logging.py). TMDB calls share one pacing slot across all callers.
 """
 
 import asyncio
 import re
+import time
+from typing import Any, Dict, Optional
 
+import httpx
 import requests
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from api.mobile_auth import require_any_auth
 from config.settings import settings
+from services.episode_sync import MIN_INTERVAL as TMDB_MIN_INTERVAL, TmdbClient, TmdbError
+from utils.logging import logger
 
 router = APIRouter(prefix="/api/metadata-search", tags=["Metadata Search"])
 
 _REQUEST_TIMEOUT = 10
+OMDB_URL = "https://www.omdbapi.com/"
+OMDB_FAILED = "OMDb did not answer. Try again in a moment."
 
 
 async def _get(url: str, params: dict) -> requests.Response:
@@ -63,10 +83,11 @@ async def search_omdb(
         params["type"] = type
 
     try:
-        response = await _get("https://www.omdbapi.com/", params)
+        response = await _get(OMDB_URL, params)
         response.raise_for_status()
     except requests.RequestException as exc:
-        raise HTTPException(status_code=502, detail=f"OMDb request failed: {exc}") from exc
+        # Not the exception text: it holds the request URL, key and all.
+        raise HTTPException(status_code=502, detail=OMDB_FAILED) from exc
 
     payload = _json(response, "OMDb")
     if payload.get("Response") != "True":
@@ -81,15 +102,157 @@ async def get_omdb_details(imdb_id: str = Query(..., alias="imdbId", pattern=r"^
     params = {"apikey": api_key, "i": imdb_id, "plot": "full"}
 
     try:
-        response = await _get("https://www.omdbapi.com/", params)
+        response = await _get(OMDB_URL, params)
         response.raise_for_status()
     except requests.RequestException as exc:
-        raise HTTPException(status_code=502, detail=f"OMDb request failed: {exc}") from exc
+        raise HTTPException(status_code=502, detail=OMDB_FAILED) from exc
 
     payload = _json(response, "OMDb")
     if payload.get("Response") != "True":
         raise HTTPException(status_code=404, detail=payload.get("Error") or "Title not found on OMDb.")
     return payload
+
+
+@router.get("/omdb/query", dependencies=[Depends(require_any_auth)])
+async def query_omdb(
+    s: Optional[str] = Query(default=None, min_length=1, max_length=200, description="search text"),
+    t: Optional[str] = Query(default=None, min_length=1, max_length=200, description="exact title"),
+    # Loose on purpose: a typed id OMDb does not know gets OMDb's own "Incorrect IMDb ID." reply.
+    i: Optional[str] = Query(default=None, pattern=r"^[A-Za-z0-9]{1,20}$", description="IMDb id"),
+    type: Optional[str] = Query(default=None, pattern="^(movie|series|episode)$"),
+    y: Optional[int] = Query(default=None, ge=1870, le=2100),
+    plot: Optional[str] = Query(default=None, pattern="^(short|full)$"),
+    season: Optional[int] = Query(default=None, ge=0, le=500),
+    episode: Optional[int] = Query(default=None, ge=0, le=5000),
+    page: Optional[int] = Query(default=None, ge=1, le=100),
+) -> dict:
+    """
+    One OMDb lookup for the web app, answered with OMDb's own reply ({"Response": "True", ...}
+    or {"Response": "False", "Error": "Movie not found!"}), so the web keeps its handling.
+    Exactly one of ``s`` (search), ``t`` (title) or ``i`` (IMDb id) is needed.
+    """
+    if sum(value is not None for value in (s, t, i)) != 1:
+        raise HTTPException(status_code=422, detail="Give one of a search text, a title or an IMDb ID.")
+    api_key = _require_omdb_key()
+    params: Dict[str, Any] = {"apikey": api_key}
+    for name, value in (("s", s), ("t", t), ("i", i), ("type", type), ("y", y), ("plot", plot),
+                        ("Season", season), ("Episode", episode), ("page", page)):
+        if value is not None:
+            params[name] = value
+
+    try:
+        response = await _get(OMDB_URL, params)
+    except requests.RequestException as exc:
+        # (``type`` is the query parameter here, not the builtin.)
+        logger.warning("OMDb lookup failed", error=exc.__class__.__name__)
+        raise HTTPException(status_code=502, detail=OMDB_FAILED) from exc
+
+    status = response.status_code if isinstance(response.status_code, int) else 200
+    if status in (401, 403):
+        raise HTTPException(status_code=502, detail="OMDb refused the server's API key.")
+    if status >= 500:
+        raise HTTPException(status_code=502, detail=OMDB_FAILED)
+    return _json(response, "OMDb")
+
+
+# ---------------------------------------------------------------------------
+# TMDB, for the web app (search when adding a title, the Rip page, artwork)
+# ---------------------------------------------------------------------------
+
+# A browser waits 12 s for the backend: one try, a short time-out, no long Retry-After waits.
+TMDB_PROXY_TIMEOUT = 8.0
+_tmdb_next_slot = 0.0
+
+
+def open_tmdb_client() -> Optional[TmdbClient]:
+    """A client for one proxied lookup, or None when no TMDB key is set. Tests replace this."""
+    key = settings.tmdb_api_key
+    if not key:
+        return None
+    return TmdbClient(key, min_interval=0, max_retries=0, timeout=TMDB_PROXY_TIMEOUT)
+
+
+async def _tmdb_pace() -> None:
+    """Space TMDB calls from every caller of these routes TMDB_MIN_INTERVAL apart."""
+    global _tmdb_next_slot  # pylint: disable=global-statement
+    now = time.monotonic()
+    slot = max(now, _tmdb_next_slot)
+    _tmdb_next_slot = slot + TMDB_MIN_INTERVAL
+    if slot > now:
+        await asyncio.sleep(slot - now)
+
+
+async def _tmdb(path: str, **params: Any) -> Dict[str, Any]:
+    client = open_tmdb_client()
+    if client is None:
+        raise HTTPException(status_code=503, detail="TMDB API key is not configured on the server.")
+    await _tmdb_pace()
+    try:
+        async with client:
+            body = await client.get(path, **{k: v for k, v in params.items() if v is not None})
+    except TmdbError as exc:
+        # TmdbClient's messages never include the URL.
+        logger.warning("TMDB lookup failed", error=str(exc))
+        raise HTTPException(status_code=502, detail=f"{exc}. Try again in a moment.") from exc
+    except httpx.HTTPError as exc:
+        logger.warning("TMDB lookup failed", error=exc.__class__.__name__)
+        raise HTTPException(status_code=502, detail="TMDB did not answer. Try again in a moment.") from exc
+    if body is None:
+        raise HTTPException(status_code=404, detail="TMDB has nothing with that ID.")
+    return body
+
+
+_TMDB_AUTH = [Depends(require_any_auth)]
+_QUERY = Query(..., min_length=1, max_length=200)
+_PAGE = Query(default=None, ge=1, le=500)
+
+
+@router.get("/tmdb/search/movie", dependencies=_TMDB_AUTH)
+async def tmdb_search_movie(
+    query: str = _QUERY,
+    year: Optional[int] = Query(default=None, ge=1870, le=2100),
+    page: Optional[int] = _PAGE,
+) -> dict:
+    return await _tmdb("/search/movie", query=query, year=year, page=page)
+
+
+@router.get("/tmdb/search/tv", dependencies=_TMDB_AUTH)
+async def tmdb_search_tv(query: str = _QUERY, page: Optional[int] = _PAGE) -> dict:
+    return await _tmdb("/search/tv", query=query, page=page)
+
+
+@router.get("/tmdb/movie/{movie_id}", dependencies=_TMDB_AUTH)
+async def tmdb_movie(movie_id: int = Path(..., ge=1)) -> dict:
+    return await _tmdb(f"/movie/{movie_id}")
+
+
+@router.get("/tmdb/tv/{series_id}", dependencies=_TMDB_AUTH)
+async def tmdb_tv(series_id: int = Path(..., ge=1)) -> dict:
+    return await _tmdb(f"/tv/{series_id}")
+
+
+@router.get("/tmdb/tv/{series_id}/external_ids", dependencies=_TMDB_AUTH)
+async def tmdb_tv_external_ids(series_id: int = Path(..., ge=1)) -> dict:
+    return await _tmdb(f"/tv/{series_id}/external_ids")
+
+
+@router.get("/tmdb/tv/{series_id}/season/{season_number}", dependencies=_TMDB_AUTH)
+async def tmdb_tv_season(series_id: int = Path(..., ge=1), season_number: int = Path(..., ge=0, le=500)) -> dict:
+    return await _tmdb(f"/tv/{series_id}/season/{season_number}")
+
+
+@router.get("/tmdb/tv/{series_id}/season/{season_number}/episode/{episode_number}", dependencies=_TMDB_AUTH)
+async def tmdb_tv_episode(
+    series_id: int = Path(..., ge=1),
+    season_number: int = Path(..., ge=0, le=500),
+    episode_number: int = Path(..., ge=0, le=5000),
+) -> dict:
+    return await _tmdb(f"/tv/{series_id}/season/{season_number}/episode/{episode_number}")
+
+
+@router.get("/tmdb/find/{imdb_id}", dependencies=_TMDB_AUTH)
+async def tmdb_find(imdb_id: str = Path(..., pattern=r"^tt\d+$")) -> dict:
+    return await _tmdb(f"/find/{imdb_id}", external_source="imdb_id")
 
 
 # ---------------------------------------------------------------------------
