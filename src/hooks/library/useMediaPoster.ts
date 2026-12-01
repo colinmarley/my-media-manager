@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { api } from '@/service/api/apiClient';
 import { PLACEHOLDER_POSTER } from '@/service/library/mediaDetailModel';
 
 interface Params {
@@ -24,15 +25,25 @@ const useMediaPoster = ({ mediaTypeFromRoute, mediaIdFromRoute, currentPosterSou
   const [posterSourceStatus, setPosterSourceStatus] = useState<PosterSourceStatus>(null);
   const [posterCacheBust, setPosterCacheBust] = useState(() => Date.now());
 
+  const posterPath = mediaTypeFromRoute && mediaIdFromRoute
+    ? `/api/posters/${mediaTypeFromRoute}/${encodeURIComponent(mediaIdFromRoute)}`
+    : '';
+
+  /** How many posters are cached; a failed count leaves the current one. */
+  const loadPosterCount = () => {
+    api
+      .get<{ count?: number }>(`${posterPath}/list`)
+      .then((data) => { if ((data?.count ?? 0) > 0) setPosterCount(data.count as number); })
+      .catch(() => {});
+  };
+
   useEffect(() => {
     if (!mediaTypeFromRoute || !mediaIdFromRoute) return;
     setPosterIndex(0);
     setPosterRefreshAttempted(false);
     setPosterLoadFailed(false);
-    fetch(`/api/backend/api/posters/${mediaTypeFromRoute}/${encodeURIComponent(mediaIdFromRoute)}/list`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => { if (data?.count > 0) setPosterCount(data.count); })
-      .catch(() => {});
+    loadPosterCount();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaTypeFromRoute, mediaIdFromRoute]);
 
   const handlePosterLoadError = async (img: HTMLImageElement) => {
@@ -46,27 +57,12 @@ const useMediaPoster = ({ mediaTypeFromRoute, mediaIdFromRoute, currentPosterSou
     setPosterRefreshAttempted(true);
 
     try {
-      const response = await fetch(
-        `/api/backend/api/posters/${mediaTypeFromRoute}/${encodeURIComponent(mediaIdFromRoute)}/refresh`,
-        {
-          method: 'POST',
-          credentials: 'include',
-        }
-      );
-
-      if (response.ok) {
-        setPosterLoadFailed(false);
-        img.src = `/api/backend/api/posters/${mediaTypeFromRoute}/${encodeURIComponent(mediaIdFromRoute)}?index=${posterIndex}&retry=${Date.now()}`;
-        fetch(`/api/backend/api/posters/${mediaTypeFromRoute}/${encodeURIComponent(mediaIdFromRoute)}/list`)
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data) => {
-            if (data?.count > 0) {
-              setPosterCount(data.count);
-            }
-          })
-          .catch(() => {});
-        return;
-      }
+      // No time limit, as before: the backend downloads the poster again.
+      await api.request(`${posterPath}/refresh`, { method: 'POST', timeoutMs: 0, responseType: 'none' });
+      setPosterLoadFailed(false);
+      img.src = `/api/backend/api/posters/${mediaTypeFromRoute}/${encodeURIComponent(mediaIdFromRoute)}?index=${posterIndex}&retry=${Date.now()}`;
+      loadPosterCount();
+      return;
     } catch {
       // Fallback below
     }
@@ -96,20 +92,11 @@ const useMediaPoster = ({ mediaTypeFromRoute, mediaIdFromRoute, currentPosterSou
     setPosterSourceStatus(null);
 
     try {
-      const response = await fetch(
-        `/api/backend/api/posters/${mediaTypeFromRoute}/${encodeURIComponent(mediaIdFromRoute)}/source`,
-        {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sourceUrl }),
-        }
+      const data = await api.post<{ total_posters?: number; activeIndex?: number; message?: string }>(
+        `${posterPath}/source`,
+        { sourceUrl },
+        { timeoutMs: 0, errorMessage: 'Poster source update failed.' },
       );
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.detail ?? 'Poster source update failed.');
-      }
 
       const totalPosters = typeof data.total_posters === 'number' && data.total_posters > 0
         ? data.total_posters

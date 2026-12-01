@@ -3,6 +3,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RipJob } from '@/types/disc-ripper/DiscRipper.type';
+import { ApiError } from '@/service/api/apiErrors';
 
 const ripper = vi.hoisted(() => ({
   stopJob: vi.fn(),
@@ -63,7 +64,9 @@ describe('MonitorStep stop and retry errors', () => {
   });
 
   it('says so when the ripper answers that the job could not be stopped', async () => {
-    ripper.stopJob.mockRejectedValue({ response: { status: 409, data: { detail: 'The job is already delivering and cannot be stopped.' } } });
+    ripper.stopJob.mockRejectedValue(
+      new ApiError(409, JSON.stringify({ detail: 'The job is already delivering and cannot be stopped.' })),
+    );
     const onRefresh = vi.fn();
     renderMonitor([job({ progress: 10 })], { onRefresh });
 

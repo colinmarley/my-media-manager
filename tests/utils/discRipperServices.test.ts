@@ -1,31 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ apiGet: vi.fn(), axiosGet: vi.fn(), axiosPost: vi.fn() }));
+const mocks = vi.hoisted(() => ({ apiGet: vi.fn(), ripperGet: vi.fn(), ripperPost: vi.fn() }));
 
 vi.mock('@/service/api/apiClient', () => ({
   api: { get: mocks.apiGet },
-}));
-
-vi.mock('axios', () => ({
-  default: { create: () => ({ get: mocks.axiosGet, post: mocks.axiosPost }) },
+  discRipperApi: { get: mocks.ripperGet, post: mocks.ripperPost },
+  DISC_RIPPER_PROXY_BASE: '/api/disc-ripper',
 }));
 
 import { findSeasonRips } from '@/service/catalog/DiscCatalogService';
 import { DiscRipperService } from '@/service/disc-ripper/DiscRipperService';
+import { ApiError } from '@/service/api/apiErrors';
 
 describe('DiscRipperService.getDiscInfo', () => {
   beforeEach(() => {
-    mocks.axiosGet.mockReset().mockResolvedValue({ data: { titles: [], error: null } });
+    mocks.ripperGet.mockReset().mockResolvedValue({ titles: [], error: null });
   });
 
   it('sends no parameter for an ordinary scan, so any ripper build answers as before', async () => {
     await DiscRipperService.getDiscInfo();
-    expect(mocks.axiosGet).toHaveBeenCalledWith('/disc/info', { params: undefined });
+    expect(mocks.ripperGet).toHaveBeenCalledWith('/disc/info', { query: undefined });
   });
 
   it('asks for a minimum title length when the short titles are wanted', async () => {
     await DiscRipperService.getDiscInfo({ minLengthSeconds: 0 });
-    expect(mocks.axiosGet).toHaveBeenCalledWith('/disc/info', { params: { min_length: 0 } });
+    expect(mocks.ripperGet).toHaveBeenCalledWith('/disc/info', { query: { min_length: 0 } });
   });
 });
 
@@ -36,30 +35,37 @@ describe('DiscRipperService naming preview', () => {
   const preview = { folder: 'Heat (1995)', season_folder: null, files: [], problems: [] };
 
   beforeEach(() => {
-    mocks.axiosPost.mockReset();
-    mocks.axiosGet.mockReset();
+    mocks.ripperPost.mockReset();
+    mocks.ripperGet.mockReset();
   });
 
   it('asks the ripper, passing the cancel signal on', async () => {
-    mocks.axiosPost.mockResolvedValue({ data: preview });
+    mocks.ripperPost.mockResolvedValue(preview);
     const signal = new AbortController().signal;
     expect(await DiscRipperService.previewNames(req, signal)).toEqual(preview);
-    expect(mocks.axiosPost).toHaveBeenCalledWith('/naming/preview', req, { signal });
+    expect(mocks.ripperPost).toHaveBeenCalledWith('/naming/preview', req, { signal });
   });
 
   it('is null from a ripper without the endpoint, and throws when the ripper is down', async () => {
-    mocks.axiosPost.mockRejectedValueOnce({ response: { status: 404 } });
+    mocks.ripperPost.mockRejectedValueOnce(new ApiError(404, ''));
     expect(await DiscRipperService.previewNames(req)).toBeNull();
-    mocks.axiosPost.mockRejectedValueOnce({ response: { status: 502 } });
-    await expect(DiscRipperService.previewNames(req)).rejects.toEqual({ response: { status: 502 } });
+    const down = new ApiError(502, 'Disc ripper unreachable');
+    mocks.ripperPost.mockRejectedValueOnce(down);
+    await expect(DiscRipperService.previewNames(req)).rejects.toBe(down);
   });
 
-  it('lists the ripper\'s extras types, or null when it cannot', async () => {
+  it('passes a cancel through as the abort it is', async () => {
+    const abort = new DOMException('The operation was aborted.', 'AbortError');
+    mocks.ripperPost.mockRejectedValueOnce(abort);
+    await expect(DiscRipperService.previewNames(req, new AbortController().signal)).rejects.toBe(abort);
+  });
+
+  it("lists the ripper's extras types, or null when it cannot", async () => {
     const types = [{ value: 'trailer', label: 'Trailer', suffix: 'trailer' }];
-    mocks.axiosGet.mockResolvedValueOnce({ data: types });
+    mocks.ripperGet.mockResolvedValueOnce(types);
     expect(await DiscRipperService.getExtrasTypes()).toEqual(types);
-    expect(mocks.axiosGet).toHaveBeenCalledWith('/naming/extras-types');
-    mocks.axiosGet.mockRejectedValueOnce({ response: { status: 404 } });
+    expect(mocks.ripperGet).toHaveBeenCalledWith('/naming/extras-types');
+    mocks.ripperGet.mockRejectedValueOnce(new ApiError(404, ''));
     expect(await DiscRipperService.getExtrasTypes()).toBeNull();
   });
 });

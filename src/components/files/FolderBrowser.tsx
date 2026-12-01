@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { api } from '@/service/api/apiClient';
 import {
   Dialog,
   DialogTitle,
@@ -73,11 +74,11 @@ export default function FolderBrowser({
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch('/api/backend/api/files/roots');
-      if (!response.ok) throw new Error('Failed to load drive roots');
-      
-      const result = await response.json();
-      setEntries(result.data || []);
+      const result = await api.get<{ data?: DirectoryEntry[] }>('/api/files/roots', {
+        timeoutMs: 0,
+        errorMessage: 'Failed to load drive roots',
+      });
+      setEntries(result?.data || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load roots');
     } finally {
@@ -89,16 +90,11 @@ export default function FolderBrowser({
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch('/api/backend/api/files/browse', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path }),
+      const result = await api.post<{ data?: DirectoryEntry[] }>('/api/files/browse', { path }, {
+        timeoutMs: 0,
+        errorMessage: 'Failed to load directory',
       });
-      
-      if (!response.ok) throw new Error('Failed to load directory');
-      
-      const result = await response.json();
-      const directories = (result.data || []).filter((entry: DirectoryEntry) => entry.isDirectory);
+      const directories = (result?.data || []).filter((entry: DirectoryEntry) => entry.isDirectory);
       setEntries(directories);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load directory');

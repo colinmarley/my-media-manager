@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 
+import { api } from '@/service/api/apiClient';
+
 interface Params {
   folderPath: string | null;
   nfoMetadata: Record<string, unknown> | null;
@@ -16,13 +18,9 @@ const useNfoFromDisk = ({ folderPath, nfoMetadata }: Params) => {
       setDiskNfoData(null);
       return;
     }
-    fetch('/api/backend/api/files/dest-folder/nfo', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ folderPath }),
-    })
-      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-      .then((data) => setDiskNfoData(data.data ?? null))
+    api
+      .post<{ data?: Record<string, unknown> | null }>('/api/files/dest-folder/nfo', { folderPath }, { timeoutMs: 0 })
+      .then((data) => setDiskNfoData(data?.data ?? null))
       .catch(() => setDiskNfoData(null));
   }, [folderPath, nfoMetadata]);
 

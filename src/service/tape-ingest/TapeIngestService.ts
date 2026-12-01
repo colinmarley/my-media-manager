@@ -141,16 +141,11 @@ const TapeIngestService = {
   async uploadTapeImage(tapeId: string, file: File): Promise<TapeImageInfo> {
     const form = new FormData();
     form.append('file', file);
-    const res = await fetch(`/api/backend${BASE}/tape-images/${encodeURIComponent(tapeId)}`, {
-      method: 'POST',
-      credentials: 'include',
-      body: form,
+    return api.postForm<TapeImageInfo>(`${BASE}/tape-images/${encodeURIComponent(tapeId)}`, form, {
+      // No time limit, as before: a photo from a phone can be large.
+      timeoutMs: 0,
+      errorMessage: (status, body) => `Upload failed ${status}: ${body}`,
     });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`Upload failed ${res.status}: ${body}`);
-    }
-    return res.json() as Promise<TapeImageInfo>;
   },
 
   async deleteTapeImage(tapeId: string, filename: string): Promise<void> {

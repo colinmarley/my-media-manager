@@ -1,4 +1,5 @@
-import axios from 'axios';
+import { DISC_RIPPER_PROXY_BASE, discRipperApi as api } from '@/service/api/apiClient';
+import { ApiError } from '@/service/api/apiErrors';
 import { formatBytes as formatBytesShared } from '@/utils/format';
 import type {
   DiscInfoResponse,
@@ -20,8 +21,7 @@ export type {
 
 // Same-origin proxy (src/app/api/disc-ripper): it holds the ripper's address
 // (DISC_RIPPER_URL) and sits behind the session check in middleware.ts.
-export const DISC_RIPPER_PROXY_BASE = '/api/disc-ripper';
-const api = axios.create({ baseURL: DISC_RIPPER_PROXY_BASE });
+export { DISC_RIPPER_PROXY_BASE };
 
 function formatDuration(seconds: number): string {
   const h = Math.floor(seconds / 3600);
@@ -45,14 +45,12 @@ export const DiscRipperService = {
    * `disc.min_length_seconds`.
    */
   async getDiscInfo(options?: { minLengthSeconds?: number }): Promise<DiscInfoResponse> {
-    const params = options?.minLengthSeconds != null ? { min_length: options.minLengthSeconds } : undefined;
-    const { data } = await api.get<DiscInfoResponse>('/disc/info', { params });
-    return data;
+    const query = options?.minLengthSeconds != null ? { min_length: options.minLengthSeconds } : undefined;
+    return api.get<DiscInfoResponse>('/disc/info', { query });
   },
 
   async startJob(req: StartJobRequest): Promise<RipJob> {
-    const { data } = await api.post<RipJob>('/jobs/start', req);
-    return data;
+    return api.post<RipJob>('/jobs/start', req);
   },
 
   /**
@@ -62,10 +60,9 @@ export const DiscRipperService = {
    */
   async previewNames(req: StartJobRequest, signal?: AbortSignal): Promise<NamingPreview | null> {
     try {
-      const { data } = await api.post<NamingPreview>('/naming/preview', req, { signal });
-      return data;
+      return await api.post<NamingPreview>('/naming/preview', req, { signal });
     } catch (e: unknown) {
-      if ((e as { response?: { status?: number } })?.response?.status === 404) return null;
+      if (e instanceof ApiError && e.status === 404) return null;
       throw e;
     }
   },
@@ -73,7 +70,7 @@ export const DiscRipperService = {
   /** The extras categories the ripper names files for; null when it cannot say. */
   async getExtrasTypes(): Promise<ExtrasTypeOption[] | null> {
     try {
-      const { data } = await api.get<ExtrasTypeOption[]>('/naming/extras-types');
+      const data = await api.get<ExtrasTypeOption[]>('/naming/extras-types');
       return Array.isArray(data) && data.length ? data : null;
     } catch {
       return null;
@@ -85,13 +82,11 @@ export const DiscRipperService = {
   },
 
   async listJobs(status?: string): Promise<RipJob[]> {
-    const { data } = await api.get<RipJob[]>('/jobs', { params: status ? { status } : undefined });
-    return data;
+    return api.get<RipJob[]>('/jobs', { query: status ? { status } : undefined });
   },
 
   async getJob(jobId: string): Promise<RipJob> {
-    const { data } = await api.get<RipJob>(`/jobs/${jobId}`);
-    return data;
+    return api.get<RipJob>(`/jobs/${jobId}`);
   },
 
   streamUrl(jobId: string, fileIndex: number): string {
@@ -105,10 +100,8 @@ export const DiscRipperService = {
 
   async getFileDuration(jobId: string, fileIndex: number): Promise<number | null> {
     try {
-      const res = await fetch(`${DISC_RIPPER_PROXY_BASE}/jobs/${jobId}/files/${fileIndex}/metadata`);
-      if (!res.ok) return null;
-      const data = await res.json() as { duration?: number };
-      return data.duration ?? null;
+      const data = await api.get<{ duration?: number }>(`/jobs/${jobId}/files/${fileIndex}/metadata`);
+      return data?.duration ?? null;
     } catch {
       return null;
     }
@@ -117,7 +110,7 @@ export const DiscRipperService = {
   /** Per-file records of a job; empty on a ripper build that does not keep them. */
   async getJobTitles(jobId: string): Promise<RipTitleRecord[]> {
     try {
-      const { data } = await api.get<RipTitleRecord[]>(`/jobs/${jobId}/titles`);
+      const data = await api.get<RipTitleRecord[]>(`/jobs/${jobId}/titles`);
       return Array.isArray(data) ? data : [];
     } catch {
       return [];
@@ -125,26 +118,22 @@ export const DiscRipperService = {
   },
 
   async retryJob(jobId: string): Promise<RipJob> {
-    const { data } = await api.post<RipJob>(`/jobs/${jobId}/retry`);
-    return data;
+    return api.post<RipJob>(`/jobs/${jobId}/retry`);
   },
 
   async renameFile(jobId: string, fileIndex: number, newName: string): Promise<RipJob> {
-    const { data } = await api.patch<RipJob>(`/jobs/${jobId}/files/${fileIndex}`, { name: newName });
-    return data;
+    return api.patch<RipJob>(`/jobs/${jobId}/files/${fileIndex}`, { name: newName });
   },
 
   async analyzeJob(jobId: string): Promise<JobAnalysis> {
-    const { data } = await api.post<JobAnalysis>(`/jobs/${jobId}/analyze`, {}, { timeout: 130_000 });
-    return data;
+    return api.post<JobAnalysis>(`/jobs/${jobId}/analyze`, {}, { timeoutMs: 130_000 });
   },
 
   async getJobAnalysis(jobId: string): Promise<JobAnalysis | null> {
     try {
-      const { data } = await api.get<JobAnalysis>(`/jobs/${jobId}/analysis`);
-      return data;
+      return await api.get<JobAnalysis>(`/jobs/${jobId}/analysis`);
     } catch (e: unknown) {
-      if ((e as { response?: { status?: number } })?.response?.status === 404) return null;
+      if (e instanceof ApiError && e.status === 404) return null;
       throw e;
     }
   },

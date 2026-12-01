@@ -7,7 +7,8 @@ import { VideoLibraryOutlined } from '@mui/icons-material';
 import { accent, borders, radii, shadows, surfaces } from '@/theme/tokens';
 import useAuthenticationStore from '@/store/useAuthenticationStore';
 import { useDocumentTitle } from '@/components/ui/PageHeader';
-import { safeNextPath } from '@/service/api/apiClient';
+import { api, safeNextPath } from '@/service/api/apiClient';
+import { ApiError } from '@/service/api/apiErrors';
 
 /** The page to open after signing in: `?next=` when it is a path on this site, else the dashboard. */
 function afterSignIn(): string {
@@ -33,13 +34,12 @@ export default function LoginPage() {
   const checkBackend = async () => {
     setCheckingBackend(true);
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch('/api/backend/auth/me', { signal: controller.signal });
-      clearTimeout(timeout);
-      setBackendReady(res.status < 500);
-    } catch {
-      setBackendReady(false);
+      // Any answer below 500 (a 401 included: not signed in yet) means the backend is up.
+      // An /auth call: a 401 here never redirects.
+      await api.request('/auth/me', { timeoutMs: 5000, responseType: 'none' });
+      setBackendReady(true);
+    } catch (err) {
+      setBackendReady(err instanceof ApiError && err.status < 500);
     } finally {
       setCheckingBackend(false);
     }

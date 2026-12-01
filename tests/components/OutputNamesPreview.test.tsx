@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import OutputNamesPreview, { NAMING_PREVIEW_DEBOUNCE_MS } from '../../src/app/rip/_components/OutputNamesPreview';
 import type { NamingPreview, StartJobRequest } from '../../src/types/disc-ripper/DiscRipper.type';
+import { ApiError, ApiNetworkError } from '../../src/service/api/apiErrors';
 
 const previewNames = vi.fn();
 vi.mock('../../src/service/disc-ripper/DiscRipperService', () => ({
@@ -99,8 +100,11 @@ describe('OutputNamesPreview', () => {
     expect(screen.queryByText(/\.mkv$/)).not.toBeInTheDocument();
   });
 
-  it('says the preview is unavailable when the ripper cannot be reached', async () => {
-    previewNames.mockRejectedValue(Object.assign(new Error('Network Error'), { isAxiosError: true, code: 'ERR_NETWORK' }));
+  it.each([
+    ['no answer at all', () => new ApiNetworkError()],
+    ['the proxy says the ripper is down (502)', () => new ApiError(502, 'Disc ripper unreachable')],
+  ])('says the preview is unavailable on %s', async (_label, error) => {
+    previewNames.mockRejectedValue(error());
     render(<OutputNamesPreview request={request('Firefly')} mediaType="show" />);
     await settle();
     expect(screen.getByText(/Preview unavailable/)).toBeInTheDocument();

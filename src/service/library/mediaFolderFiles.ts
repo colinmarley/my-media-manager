@@ -1,3 +1,4 @@
+import { api } from '@/service/api/apiClient';
 import { formatBytes } from '@/utils/format';
 
 /**
@@ -28,18 +29,12 @@ export function isSeasonFolderName(name: string): boolean {
 }
 
 export async function browseDestFolder(path: string): Promise<BrowseEntry[]> {
-  const response = await fetch('/api/backend/api/files/dest-folder/browse', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path }),
-  });
-
-  if (!response.ok) {
-    throw new Error(`Failed to browse folder (${response.status})`);
-  }
-
-  const data = await response.json();
-  return Array.isArray(data.data) ? (data.data as BrowseEntry[]) : [];
+  const data = await api.post<{ data?: unknown }>(
+    '/api/files/dest-folder/browse',
+    { path },
+    { timeoutMs: 0, errorMessage: (status) => `Failed to browse folder (${status})` },
+  );
+  return Array.isArray(data?.data) ? (data.data as BrowseEntry[]) : [];
 }
 
 export async function loadMovieFolderFiles(path: string): Promise<FolderFileEntry[]> {
