@@ -598,6 +598,8 @@ app.add_middleware(
     allow_credentials=True,  # Allow cookies and authentication headers
     allow_methods=["*"],  # Allow all HTTP methods (GET, POST, PUT, DELETE, etc.)
     allow_headers=["*"],  # Allow all headers
+    # The paged catalog lists (?limit=) report the match count in this header.
+    expose_headers=["X-Total-Count"],
 )
 
 # Binds correlation_id/session_id to contextvars for the request lifetime so every
