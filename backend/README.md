@@ -60,7 +60,8 @@ backend/
 │   ├── file_watcher_service.py       # PollingObserver for SMB/NAS paths
 │   ├── filename_parser.py            # Filename → title/year/S/E extraction
 │   ├── filesystem_manager.py         # Safe path validation, file I/O
-│   ├── ingress_queue_service.py      # In-memory ingress queue with enrichment
+│   ├── ingress_queue/                # In-memory ingress queue (one module per part, see __init__.py)
+│   ├── ingress_queue_service.py      # Old import path; re-exports services/ingress_queue
 │   ├── media_metadata_extractor.py   # Technical details of a media file
 │   └── poster_cache_service.py       # Download + serve poster images
 ├── utils/

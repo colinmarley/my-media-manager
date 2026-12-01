@@ -22,16 +22,7 @@ from services.ingress_queue.base import QueueBase
 
 
 class ProposalPathsMixin(QueueBase):
-    """Building proposed library paths for a group of items (main feature, Version N, Special Feature N, episodes)."""
-
-    # ------------------------------------------------------------------
-    # Proposed-path helpers
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _sanitize_title(title: str) -> str:
-        """Strip characters that are invalid in file/folder names."""
-        return PathBuilder.sanitize(title)
+    """Proposed library paths for a group of items: main feature, Version N, Special Feature N, episodes."""
 
     @staticmethod
     def _folder_title(best_match: Dict[str, Any]) -> str:
@@ -42,10 +33,6 @@ class ProposalPathsMixin(QueueBase):
             best_match.get("year"),
             best_match.get("imdb_id"),
         )
-
-    @staticmethod
-    def _shows_folder() -> str:
-        return settings.folder_tv_shows
 
     @staticmethod
     def _carry_episode_end(match: Dict[str, Any], parsed_info: Dict[str, Any]) -> None:

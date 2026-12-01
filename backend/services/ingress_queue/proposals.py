@@ -45,6 +45,19 @@ class ProposalsMixin(QueueBase):
 
         return None
 
+    # ------------------------------------------------------------------
+    # Stored proposals
+    # ------------------------------------------------------------------
+    #
+    # A proposal is the proposed path plus the role it implies (main feature,
+    # Version N, Special Feature N, Unknown Episode N). It depends on the other
+    # queue items matched to the same title or sitting in the same source
+    # folder, and on what already exists in the destination folder. It is
+    # recomputed when one of those queue items changes, then stored on the item
+    # and its database row, so reading the queue never touches the filesystem.
+    # Changes made on the NAS outside the queue are picked up by the next
+    # refresh, and always right before a file is organized.
+
     @classmethod
     def _proposal_title_key(cls, item: Dict[str, Any]) -> Optional[Tuple[str, Any]]:
         """Key shared by the items matched to the same title and year."""

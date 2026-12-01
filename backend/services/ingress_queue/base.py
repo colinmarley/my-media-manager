@@ -137,19 +137,6 @@ class QueueBase:
             item = self.items_by_id.get(item_id)
             return self._item_view(item) if item else None
 
-    # ------------------------------------------------------------------
-    # Stored proposals
-    # ------------------------------------------------------------------
-    #
-    # A proposal is the proposed path plus the role it implies (main feature,
-    # Version N, Special Feature N, Unknown Episode N). It depends on the other
-    # queue items matched to the same title or sitting in the same source
-    # folder, and on what already exists in the destination folder. It is
-    # recomputed when one of those queue items changes, then stored on the item
-    # and its database row, so reading the queue never touches the filesystem.
-    # Changes made on the NAS outside the queue are picked up by the next
-    # refresh, and always right before a file is organized.
-
     @staticmethod
     def _source_root_for(file_path: Optional[str], ingress_path: Optional[str]) -> str:
         """Top-level folder under the ingress root that a file arrived in."""
