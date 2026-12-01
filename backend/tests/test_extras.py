@@ -59,12 +59,26 @@ def app():
     return fastapi_app
 
 
+@pytest.fixture()
+def signed_in(app):
+    """A signed-in caller: the catalog routers need one on every route, reads
+    included. Tests that check the 401 leave this out."""
+    from api.mobile_auth import require_any_auth
+
+    async def _signed_in():
+        return MagicMock()
+
+    app.dependency_overrides[require_any_auth] = _signed_in
+    yield
+    app.dependency_overrides.pop(require_any_auth, None)
+
+
 # ===========================================================================
 # GET /api/media/extras/categories
 # ===========================================================================
 
 @pytest.mark.asyncio
-async def test_list_categories_returns_taxonomy(app):
+async def test_list_categories_returns_taxonomy(app, signed_in):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         resp = await ac.get("/api/media/extras/categories")
     assert resp.status_code == 200
@@ -79,7 +93,7 @@ async def test_list_categories_returns_taxonomy(app):
 # ===========================================================================
 
 @pytest.mark.asyncio
-async def test_list_pending_extras_empty(app):
+async def test_list_pending_extras_empty(app, signed_in):
     from db.database import get_db
 
     db = _make_join_db([])
@@ -98,7 +112,7 @@ async def test_list_pending_extras_empty(app):
 
 
 @pytest.mark.asyncio
-async def test_list_pending_extras_returns_joined_rows(app):
+async def test_list_pending_extras_returns_joined_rows(app, signed_in):
     from db.database import get_db
 
     extra = _make_extra(category="trailer", confirmed=False)
@@ -144,7 +158,7 @@ async def test_update_extra_requires_session(app):
 
 
 @pytest.mark.asyncio
-async def test_update_extra_not_found(app):
+async def test_update_extra_not_found(app, signed_in):
     from db.database import get_db
     from api.auth import require_session
 
@@ -164,7 +178,7 @@ async def test_update_extra_not_found(app):
 
 
 @pytest.mark.asyncio
-async def test_update_extra_rejects_unknown_category(app):
+async def test_update_extra_rejects_unknown_category(app, signed_in):
     from db.database import get_db
     from api.auth import require_session
 
@@ -185,7 +199,7 @@ async def test_update_extra_rejects_unknown_category(app):
 
 
 @pytest.mark.asyncio
-async def test_update_extra_rejects_confirm_without_category(app):
+async def test_update_extra_rejects_confirm_without_category(app, signed_in):
     from db.database import get_db
     from api.auth import require_session
 
@@ -206,7 +220,7 @@ async def test_update_extra_rejects_confirm_without_category(app):
 
 
 @pytest.mark.asyncio
-async def test_update_extra_sets_category_and_confirms(app):
+async def test_update_extra_sets_category_and_confirms(app, signed_in):
     from db.database import get_db
     from api.auth import require_session
 

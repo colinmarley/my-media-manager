@@ -175,16 +175,6 @@ async def require_ripper_access(request: Request, db: AsyncSession = Depends(get
     return await require_any_auth(request, db)
 
 
-async def require_sign_in_once_ripper_token_set(request: Request, db: AsyncSession = Depends(get_db)):
-    """For a route that was left open on the ripper's account but that the
-    ripper does not call (POST /api/catalog/tapes): open while
-    RIPPER_SERVICE_TOKEN is unset, a web session or phone token once it is set.
-    The service token itself does not open it."""
-    if not ripper_service_token():
-        return None
-    return await require_any_auth(request, db)
-
-
 @router.post("/login", response_model=MobileLoginResponse)
 async def mobile_login(
     body: MobileLoginRequest,

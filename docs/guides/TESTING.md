@@ -235,9 +235,16 @@ import pytest
 
 @pytest.mark.integration
 async def test_list_movies_from_db(app):
-    # This test will connect to localhost:55433/media_manager_test
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        resp = await ac.get("/api/catalog/movies")
+    # This test will connect to localhost:55433/media_manager_test.
+    # Catalog routes need a sign-in; tests stand one in for require_any_auth.
+    from api.mobile_auth import require_any_auth
+
+    app.dependency_overrides[require_any_auth] = lambda: object()
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            resp = await ac.get("/api/catalog/movies")
+    finally:
+        app.dependency_overrides.pop(require_any_auth, None)
     assert resp.status_code == 200
 ```
 

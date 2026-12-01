@@ -97,7 +97,8 @@ async def _get(app, db, url="/api/catalog/stats"):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
             return await ac.get(url)
     finally:
-        app.dependency_overrides.clear()
+        # Only the database: the sign-in (tests/conftest.py) stays for the next call.
+        app.dependency_overrides.pop(get_db, None)
 
 
 def _ago(**kwargs):
