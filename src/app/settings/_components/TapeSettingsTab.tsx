@@ -1,9 +1,10 @@
 'use client';
 import React, { useEffect, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Divider, FormControl, FormLabel, MenuItem, Select, Slider, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Divider, FormControl, FormLabel, MenuItem, Select, Slider, Stack, Typography } from '@mui/material';
 import { Save as SaveIcon } from '@mui/icons-material';
 import Link from 'next/link';
 import TapeIngestService from '@/service/tape-ingest/TapeIngestService';
+import { FolderPathField } from '@/components/files/FolderPicker';
 import { refreshTapeCaptureVisible } from '@/hooks/shell/useTapeCaptureVisible';
 import { TapeIngestSettings } from '@/types/tape-ingest/TapeIngest.type';
 
@@ -51,12 +52,12 @@ export default function TapeSettingsTab() {
         <Box>
           <Typography variant="subtitle1" fontWeight={600} gutterBottom>Tape Ingest Paths</Typography>
           <Stack spacing={2}>
-            <TextField label="Ingest Folder" size="small" fullWidth value={settings?.ingress_folder ?? ''}
-              onChange={(e) => update({ ingress_folder: e.target.value })}
+            <FolderPathField label="Ingest Folder" value={settings?.ingress_folder ?? ''}
+              onChange={(path) => update({ ingress_folder: path })}
               helperText="Local folder where edited files are dropped before classification. Leave blank to always browse manually."
               placeholder="/media/ingest" />
-            <TextField label="Library folder for tapes" size="small" fullWidth value={settings?.destination_base ?? ''}
-              onChange={(e) => update({ destination_base: e.target.value })}
+            <FolderPathField label="Library folder for tapes" value={settings?.destination_base ?? ''}
+              onChange={(path) => update({ destination_base: path })}
               helperText="Root under which Movies/, TV Shows/, Home Videos/ etc. will be created."
               placeholder="/media/library" />
           </Stack>
