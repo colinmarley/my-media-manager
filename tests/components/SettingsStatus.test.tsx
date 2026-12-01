@@ -25,6 +25,7 @@ import { statusTime, type BackgroundJob } from '../../src/service/system/SystemS
 import {
   RIPPER_UNREACHABLE_MESSAGE, ripperErrorMessage, ripperIsUnreachable,
 } from '../../src/app/rip/_components/discRipperUtils';
+import { ApiError, ApiNetworkError, ApiTimeoutError } from '../../src/service/api/apiErrors';
 
 const NOW = '2026-11-30T10:00:00+00:00';
 
@@ -123,22 +124,19 @@ describe('statusTime', () => {
 
 describe('ripper errors in plain words', () => {
   it('replaces a 502 from the proxy with a sentence', () => {
-    const err = Object.assign(new Error('Request failed with status code 502'), {
-      isAxiosError: true, response: { status: 502, data: 'Disc ripper unreachable' },
-    });
+    const err = new ApiError(502, 'Disc ripper unreachable');
     expect(ripperIsUnreachable(err)).toBe(true);
     expect(ripperErrorMessage(err, 'fallback')).toBe(RIPPER_UNREACHABLE_MESSAGE);
   });
 
   it('treats no answer at all as unreachable', () => {
-    const err = Object.assign(new Error('Network Error'), { isAxiosError: true, code: 'ERR_NETWORK', request: {} });
-    expect(ripperErrorMessage(err, 'fallback')).toBe(RIPPER_UNREACHABLE_MESSAGE);
+    expect(ripperErrorMessage(new ApiNetworkError(), 'fallback')).toBe(RIPPER_UNREACHABLE_MESSAGE);
+    expect(ripperErrorMessage(new ApiTimeoutError(), 'fallback')).toBe(RIPPER_UNREACHABLE_MESSAGE);
   });
 
   it('keeps the ripper\'s own reason for other failures', () => {
-    const err = Object.assign(new Error('Request failed with status code 409'), {
-      isAxiosError: true, response: { status: 409, data: { detail: 'A rip is already running.' } },
-    });
+    const err = new ApiError(409, JSON.stringify({ detail: 'A rip is already running.' }));
     expect(ripperErrorMessage(err, 'fallback')).toBe('A rip is already running.');
+    expect(ripperErrorMessage({}, 'fallback')).toBe('fallback');
   });
 });

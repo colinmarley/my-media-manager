@@ -1,13 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ apiGet: vi.fn(), axiosGet: vi.fn() }));
+const mocks = vi.hoisted(() => ({ apiGet: vi.fn(), ripperGet: vi.fn() }));
 
 vi.mock('@/service/api/apiClient', () => ({
   api: { get: mocks.apiGet },
-}));
-
-vi.mock('axios', () => ({
-  default: { create: () => ({ get: mocks.axiosGet }) },
+  discRipperApi: { get: mocks.ripperGet },
+  DISC_RIPPER_PROXY_BASE: '/api/disc-ripper',
 }));
 
 import { findSeasonRips } from '@/service/catalog/DiscCatalogService';
@@ -15,17 +13,17 @@ import { DiscRipperService } from '@/service/disc-ripper/DiscRipperService';
 
 describe('DiscRipperService.getDiscInfo', () => {
   beforeEach(() => {
-    mocks.axiosGet.mockReset().mockResolvedValue({ data: { titles: [], error: null } });
+    mocks.ripperGet.mockReset().mockResolvedValue({ titles: [], error: null });
   });
 
   it('sends no parameter for an ordinary scan, so any ripper build answers as before', async () => {
     await DiscRipperService.getDiscInfo();
-    expect(mocks.axiosGet).toHaveBeenCalledWith('/disc/info', { params: undefined });
+    expect(mocks.ripperGet).toHaveBeenCalledWith('/disc/info', { query: undefined });
   });
 
   it('asks for a minimum title length when the short titles are wanted', async () => {
     await DiscRipperService.getDiscInfo({ minLengthSeconds: 0 });
-    expect(mocks.axiosGet).toHaveBeenCalledWith('/disc/info', { params: { min_length: 0 } });
+    expect(mocks.ripperGet).toHaveBeenCalledWith('/disc/info', { query: { min_length: 0 } });
   });
 });
 
