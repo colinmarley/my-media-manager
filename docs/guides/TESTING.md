@@ -132,6 +132,14 @@ Two suites with very different blast radii:
 |---|---|---|
 | `e2e/smoke/` | read-only: login, my library, one title's detail page, physical media, and opening then cancelling the disc edit dialog | any environment, including production — the dialog step fails the run if a `POST`/`PUT`/`PATCH`/`DELETE` leaves the browser |
 | `e2e/write/` | creates and deletes its own physical-media and catalog records, including releases (`releases.spec.ts`) | a local or throwaway stack only |
+| `e2e/write/` tagged `@flows` (`npm run test:e2e:flows`) | the Inbox, To-Do and Settings pages: queues throwaway `claude-test-*` files in the ingest folder, dismisses and restores them, changes one server setting and puts it back | a local or throwaway stack only, run on the backend's machine |
+
+The `@flows` specs write their test files into the stack's ingest folder (the first one
+`GET /api/ingress/config` reports, or `E2E_INGEST_DIR`), so they run where that folder is
+writable; elsewhere the Inbox and To-Do specs skip with the reason. Queue rows cannot be
+deleted through the API, so cleanup dismisses them and deletes the files; the file names are
+fixed, so a re-run reuses the same rows. Set `E2E_BROWSER_CHANNEL=msedge` (or `chrome`) to use
+an installed browser instead of Playwright's download.
 
 ```bash
 # smoke suite — read-only

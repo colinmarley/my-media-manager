@@ -25,6 +25,14 @@ export default defineConfig({
     trace: 'on-first-retry',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'chromium',
+      use: {
+        ...devices['Desktop Chrome'],
+        // E2E_BROWSER_CHANNEL=msedge (or chrome) runs an installed browser instead of
+        // Playwright's own build, for a machine where `npx playwright install` was not run.
+        ...(process.env.E2E_BROWSER_CHANNEL ? { channel: process.env.E2E_BROWSER_CHANNEL } : {}),
+      },
+    },
   ],
 });

@@ -18,6 +18,7 @@
     "test:ci": "vitest run --coverage --bail=1 --reporter=default",
     "test:e2e": "playwright test",
     "test:e2e:smoke": "playwright test e2e/smoke",
+    "test:e2e:flows": "playwright test e2e/write --grep @flows --workers=1",
     "ci:verify": "npm run test:ci"
   },
   "dependencies": {

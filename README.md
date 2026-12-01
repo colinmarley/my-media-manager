@@ -171,6 +171,26 @@ Outside Docker, set the media paths in `backend/.env`
 | Release/catalog tests | `make test-releases` | Docker |
 | Lint | `npm run lint` | nothing |
 | End-to-end smoke (Playwright) | `BASE_URL=... E2E_PASSWORD=... npm run test:e2e:smoke` | a running stack |
+| End-to-end Inbox, To-Do and Settings (Playwright) | `BASE_URL=... E2E_PASSWORD=... npm run test:e2e:flows` | a local or throwaway stack (it writes) |
+
+### Inbox, To-Do and Settings end-to-end flows
+
+`npm run test:e2e:flows` runs the specs tagged `@flows` in `e2e/write/` (`inbox.spec.ts`,
+`todo.spec.ts`, `settings.spec.ts`) one at a time against a running stack. They queue a few
+throwaway `claude-test-*` files, dismiss and restore items, and change one server setting,
+putting everything back when they finish. Because the test files are written into the
+stack's ingest folder, run them on the machine that runs the backend:
+
+```bash
+BASE_URL=http://localhost:3010 E2E_PASSWORD='the-app-passphrase' npm run test:e2e:flows
+```
+
+- `E2E_INGEST_DIR` overrides the ingest folder (default: the first one the backend reports).
+  When it cannot be written from here, the Inbox and To-Do specs are skipped with the reason.
+- `E2E_BROWSER_CHANNEL=msedge` (or `chrome`) uses an installed browser instead of the one
+  `npx playwright install chromium` downloads.
+- Never point these at a shared or production instance. More in
+  [docs/guides/TESTING.md](docs/guides/TESTING.md).
 
 `make test-db` is the one command for the full backend run: it starts a
 throwaway container, sets `TEST_DATABASE_URL` and runs every backend test,
