@@ -160,7 +160,7 @@ def test_routes_pass_manual_action():
 
 
 def test_queue_passes_media_duration_to_matcher(tmp_path, monkeypatch):
-    monkeypatch.setattr("services.ingress_queue_service._get_file_duration", lambda path: 5_400_000)
+    monkeypatch.setattr("services.ingress_queue.models._get_file_duration", lambda path: 5_400_000)
     matcher = _StubMatcher({"status": "success", "found": False, "candidates": [], "best_match": None})
     service = IngressQueueService(auto_matcher_service=matcher, auto_assign_threshold=80)
     service.add_manual_file(_source_file(tmp_path))

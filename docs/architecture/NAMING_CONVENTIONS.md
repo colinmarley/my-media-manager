@@ -109,7 +109,7 @@ has to stay exactly at the end to auto-classify.
 during the *manual* Jellyfin-reorganize pass
 (`jellyfin_movie_organizer.py`/`jellyfin_show_organizer.py`), not
 automatically as part of the live ingress queue processing
-(`ingress_queue_service.py`). A file ripped without an explicit content type
+(`services/ingress_queue/matching.py`). A file ripped without an explicit content type
 still lands as a generic `Special Feature N` at ingest time and needs a
 manual reorganize pass to get properly classified. Wiring automatic
 classification into the ingress queue itself is tracked separately (see the

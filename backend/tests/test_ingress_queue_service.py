@@ -849,7 +849,7 @@ def test_processing_a_longer_copy_renumbers_the_stored_sibling_proposal(tmp_path
     _use_library(tmp_path, monkeypatch)
     durations = {'copy-one.mkv': 600_000, 'copy-two.mkv': 7_000_000}
     monkeypatch.setattr(
-        'services.ingress_queue_service._get_file_duration',
+        'services.ingress_queue.models._get_file_duration',
         lambda path: durations.get(os.path.basename(path)),
     )
     matcher = _StubMatcher({'status': 'success', 'found': True, 'candidates': [_SOME_MOVIE],
@@ -884,7 +884,7 @@ def test_processing_a_longer_copy_renumbers_the_stored_sibling_proposal(tmp_path
 
 def test_accepting_the_main_feature_turns_the_sibling_into_a_version(tmp_path, monkeypatch):
     library_root = _use_library(tmp_path, monkeypatch)
-    monkeypatch.setattr('services.ingress_queue_service._get_file_duration', lambda path: 7_000_000)
+    monkeypatch.setattr('services.ingress_queue.models._get_file_duration', lambda path: 7_000_000)
     service = IngressQueueService(assignment_orchestrator=_MovingAssignmentOrchestrator(library_root))
     main = _add_reviewed(service, tmp_path, 'Rip A', 'copy-one.mkv', 7_000_000)
     other = _add_reviewed(service, tmp_path, 'Rip B', 'copy-two.mkv', 6_900_000)
@@ -1379,7 +1379,7 @@ def test_a_second_full_length_cut_on_a_fresh_disc_is_a_version_not_a_special(tmp
     """Theatrical + extended on one disc, with no copy in the library yet: the shorter cut is within
     85% of the longest, so it is a version; the 20-minute featurette stays a special feature."""
     _use_library(tmp_path, monkeypatch)
-    monkeypatch.setattr('services.ingress_queue_service._get_file_duration', lambda path: None)
+    monkeypatch.setattr('services.ingress_queue.models._get_file_duration', lambda path: None)
     service = IngressQueueService()
     extended = _add_reviewed(service, tmp_path, 'Disc', 'title_t00.mkv', 154 * 60_000)
     theatrical = _add_reviewed(service, tmp_path, 'Disc', 'title_t01.mkv', 137 * 60_000)

@@ -75,7 +75,7 @@ def _slow(value=None):
 
 @pytest.mark.asyncio
 async def test_a_slow_match_and_probe_do_not_stall_the_loop(tmp_path, monkeypatch):
-    monkeypatch.setattr("services.ingress_queue_service._get_file_duration", _slow(5_400_000))
+    monkeypatch.setattr("services.ingress_queue.models._get_file_duration", _slow(5_400_000))
     monkeypatch.setattr(IngressQueueService, "_infer_source_media_type", staticmethod(_slow(None)))
     service = IngressQueueService(auto_matcher_service=_SlowMatcher(), auto_assign_threshold=80)
     service.add_manual_file(_source_file(tmp_path))
@@ -93,7 +93,7 @@ async def test_a_slow_match_and_probe_do_not_stall_the_loop(tmp_path, monkeypatc
 
 @pytest.mark.asyncio
 async def test_a_low_confidence_match_still_goes_to_review(tmp_path, monkeypatch):
-    monkeypatch.setattr("services.ingress_queue_service._get_file_duration", lambda path: None)
+    monkeypatch.setattr("services.ingress_queue.models._get_file_duration", lambda path: None)
     service = IngressQueueService(auto_matcher_service=_SlowMatcher({**BEST, "confidence_score": 40}),
                                   auto_assign_threshold=80)
     service.add_manual_file(_source_file(tmp_path))
@@ -108,7 +108,7 @@ async def test_a_low_confidence_match_still_goes_to_review(tmp_path, monkeypatch
 async def test_filing_probes_and_enrichment_do_not_stall_the_loop(tmp_path, monkeypatch):
     from services import assignment_orchestrator as orchestrator_module
 
-    monkeypatch.setattr("services.ingress_queue_service._get_file_duration", lambda path: None)
+    monkeypatch.setattr("services.ingress_queue.models._get_file_duration", lambda path: None)
     monkeypatch.setattr(IngressQueueService, "_prime_organization_hints_for_item", _slow(None))
     monkeypatch.setattr(IngressQueueService, "_repair_missing_source_path", _slow(None))
     monkeypatch.setattr(IngressQueueService, "_finalize_source_folder_sync", _slow(None))

@@ -39,7 +39,7 @@ DURATION_BUCKETS_SECONDS = (0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.
 # Catalog "items" the issue asks to count, in the order the gauges are exposed.
 CATALOG_ITEM_MODELS: Dict[str, Any] = {"movie": Movie, "series": Series, "disc": Disc, "tape": Tape}
 
-# services/ingress_queue_service.py owns the vocabulary; the known statuses are
+# services/ingress_queue/models.py owns the vocabulary; the known statuses are
 # always emitted, 0 included, so a PromQL query never loses a series.
 INGEST_QUEUE_STATUSES: Tuple[str, ...] = QUEUE_ALL_STATUSES
 
