@@ -11,11 +11,12 @@ import os
 import re
 import shutil
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from dataclasses import dataclass
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, update, or_, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from typing import Any
+from typing import Any, Literal
 
 from db.database import get_db
 from db.models import Movie, Series, Disc, DiscSet, DiscMediaLink, Loan, Tape, TapeMediaLink, MediaFile, ReleaseContent
@@ -412,13 +413,122 @@ def _media_file_to_dict(row: MediaFile, disc: Any = None, tape: Any = None) -> d
 
 
 # ---------------------------------------------------------------------------
+# Search, sort and paging on the list routes
+#
+# GET /movies, /series, /discs and /tapes take optional ?q, ?sort, ?limit and
+# ?offset. Every field they use (title, tape label, barcode, created_at) is a
+# column, so filtering, ordering, counting and paging all happen in SQL. With
+# none of them the route runs exactly the query it always has.
+# ---------------------------------------------------------------------------
+
+CatalogSort = Literal["title", "-title", "added", "-added"]
+TOTAL_COUNT_HEADER = "X-Total-Count"
+LIST_PAGE_MAX = 200
+# A leading article does not count for title order ("The Thing" sorts under T).
+_LEADING_ARTICLE_RE = r"^(the|an?)\s+"
+
+
+@dataclass
+class CatalogListParams:
+    q: str | None = None
+    sort: str | None = None
+    limit: int | None = None
+    offset: int | None = None
+
+    @property
+    def active(self) -> bool:
+        return any(value is not None for value in (self.q, self.sort, self.limit, self.offset))
+
+
+def catalog_list_params(
+    q: str | None = Query(
+        None, max_length=200,
+        description="Case-insensitive substring of the title (and of a tape's label); "
+                    "an exact disc barcode also matches.",
+    ),
+    sort: CatalogSort | None = Query(
+        None, description="title, -title, added or -added. Title order ignores a leading The/A/An.",
+    ),
+    limit: int | None = Query(
+        None, ge=1, le=LIST_PAGE_MAX,
+        description=f"Page size (1-{LIST_PAGE_MAX}). When given, the {TOTAL_COUNT_HEADER} header "
+                    "carries the number of matches before paging.",
+    ),
+    offset: int | None = Query(None, ge=0, description="Matches to skip."),
+) -> CatalogListParams:
+    return CatalogListParams(q=q, sort=sort, limit=limit, offset=offset)
+
+
+def _contains_pattern(text: str) -> str:
+    """ILIKE pattern for a literal substring: % and _ in the text match only themselves."""
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _catalog_filter(model, q: str | None):
+    text = (q or "").strip()
+    if not text:
+        return None
+    pattern = _contains_pattern(text)
+    clauses = [model.title.ilike(pattern, escape="\\")]
+    if model is Tape:
+        clauses.append(Tape.tape_label.ilike(pattern, escape="\\"))
+    if model is Disc:
+        clauses.append(Disc.barcode == text)
+        # As in search_discs: a multi-disc release keeps the barcode on the release.
+        clauses.append(Disc.set_id.in_(select(DiscSet.id).where(DiscSet.barcode == text)))
+    return or_(*clauses)
+
+
+def _catalog_order(model, sort: str | None) -> list:
+    descending = bool(sort and sort.startswith("-"))
+
+    def direction(column):
+        return column.desc() if descending else column.asc()
+
+    if sort in ("added", "-added"):
+        return [direction(model.created_at), direction(model.id)]
+    if sort in ("title", "-title"):
+        key = func.lower(func.regexp_replace(model.title, _LEADING_ARTICLE_RE, "", "i"))
+        return [direction(key), direction(model.title), direction(model.id)]
+    # No sort given: the route's usual title order, with the id to keep pages stable.
+    return [model.title, model.id]
+
+
+async def _catalog_rows(db: AsyncSession, model, params: CatalogListParams, response: Response) -> list:
+    if not params.active:
+        result = await db.execute(select(model).order_by(model.title))
+        return result.scalars().all()
+
+    where = _catalog_filter(model, params.q)
+    stmt = select(model)
+    if where is not None:
+        stmt = stmt.where(where)
+    stmt = stmt.order_by(*_catalog_order(model, params.sort))
+    if params.offset:
+        stmt = stmt.offset(params.offset)
+    if params.limit is not None:
+        stmt = stmt.limit(params.limit)
+        count_stmt = select(func.count()).select_from(model)
+        if where is not None:
+            count_stmt = count_stmt.where(where)
+        total = (await db.execute(count_stmt)).scalar_one()
+        response.headers[TOTAL_COUNT_HEADER] = str(total)
+    result = await db.execute(stmt)
+    return result.scalars().all()
+
+
+# ---------------------------------------------------------------------------
 # Movies
 # ---------------------------------------------------------------------------
 
 @router.get("/movies")
-async def list_movies(db: AsyncSession = Depends(get_db)) -> list[dict]:
-    result = await db.execute(select(Movie).order_by(Movie.title))
-    return [_row_to_dict(row) for row in result.scalars().all()]
+async def list_movies(
+    response: Response,
+    params: CatalogListParams = Depends(catalog_list_params),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    return [_row_to_dict(row) for row in await _catalog_rows(db, Movie, params, response)]
 
 
 @router.get("/movies/lookup")
@@ -595,9 +705,12 @@ async def delete_movie(movie_id: str, db: AsyncSession = Depends(get_db)) -> dic
 # ---------------------------------------------------------------------------
 
 @router.get("/series")
-async def list_series(db: AsyncSession = Depends(get_db)) -> list[dict]:
-    result = await db.execute(select(Series).order_by(Series.title))
-    return [_row_to_dict(row) for row in result.scalars().all()]
+async def list_series(
+    response: Response,
+    params: CatalogListParams = Depends(catalog_list_params),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    return [_row_to_dict(row) for row in await _catalog_rows(db, Series, params, response)]
 
 
 @router.get("/series/lookup")
@@ -757,31 +870,51 @@ async def delete_series(series_id: str, db: AsyncSession = Depends(get_db)) -> d
 # ---------------------------------------------------------------------------
 
 @router.get("/discs")
-async def list_discs(db: AsyncSession = Depends(get_db)) -> list[dict]:
-    result = await db.execute(select(Disc).order_by(Disc.title))
-    discs = result.scalars().all()
+async def list_discs(
+    response: Response,
+    params: CatalogListParams = Depends(catalog_list_params),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    discs = await _catalog_rows(db, Disc, params, response)
+    # A page reads the extras of its own discs only; the full list reads them
+    # all in the same four queries as before.
+    paged = params.limit is not None
+    if paged and not discs:
+        return []
+    disc_ids = [row.id for row in discs]
+    release_ids = sorted({row.set_id for row in discs if row.set_id})
 
     # Real "has this been ripped" signal — media_files.disc_id is what
     # /link-source and the manual connect-file flow actually populate;
     # discs.video_files (folded into raw_data by _row_to_dict) is not
     # written by either, so it can't be trusted for this (see
     # my-library's getFileCountFromDiscIds, which this field now backs).
-    counts_result = await db.execute(
+    counts_stmt = (
         select(MediaFile.disc_id, func.count(MediaFile.id))
         .where(MediaFile.disc_id.isnot(None))
         .group_by(MediaFile.disc_id)
     )
+    if paged:
+        counts_stmt = counts_stmt.where(MediaFile.disc_id.in_(disc_ids))
+    counts_result = await db.execute(counts_stmt)
     counts = dict(counts_result.all())
 
     # ripState: ripped / covered (its release has the files) / skipped (never
     # meant to be ripped) / unripped. linkedFileCount only knows "ripped".
+    linked_where = (
+        or_(MediaFile.disc_id.in_(disc_ids), MediaFile.release_id.in_(release_ids))
+        if paged else or_(MediaFile.disc_id.isnot(None), MediaFile.release_id.isnot(None))
+    )
     linked_files = (await db.execute(
         select(
             MediaFile.id, MediaFile.disc_id, MediaFile.release_id, MediaFile.movie_id, MediaFile.series_id,
             MediaFile.season_number, MediaFile.episode_number, MediaFile.is_available,
-        ).where(or_(MediaFile.disc_id.isnot(None), MediaFile.release_id.isnot(None)))
+        ).where(linked_where)
     )).all()
-    disc_links = (await db.execute(select(DiscMediaLink))).scalars().all()
+    links_stmt = select(DiscMediaLink)
+    if paged:
+        links_stmt = links_stmt.where(DiscMediaLink.disc_id.in_(disc_ids))
+    disc_links = (await db.execute(links_stmt)).scalars().all()
     index = release_coverage.CoverageIndex(discs=discs, disc_links=disc_links, files=linked_files)
     lent = await loan_service.open_by_item(db, "disc")
 
@@ -1107,17 +1240,26 @@ async def remove_disc_link(disc_id: str, media_type: str, media_id: str, db: Asy
 # ---------------------------------------------------------------------------
 
 @router.get("/tapes")
-async def list_tapes(db: AsyncSession = Depends(get_db)) -> list[dict]:
-    result = await db.execute(select(Tape).order_by(Tape.title))
-    tapes = result.scalars().all()
+async def list_tapes(
+    response: Response,
+    params: CatalogListParams = Depends(catalog_list_params),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    tapes = await _catalog_rows(db, Tape, params, response)
+    paged = params.limit is not None
+    if paged and not tapes:
+        return []
 
     # Same "has this been digitized" signal as list_discs above —
     # media_files.tape_id is what the ingest/connect-file flow populates.
-    counts_result = await db.execute(
+    counts_stmt = (
         select(MediaFile.tape_id, func.count(MediaFile.id))
         .where(MediaFile.tape_id.isnot(None))
         .group_by(MediaFile.tape_id)
     )
+    if paged:
+        counts_stmt = counts_stmt.where(MediaFile.tape_id.in_([row.id for row in tapes]))
+    counts_result = await db.execute(counts_stmt)
     counts = dict(counts_result.all())
     lent = await loan_service.open_by_item(db, "tape")
 

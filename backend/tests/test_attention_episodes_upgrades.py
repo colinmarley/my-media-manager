@@ -4,7 +4,7 @@ The To-Do kinds ``missing_episodes`` and ``upgrade_candidate``
 and the stored episode file flags kept fresh (episode_sync.refresh_series_files).
 
 The builder tests run anywhere. The rest need Postgres: set
-INGRESS_TRIAGE_TEST_DATABASE_URL to a throwaway ``postgres:16``.
+TEST_DATABASE_URL to a throwaway ``postgres:16``.
 """
 
 import os
@@ -18,8 +18,8 @@ from services import attention_service as svc
 from services import episode_sync
 from services.library_inventory_service import changed_series, episode_key
 
-TEST_DB_URL = os.environ.get("INGRESS_TRIAGE_TEST_DATABASE_URL")
-integration = pytest.mark.skipif(not TEST_DB_URL, reason="INGRESS_TRIAGE_TEST_DATABASE_URL not set")
+from tests.pg_test_db import SKIP_REASON, TEST_DB_URL  # noqa: E402
+integration = pytest.mark.skipif(not TEST_DB_URL, reason=SKIP_REASON)
 
 T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
 AIRED = "2001-01-01"

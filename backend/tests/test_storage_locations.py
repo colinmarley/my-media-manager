@@ -3,7 +3,7 @@ Tests for backend/api/storage_locations.py
 
 The auth/validation tests need no database. The rest are marked
 `integration` and run against a real Postgres (JSONB + GROUP BY semantics
-matter here) given by STORAGE_LOCATIONS_TEST_DATABASE_URL — skipped when
+matter here) given by TEST_DATABASE_URL — skipped when
 it isn't set. They create (and drop) the full schema in that database, so
 point it only at a throwaway database.
 """
@@ -15,7 +15,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-TEST_DB_URL = os.environ.get("STORAGE_LOCATIONS_TEST_DATABASE_URL")
+from tests.pg_test_db import SKIP_REASON, TEST_DB_URL  # noqa: E402
 
 
 @pytest.fixture()
@@ -64,7 +64,7 @@ class TestValidation:
 # Integration (real Postgres)
 # ---------------------------------------------------------------------------
 
-integration = pytest.mark.skipif(not TEST_DB_URL, reason="STORAGE_LOCATIONS_TEST_DATABASE_URL not set")
+integration = pytest.mark.skipif(not TEST_DB_URL, reason=SKIP_REASON)
 
 
 @pytest_asyncio.fixture()

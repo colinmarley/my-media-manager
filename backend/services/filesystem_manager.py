@@ -161,6 +161,17 @@ class FileSystemManager:
             if not os.path.exists(current_path):
                 raise FileOperationError(f"File does not exist: {current_path}")
             
+            # A rename stays in the same folder: a name with a path in it
+            # ("../x", "sub/x", an absolute path) would be a move.
+            if (
+                not new_name
+                or new_name in (".", "..")
+                or "/" in new_name
+                or "\\" in new_name
+                or os.path.isabs(new_name)
+            ):
+                raise FileOperationError(f"Invalid filename: {new_name!r} must be a plain name")
+
             # Get directory and create new path
             directory = os.path.dirname(current_path)
             extension = os.path.splitext(current_path)[1]
@@ -197,7 +208,11 @@ class FileSystemManager:
             
             log_file_operation('rename', current_path, True, new_path=new_path)
             return result
-            
+
+        except PathSecurityError as e:
+            # Kept as its own type so the route answers 403, not 400.
+            log_file_operation('rename', current_path, False, error=str(e))
+            raise
         except Exception as e:
             log_file_operation('rename', current_path, False, error=str(e))
             raise FileOperationError(f"Rename failed: {str(e)}")
@@ -256,8 +271,11 @@ class FileSystemManager:
                     operation_type = 'merge_partial'
                     
             else:
-                # Standard move operation
-                if os.path.exists(destination_path) and not merge_contents:
+                # Standard move operation. mergeContents only merges a folder
+                # into a folder; it never lets a move replace an existing file.
+                if os.path.exists(destination_path) and not (
+                    merge_contents and os.path.isdir(destination_path)
+                ):
                     raise FileOperationError(f"Destination already exists: {destination_path}")
                 
                 # Perform move
@@ -280,7 +298,10 @@ class FileSystemManager:
             
             log_file_operation('move', source_path, True, destination=destination_path)
             return result
-            
+
+        except PathSecurityError as e:
+            log_file_operation('move', source_path, False, error=str(e))
+            raise
         except Exception as e:
             log_file_operation('move', source_path, False, error=str(e))
             raise FileOperationError(f"Move failed: {str(e)}")
@@ -319,7 +340,10 @@ class FileSystemManager:
             
             log_file_operation('delete', file_path, True, method=delete_method)
             return result
-            
+
+        except PathSecurityError as e:
+            log_file_operation('delete', file_path, False, error=str(e))
+            raise
         except Exception as e:
             log_file_operation('delete', file_path, False, error=str(e))
             raise FileOperationError(f"Delete failed: {str(e)}")
@@ -424,6 +448,8 @@ class FileSystemManager:
                     })
             
             return sorted(items, key=lambda x: (not x.get('is_directory', False), x.get('name', '')))
-            
+
+        except PathSecurityError:
+            raise
         except Exception as e:
             raise FileOperationError(f"Directory listing failed: {str(e)}")

@@ -4,11 +4,11 @@ loose releases for discs saved without a set, release barcodes in disc
 search, disc link scope and release ids on linked files.
 
 The validation and auth tests need no database. The rest run against a real
-Postgres given by CATALOG_TEST_DATABASE_URL and are skipped without it. They
+Postgres given by TEST_DATABASE_URL and are skipped without it. They
 create and drop the full schema, so point it only at a throwaway database:
 
-  docker run -d --rm -p 127.0.0.1:5439:5432 -e POSTGRES_PASSWORD=t postgres:16
-  CATALOG_TEST_DATABASE_URL=postgresql+asyncpg://postgres:t@127.0.0.1:5439/postgres pytest tests/test_releases.py
+  docker run -d --rm -p 127.0.0.1:5439:5432 -e POSTGRES_PASSWORD=t -e POSTGRES_DB=mmm_test postgres:16
+  TEST_DATABASE_URL=postgresql+asyncpg://postgres:t@127.0.0.1:5439/mmm_test pytest tests/test_releases.py
 """
 
 import os
@@ -19,7 +19,7 @@ import pytest_asyncio
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 
-TEST_DB_URL = os.environ.get("CATALOG_TEST_DATABASE_URL")
+from tests.pg_test_db import SKIP_REASON, TEST_DB_URL  # noqa: E402
 
 
 @pytest.fixture()
@@ -174,7 +174,7 @@ class TestAuth:
 # Integration (real Postgres)
 # ---------------------------------------------------------------------------
 
-integration = pytest.mark.skipif(not TEST_DB_URL, reason="CATALOG_TEST_DATABASE_URL not set")
+integration = pytest.mark.skipif(not TEST_DB_URL, reason=SKIP_REASON)
 
 
 @pytest_asyncio.fixture()

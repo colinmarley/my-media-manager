@@ -4,7 +4,7 @@ and the routes in api/episodes.py.
 
 TMDB is never called: every client here runs on an ``httpx.MockTransport``
 serving a small fake show. The sync and route tests need Postgres (set
-INGRESS_TRIAGE_TEST_DATABASE_URL to a throwaway ``postgres:16``); the client
+TEST_DATABASE_URL to a throwaway ``postgres:16``); the client
 and helper tests run anywhere.
 """
 
@@ -20,8 +20,8 @@ from httpx import ASGITransport, AsyncClient
 from services import episode_sync
 from services.episode_sync import TmdbClient, TmdbError, covered_episodes, episode_state
 
-TEST_DB_URL = os.environ.get("INGRESS_TRIAGE_TEST_DATABASE_URL")
-integration = pytest.mark.skipif(not TEST_DB_URL, reason="INGRESS_TRIAGE_TEST_DATABASE_URL not set")
+from tests.pg_test_db import SKIP_REASON, TEST_DB_URL  # noqa: E402
+integration = pytest.mark.skipif(not TEST_DB_URL, reason=SKIP_REASON)
 
 
 # ---------------------------------------------------------------------------

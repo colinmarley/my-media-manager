@@ -163,10 +163,22 @@ Outside Docker, set the media paths in `backend/.env`
 |---|---|---|
 | Frontend unit (vitest) | `npm test` (or `make test-frontend`) | nothing |
 | Backend unit (pytest) | `cd backend && python -m pytest tests/` (or `make test-backend`) | nothing; DB-backed tests are skipped |
+| **Whole backend suite with Postgres** | `make test-db` | Docker: a throwaway `postgres:16` on 127.0.0.1:5439, removed afterwards |
 | Backend integration | `make test-integration` | Docker: throwaway Postgres on 127.0.0.1:55433, in RAM |
 | Release/catalog tests | `make test-releases` | Docker |
 | Lint | `npm run lint` | nothing |
 | End-to-end smoke (Playwright) | `BASE_URL=... E2E_PASSWORD=... npm run test:e2e:smoke` | a running stack |
+
+`make test-db` is the one command for the full backend run: it starts a
+throwaway container, sets `TEST_DATABASE_URL` and runs every backend test,
+including the ones that need a real Postgres (without the variable they are
+skipped). Without `make`, run `bash scripts/test-backend-db.sh` (set `PYTHON`
+to pick the interpreter, `TEST_PG_PORT` to pick the port). To use a database
+of your own, set `TEST_DATABASE_URL` yourself, for example
+`postgresql+asyncpg://postgres:t@127.0.0.1:5439/mmm_test`. These tests drop and
+create every table, so they refuse a database whose name lacks `test`. The
+older names `CATALOG_TEST_DATABASE_URL`, `INGRESS_TRIAGE_TEST_DATABASE_URL` and
+`STORAGE_LOCATIONS_TEST_DATABASE_URL` still work as fallbacks.
 
 The test suite cannot reach the production database: `backend/tests/conftest.py`
 points `DATABASE_URL` at the isolated test database before any app module is

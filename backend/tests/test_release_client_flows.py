@@ -13,7 +13,7 @@ keeps them working unchanged:
   behave as before and are releases.
 
 Each test names the client code it mirrors. Skipped without
-CATALOG_TEST_DATABASE_URL (see tests/test_releases.py for how to run).
+TEST_DATABASE_URL (see tests/test_releases.py for how to run).
 """
 
 import os
@@ -23,8 +23,8 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-TEST_DB_URL = os.environ.get("CATALOG_TEST_DATABASE_URL")
-pytestmark = pytest.mark.skipif(not TEST_DB_URL, reason="CATALOG_TEST_DATABASE_URL not set")
+from tests.pg_test_db import SKIP_REASON, TEST_DB_URL  # noqa: E402
+pytestmark = pytest.mark.skipif(not TEST_DB_URL, reason=SKIP_REASON)
 
 ALIEN = "tt0078748"
 ALIEN_FILE = "/lib/Alien (1979)/Alien (1979).mkv"

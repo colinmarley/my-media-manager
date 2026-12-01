@@ -5,7 +5,7 @@
 2. bulk accept/ignore of an item the auto-processor holds (`processing`) was overwritten by it;
 3. an ignored file came back as pending (or as a duplicate row after a restart) when re-detected.
 
-Postgres tests run when INGRESS_TRIAGE_TEST_DATABASE_URL is set (a throwaway database).
+Postgres tests run when TEST_DATABASE_URL is set (a throwaway database).
 """
 
 import asyncio
@@ -29,8 +29,8 @@ from services.ingress_queue_service import (
 )
 from services.ingress_triage_service import BULK_ACTION_STATUSES, BULK_ACCEPT, BULK_IGNORE, IngressTriageService
 
-TEST_DB_URL = os.environ.get("INGRESS_TRIAGE_TEST_DATABASE_URL")
-integration = pytest.mark.skipif(not TEST_DB_URL, reason="INGRESS_TRIAGE_TEST_DATABASE_URL not set")
+from tests.pg_test_db import SKIP_REASON, TEST_DB_URL  # noqa: E402
+integration = pytest.mark.skipif(not TEST_DB_URL, reason=SKIP_REASON)
 QUEUED_AT = datetime(2024, 5, 1, 12, 0, tzinfo=timezone.utc)
 
 

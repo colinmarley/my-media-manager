@@ -2,7 +2,7 @@
 
 Stopping the watcher (new-file detection) pauses automatic matching and filing of the items
 already queued; GET /queue/status and the watcher routes now say so in ``processing``. The
-Postgres tests run when INGRESS_TRIAGE_TEST_DATABASE_URL is set.
+Postgres tests run when TEST_DATABASE_URL is set.
 """
 
 import asyncio
@@ -23,8 +23,8 @@ from api.ingress_operations import (
     watcher_wanted_at_startup,
 )
 
-TEST_DB_URL = os.environ.get("INGRESS_TRIAGE_TEST_DATABASE_URL")
-integration = pytest.mark.skipif(not TEST_DB_URL, reason="INGRESS_TRIAGE_TEST_DATABASE_URL not set")
+from tests.pg_test_db import SKIP_REASON, TEST_DB_URL  # noqa: E402
+integration = pytest.mark.skipif(not TEST_DB_URL, reason=SKIP_REASON)
 
 
 class _Watcher:

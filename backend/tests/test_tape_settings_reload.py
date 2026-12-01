@@ -1,6 +1,6 @@
 """Tape ingest settings saved from the screen are what the service uses after a restart (D9).
 
-The Postgres test runs when INGRESS_TRIAGE_TEST_DATABASE_URL is set.
+The Postgres test runs when TEST_DATABASE_URL is set.
 """
 
 import json
@@ -11,8 +11,8 @@ import pytest
 from api import tape_settings
 from config.settings import settings
 
-TEST_DB_URL = os.environ.get("INGRESS_TRIAGE_TEST_DATABASE_URL")
-integration = pytest.mark.skipif(not TEST_DB_URL, reason="INGRESS_TRIAGE_TEST_DATABASE_URL not set")
+from tests.pg_test_db import SKIP_REASON, TEST_DB_URL  # noqa: E402
+integration = pytest.mark.skipif(not TEST_DB_URL, reason=SKIP_REASON)
 FIELDS = ("tape_ingest_ingress_folder", "tape_ingest_default_destination",
           "tape_ingest_ffmpeg_crf", "tape_ingest_ffmpeg_preset")
 
