@@ -4,9 +4,6 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardActionArea,
-  CardContent,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -16,24 +13,20 @@ import {
   FormControl,
   FormControlLabel,
   FormLabel,
-  InputAdornment,
   Radio,
   RadioGroup,
   Stack,
-  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import SearchIcon from '@mui/icons-material/Search';
-import MovieIcon from '@mui/icons-material/Movie';
-import TvIcon from '@mui/icons-material/Tv';
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { api } from '@/service/api/apiClient';
 import MediaAssignmentSearchService, {
   SearchResult,
 } from '@/service/library/MediaAssignmentSearchService';
+import TitleSearch from '@/components/search/TitleSearch';
 
 const searchService = MediaAssignmentSearchService;
 
@@ -60,31 +53,11 @@ export default function ReassignFilesDialog({
   onClose,
   onReassigned,
 }: Props) {
-  const [searchText, setSearchText] = useState('');
   const [mediaTypeFilter, setMediaTypeFilter] = useState<'movie' | 'series'>('movie');
   const [classification, setClassification] = useState<'main_feature' | 'special_feature' | 'alternate_version'>('main_feature');
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [selectedTarget, setSelectedTarget] = useState<SearchResult | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [searchError, setSearchError] = useState<string | null>(null);
-
-  const handleSearch = useCallback(async () => {
-    if (!searchText.trim()) return;
-    setSearchLoading(true);
-    setSearchError(null);
-    setSelectedTarget(null);
-    try {
-      const results = await searchService.combinedSearch(searchText.trim(), mediaTypeFilter);
-      setSearchResults(results);
-      if (results.length === 0) setSearchError('No results found.');
-    } catch {
-      setSearchError('Search failed. Please try again.');
-    } finally {
-      setSearchLoading(false);
-    }
-  }, [searchText, mediaTypeFilter]);
 
   const handleConfirm = async () => {
     if (!selectedTarget) return;
@@ -96,8 +69,6 @@ export default function ReassignFilesDialog({
     try {
       const resolvedTarget = await searchService.ensureCatalogEntry(selectedTarget, mediaTypeFilter);
       targetId = resolvedTarget.id;
-
-      if (!targetId) throw new Error('Could not resolve a catalog ID for the selected title.');
 
       if (!targetId) throw new Error('Could not resolve a catalog ID for the selected title.');
 
@@ -119,12 +90,9 @@ export default function ReassignFilesDialog({
 
   const handleClose = () => {
     if (saving) return;
-    setSearchText('');
-    setSearchResults([]);
     setSelectedTarget(null);
     setClassification('main_feature');
     setError(null);
-    setSearchError(null);
     onClose();
   };
 
@@ -207,115 +175,14 @@ export default function ReassignFilesDialog({
           </RadioGroup>
         </FormControl>
 
-        {/* Media type toggle */}
-        <Stack direction="row" spacing={1} sx={{ mb: 1.5 }}>
-          <Button
-            size="small"
-            variant={mediaTypeFilter === 'movie' ? 'contained' : 'outlined'}
-            startIcon={<MovieIcon />}
-            onClick={() => { setMediaTypeFilter('movie'); setSearchResults([]); setSelectedTarget(null); }}
-          >
-            Movie
-          </Button>
-          <Button
-            size="small"
-            variant={mediaTypeFilter === 'series' ? 'contained' : 'outlined'}
-            startIcon={<TvIcon />}
-            onClick={() => { setMediaTypeFilter('series'); setSearchResults([]); setSelectedTarget(null); }}
-          >
-            TV Show
-          </Button>
-        </Stack>
-
-        {/* Search */}
-        <Stack direction="row" spacing={1} sx={{ mb: 1.5 }}>
-          <TextField
-            fullWidth
-            size="small"
-            placeholder={`Search for a ${mediaTypeFilter === 'movie' ? 'movie' : 'show'}…`}
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" />
-                </InputAdornment>
-              ),
-            }}
-          />
-          <Button
-            variant="contained"
-            onClick={handleSearch}
-            disabled={searchLoading || !searchText.trim()}
-            sx={{ minWidth: 90 }}
-          >
-            {searchLoading ? <CircularProgress size={18} color="inherit" /> : 'Search'}
-          </Button>
-        </Stack>
-
-        {searchError && (
-          <Alert severity="info" sx={{ mb: 1.5 }}>
-            {searchError}
-          </Alert>
-        )}
-
-        {/* Results */}
-        {searchResults.length > 0 && (
-          <Box sx={{ maxHeight: 280, overflowY: 'auto' }}>
-            <Stack spacing={0.75}>
-              {searchResults.map((result) => {
-                const isSelected = selectedTarget?.id === result.id;
-                return (
-                  <Card
-                    key={`${result.source}-${result.id}`}
-                    variant="outlined"
-                    sx={{
-                      borderColor: isSelected ? 'primary.main' : 'divider',
-                      bgcolor: isSelected ? 'action.selected' : 'transparent',
-                      transition: 'all 0.15s',
-                    }}
-                  >
-                    <CardActionArea onClick={() => setSelectedTarget(result)}>
-                      <CardContent sx={{ py: 1, px: 1.5, '&:last-child': { pb: 1 } }}>
-                        <Stack direction="row" spacing={1} alignItems="center">
-                          <Radio
-                            checked={isSelected}
-                            size="small"
-                            disableRipple
-                            sx={{ p: 0 }}
-                          />
-                          <Box sx={{ flex: 1, minWidth: 0 }}>
-                            <Typography variant="body2" fontWeight={600} noWrap>
-                              {result.title}
-                            </Typography>
-                            <Stack direction="row" spacing={1}>
-                              <Typography variant="caption" color="text.secondary">
-                                {result.year || 'N/A'}
-                              </Typography>
-                              <Typography
-                                variant="caption"
-                                sx={{
-                                  px: 0.75,
-                                  borderRadius: 0.5,
-                                  bgcolor: result.source === 'catalog' ? 'success.dark' : 'info.dark',
-                                  color: 'white',
-                                  lineHeight: 1.6,
-                                }}
-                              >
-                                {result.source === 'catalog' ? 'In Catalog' : 'OMDB'}
-                              </Typography>
-                            </Stack>
-                          </Box>
-                        </Stack>
-                      </CardContent>
-                    </CardActionArea>
-                  </Card>
-                );
-              })}
-            </Stack>
-          </Box>
-        )}
+        <TitleSearch
+          sources={['catalog', 'omdb']}
+          mediaType={mediaTypeFilter}
+          onMediaTypeChange={setMediaTypeFilter}
+          label={mediaTypeFilter === 'movie' ? 'Search for a movie' : 'Search for a show'}
+          value={selectedTarget}
+          onChange={setSelectedTarget}
+        />
 
         {error && (
           <Alert severity="error" sx={{ mt: 2 }}>

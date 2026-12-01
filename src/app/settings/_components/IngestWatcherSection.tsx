@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Alert, Box, CircularProgress, Typography } from '@mui/material';
-import FolderBrowser from '@/components/files/FolderBrowser';
+import { FolderPickerDialog } from '@/components/files/FolderPicker';
 import IngressWatcherControlCard from '@/app/inbox/_components/ingress/IngressWatcherControlCard';
 import StatusChip from '@/components/ui/StatusChip';
 import { processingPausedLabel, watcherLabel } from '@/app/inbox/_components/ingress/IngressStatusStrip';
@@ -54,7 +54,9 @@ export default function IngestWatcherSection() {
         onProcessPending={watcherControl.handleProcessPending}
         onRefresh={status.refreshAll}
       />
-      <FolderBrowser
+      <FolderPickerDialog
+        title="Add an ingest folder"
+        selectLabel="Add This Folder"
         open={watcherControl.folderBrowserOpen}
         onClose={() => watcherControl.setFolderBrowserOpen(false)}
         onSelect={(path) => {

@@ -33,6 +33,7 @@ import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import DeleteForeverIcon from '@mui/icons-material/DeleteForever';
 import DiskReassignDialog, { DiskReassignMode } from './DiskReassignDialog';
 import { api } from '@/service/api/apiClient';
+import { browseDestFolder } from '@/service/library/mediaFolderFiles';
 import { formatBytes } from '@/utils/format';
 
 // ---------------------------------------------------------------------------
@@ -198,13 +199,8 @@ async function fetchDestFolderInfo(): Promise<DestFolderInfo> {
   return json.data;
 }
 
-async function fetchFolderChildren(path: string): Promise<FsEntry[]> {
-  const json = await api.post<{ data: FsEntry[] }>('/api/files/dest-folder/browse', { path }, {
-    timeoutMs: 0,
-    errorMessage: (status) => `Failed to browse ${path} (${status})`,
-  });
-  return json.data;
-}
+/** A folder's entries, through the library browsing shared with the title page and the reassign dialog. */
+const fetchFolderChildren = (path: string): Promise<FsEntry[]> => browseDestFolder(path);
 
 // ---------------------------------------------------------------------------
 // Sub-components

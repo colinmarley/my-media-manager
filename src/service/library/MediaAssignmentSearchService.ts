@@ -32,6 +32,46 @@ export interface SearchResult {
   data: Record<string, unknown> | OmdbSearchResponse;
 }
 
+/** Where a title search looks: the library's own catalog, OMDb or TMDB (both through the backend). */
+export type TitleSource = 'catalog' | 'omdb' | 'tmdb';
+export type TitleMediaType = 'movie' | 'series';
+
+const tmdbKeyOf = (result: SearchResult): string | null => {
+  const extIds = (result.data as Record<string, unknown>)?.externalIds as Record<string, unknown> | undefined;
+  return extIds?.tmdbId ? `tmdb-${extIds.tmdbId}` : null;
+};
+
+/** An OMDb record as a search result; an episode counts as a series. */
+export function searchResultFromOmdb(omdbData: OmdbResponseFull | Record<string, any>): SearchResult {
+  const type = omdbData.Type === 'episode' || omdbData.Type === 'series' ? 'series' : 'movie';
+  return {
+    id: omdbData.imdbID,
+    title: omdbData.Title,
+    year: omdbData.Year,
+    type,
+    poster: omdbData.Poster,
+    imdbId: omdbData.imdbID,
+    source: 'omdb',
+    data: omdbData as unknown as Record<string, unknown>,
+  };
+}
+
+interface SearchOptions {
+  /** Throw a failure instead of logging it and returning no results. */
+  rethrow?: boolean;
+}
+
+/** A source that did not answer, with the reason (the backend's message when it sent one). */
+export interface SourceFailure {
+  source: TitleSource;
+  message: string;
+}
+
+export interface TitleSearchOutcome {
+  results: SearchResult[];
+  failures: SourceFailure[];
+}
+
 export interface FolderFileStats {
   fileCount: number;
   totalFileSize: number;
@@ -43,7 +83,8 @@ class MediaAssignmentSearchService {
    */
   async searchCatalog(
     searchQuery: string,
-    mediaType: 'movie' | 'series'
+    mediaType: 'movie' | 'series',
+    { rethrow = false }: SearchOptions = {},
   ): Promise<SearchResult[]> {
     const normalizedQuery = searchQuery.trim().toLowerCase();
     if (!normalizedQuery || normalizedQuery.length < 2) {
@@ -86,6 +127,7 @@ class MediaAssignmentSearchService {
           data: item,
         }));
     } catch (error) {
+      if (rethrow) throw error;
       console.error('Catalog search failed:', error);
       return [];
     }
@@ -96,7 +138,8 @@ class MediaAssignmentSearchService {
    */
   async searchOMDB(
     searchQuery: string,
-    mediaType: 'movie' | 'series'
+    mediaType: 'movie' | 'series',
+    { rethrow = false }: SearchOptions = {},
   ): Promise<SearchResult[]> {
     const normalizedQuery = searchQuery.trim();
     if (!normalizedQuery) {
@@ -104,7 +147,8 @@ class MediaAssignmentSearchService {
     }
 
     try {
-      const results = await searchByText(normalizedQuery);
+      // Ask OMDb for the wanted type, so its ten results are all of it.
+      const results = await searchByText(normalizedQuery, mediaType);
       return results
         .filter((result) => {
           const resultType = result.Type === 'movie' ? 'movie' : 'series';
@@ -146,27 +190,70 @@ class MediaAssignmentSearchService {
         }
       }
 
+      if (rethrow) throw error;
       console.error('OMDB search failed:', error);
       return [];
     }
   }
 
   /**
-   * Combined search: catalog first, then OMDB; deduplicated by imdbId
+   * The one title search: each source in turn, the catalog's matches first; an OMDb or TMDB
+   * match the catalog already has (same IMDb or TMDB id) is left out. A source that fails is
+   * reported in `failures` with its message (the backend's, e.g. a missing OMDb key) and the
+   * others' results are still returned.
    */
-  async combinedSearch(
+  async searchDetailed(
     searchQuery: string,
-    mediaType: 'movie' | 'series'
-  ): Promise<SearchResult[]> {
-    const [catalogResults, omdbResults] = await Promise.all([
-      this.searchCatalog(searchQuery, mediaType),
-      this.searchOMDB(searchQuery, mediaType),
+    mediaType: TitleMediaType,
+    sources: TitleSource[],
+  ): Promise<TitleSearchOutcome> {
+    const failures: SourceFailure[] = [];
+    const run = async (source: TitleSource, searchSource: () => Promise<SearchResult[]>) => {
+      if (!sources.includes(source)) return [];
+      try {
+        return await searchSource();
+      } catch (error) {
+        failures.push({
+          source,
+          message: error instanceof Error && error.message ? error.message : `${source} search failed`,
+        });
+        return [];
+      }
+    };
+    const options = { rethrow: true };
+    const [catalogResults, omdbResults, tmdbResults] = await Promise.all([
+      run('catalog', () => this.searchCatalog(searchQuery, mediaType, options)),
+      run('omdb', () => this.searchOMDB(searchQuery, mediaType, options)),
+      run('tmdb', () => this.searchTMDB(searchQuery, mediaType, options)),
     ]);
 
     const catalogImdbIds = new Set(catalogResults.map((r) => r.imdbId).filter(Boolean));
-    const uniqueOmdbResults = omdbResults.filter((r) => !catalogImdbIds.has(r.imdbId));
+    const catalogTmdbIds = new Set(catalogResults.map(tmdbKeyOf).filter(Boolean));
+    const order: TitleSource[] = ['catalog', 'omdb', 'tmdb'];
+    failures.sort((a, b) => order.indexOf(a.source) - order.indexOf(b.source));
+    return {
+      results: [
+        ...catalogResults,
+        ...omdbResults.filter((r) => !catalogImdbIds.has(r.imdbId)),
+        ...tmdbResults.filter((r) => !catalogTmdbIds.has(r.id)),
+      ],
+      failures,
+    };
+  }
 
-    return [...catalogResults, ...uniqueOmdbResults];
+  /** searchDetailed's results only; a failed source just contributes none. */
+  async search(searchQuery: string, mediaType: TitleMediaType, sources: TitleSource[]): Promise<SearchResult[]> {
+    return (await this.searchDetailed(searchQuery, mediaType, sources)).results;
+  }
+
+  /** Combined search: catalog first, then OMDB; deduplicated by imdbId. */
+  async combinedSearch(searchQuery: string, mediaType: TitleMediaType): Promise<SearchResult[]> {
+    return this.search(searchQuery, mediaType, ['catalog', 'omdb']);
+  }
+
+  /** One title by its IMDb id, from OMDb (throws OMDb's own message when it has none). */
+  async lookupImdbId(imdbId: string): Promise<SearchResult> {
+    return searchResultFromOmdb(await this.getOMDBFullData(imdbId.trim()));
   }
 
   /**
@@ -174,7 +261,8 @@ class MediaAssignmentSearchService {
    */
   async searchTMDB(
     searchQuery: string,
-    mediaType: 'movie' | 'series'
+    mediaType: 'movie' | 'series',
+    { rethrow = false }: SearchOptions = {},
   ): Promise<SearchResult[]> {
     const normalizedQuery = searchQuery.trim();
     if (!normalizedQuery) return [];
@@ -210,35 +298,10 @@ class MediaAssignmentSearchService {
         };
       }).filter((r) => r.title);
     } catch (error) {
+      if (rethrow) throw error;
       console.error('TMDB search failed:', error);
       return [];
     }
-  }
-
-  /**
-   * Combined search: catalog first, then TMDB; deduplicated by tmdb id
-   */
-  async combinedSearchTmdb(
-    searchQuery: string,
-    mediaType: 'movie' | 'series'
-  ): Promise<SearchResult[]> {
-    const [catalogResults, tmdbResults] = await Promise.all([
-      this.searchCatalog(searchQuery, mediaType),
-      this.searchTMDB(searchQuery, mediaType),
-    ]);
-
-    const catalogTmdbIds = new Set(
-      catalogResults
-        .map((r) => {
-          const data = r.data as Record<string, unknown>;
-          const extIds = data?.externalIds as Record<string, unknown> | undefined;
-          return extIds?.tmdbId ? `tmdb-${extIds.tmdbId}` : null;
-        })
-        .filter(Boolean)
-    );
-
-    const uniqueTmdbResults = tmdbResults.filter((r) => !catalogTmdbIds.has(r.id));
-    return [...catalogResults, ...uniqueTmdbResults];
   }
 
   /**

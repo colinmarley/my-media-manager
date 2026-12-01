@@ -3,13 +3,11 @@
 import React, { useMemo, useState } from 'react';
 import IngressAutomationService from '@/service/ingress/IngressAutomationService';
 import type { IngressQueueItem } from '@/service/ingress/IngressAutomationService';
-import MediaAssignmentSearchService, { SearchResult } from '@/service/library/MediaAssignmentSearchService';
+import type { SearchResult } from '@/service/library/MediaAssignmentSearchService';
 import {
-  ASSIGN_RESULTS_BATCH_SIZE,
   EpisodeAssignmentMapping,
   buildDefaultEpisodeAssignments,
   buildManualAssignPayload,
-  buildOmdbImdbResult,
   filterSelectableQueueItemIds,
   isEpisodeMappingValid,
   isQueueItemAssignable,
@@ -23,7 +21,7 @@ type Params = {
 };
 
 /**
- * Manual assignment dialog: title lookup (OMDB/TMDB/IMDb id) plus per-item episode mapping.
+ * Manual assignment dialog: the picked title (the dialog's TitleSearch finds it) plus per-item episode mapping.
  */
 export default function useIngressAssignDialog({
   queueItems,
@@ -33,27 +31,15 @@ export default function useIngressAssignDialog({
 }: Params) {
   const [assignDialogOpen, setAssignDialogOpen] = useState(false);
   const [assigning, setAssigning] = useState(false);
-  const [assignSearching, setAssignSearching] = useState(false);
   const [assignTargetItemIds, setAssignTargetItemIds] = useState<string[]>([]);
   const [assignMediaType, setAssignMediaType] = useState<'movie' | 'episode'>('movie');
-  const [assignSearchQuery, setAssignSearchQuery] = useState('');
-  const [assignSearchResults, setAssignSearchResults] = useState<SearchResult[]>([]);
-  const [visibleAssignResultsCount, setVisibleAssignResultsCount] = useState(ASSIGN_RESULTS_BATCH_SIZE);
-  const [selectedAssignResult, setSelectedAssignResult] = useState<SearchResult | null>(null);
-  const [assignSearchMode, setAssignSearchMode] = useState<'title' | 'imdb_id'>('title');
-  const [assignImdbQuery, setAssignImdbQuery] = useState('');
-  const [assignSearchSource, setAssignSearchSource] = useState<'omdb' | 'tmdb'>('omdb');
+  const [selectedAssignResult, setSelectedAssignResultState] = useState<SearchResult | null>(null);
   const [organizeAfterAssign, setOrganizeAfterAssign] = useState(false);
   const [episodeMapByItemId, setEpisodeMapByItemId] = useState<Record<string, EpisodeAssignmentMapping>>({});
 
   const assignTargets = useMemo(
     () => queueItems.filter((item) => assignTargetItemIds.includes(item.id)),
     [queueItems, assignTargetItemIds]
-  );
-
-  const visibleAssignSearchResults = useMemo(
-    () => assignSearchResults.slice(0, visibleAssignResultsCount),
-    [assignSearchResults, visibleAssignResultsCount]
   );
 
   const openAssignDialog = (itemIds: string[]) => {
@@ -73,10 +59,7 @@ export default function useIngressAssignDialog({
     setAssignTargetItemIds(assignableItemIds);
     setAssignMediaType(shouldUseEpisode ? 'episode' : 'movie');
     setEpisodeMapByItemId(defaultEpisodeMap);
-    setAssignSearchQuery('');
-    setAssignSearchResults([]);
-    setVisibleAssignResultsCount(ASSIGN_RESULTS_BATCH_SIZE);
-    setSelectedAssignResult(null);
+    setSelectedAssignResultState(null);
     setOrganizeAfterAssign(false);
     setAssignDialogOpen(true);
   };
@@ -87,93 +70,30 @@ export default function useIngressAssignDialog({
     }
 
     setAssignDialogOpen(false);
-    setAssignSearchMode('title');
-    setAssignImdbQuery('');
-    setAssignSearchSource('omdb');
   };
 
-  const handleAssignImdbSearch = async () => {
-    const trimmed = assignImdbQuery.trim();
-    if (!trimmed) return;
+  /** A pick; an IMDb id that names an episode also fills in its season and episode for every file. */
+  const setSelectedAssignResult = (result: SearchResult | null) => {
+    setSelectedAssignResultState(result);
+    const omdbData = result?.source === 'omdb' ? (result.data as Record<string, unknown>) : null;
+    if (omdbData?.Type !== 'episode') return;
 
-    setAssignSearching(true);
-    setSelectedAssignResult(null);
-    try {
-      const omdbData = await MediaAssignmentSearchService.getOMDBFullData(trimmed);
-      const isEpisode = omdbData.Type === 'episode';
-      const result = buildOmdbImdbResult(omdbData);
-      setAssignSearchResults([result]);
-      setSelectedAssignResult(result);
-      setVisibleAssignResultsCount(ASSIGN_RESULTS_BATCH_SIZE);
-
-      if (isEpisode) {
-        const season = omdbData.Season ? parseInt(omdbData.Season, 10) : undefined;
-        const episode = omdbData.Episode ? parseInt(omdbData.Episode, 10) : undefined;
-        const validSeason = Number.isFinite(season) ? season : undefined;
-        const validEpisode = Number.isFinite(episode) ? episode : undefined;
-        setAssignMediaType('episode');
-        setEpisodeMapByItemId((prev) => {
-          const next = { ...prev };
-          for (const itemId of assignTargetItemIds) {
-            next[itemId] = {
-              season: validSeason,
-              episode: validEpisode,
-              unknown: validSeason === undefined || validEpisode === undefined,
-            };
-          }
-          return next;
-        });
+    const season = omdbData.Season ? parseInt(String(omdbData.Season), 10) : undefined;
+    const episode = omdbData.Episode ? parseInt(String(omdbData.Episode), 10) : undefined;
+    const validSeason = Number.isFinite(season) ? season : undefined;
+    const validEpisode = Number.isFinite(episode) ? episode : undefined;
+    setAssignMediaType('episode');
+    setEpisodeMapByItemId((prev) => {
+      const next = { ...prev };
+      for (const itemId of assignTargetItemIds) {
+        next[itemId] = {
+          season: validSeason,
+          episode: validEpisode,
+          unknown: validSeason === undefined || validEpisode === undefined,
+        };
       }
-    } catch (searchError) {
-      setError(searchError instanceof Error ? searchError.message : 'IMDb ID lookup failed');
-      setAssignSearchResults([]);
-    } finally {
-      setAssignSearching(false);
-    }
-  };
-
-  const handleAssignSearch = async () => {
-    if (!assignSearchQuery.trim()) {
-      setAssignSearchResults([]);
-      return;
-    }
-
-    setAssignSearching(true);
-    try {
-      const mediaType = assignMediaType === 'movie' ? 'movie' : 'series';
-      const results = assignSearchSource === 'tmdb'
-        ? await MediaAssignmentSearchService.combinedSearchTmdb(assignSearchQuery.trim(), mediaType)
-        : await MediaAssignmentSearchService.combinedSearch(assignSearchQuery.trim(), mediaType);
-      setAssignSearchResults(results);
-      setVisibleAssignResultsCount(ASSIGN_RESULTS_BATCH_SIZE);
-    } catch (searchError) {
-      setError(searchError instanceof Error ? searchError.message : 'Failed to search titles');
-    } finally {
-      setAssignSearching(false);
-    }
-  };
-
-  const handleAssignSearchModeChange = (mode: 'title' | 'imdb_id') => {
-    setAssignSearchMode(mode);
-    setAssignSearchResults([]);
-    setSelectedAssignResult(null);
-    setAssignSearchQuery('');
-    setAssignImdbQuery('');
-  };
-
-  const handleAssignSearchSourceChange = (source: 'omdb' | 'tmdb') => {
-    setAssignSearchSource(source);
-    setAssignSearchResults([]);
-    setSelectedAssignResult(null);
-  };
-
-  const handleAssignResultsScroll = (event: React.UIEvent<HTMLUListElement>) => {
-    const listbox = event.currentTarget;
-    const isNearBottom = listbox.scrollTop + listbox.clientHeight >= listbox.scrollHeight - 8;
-
-    if (isNearBottom && visibleAssignResultsCount < assignSearchResults.length) {
-      setVisibleAssignResultsCount((prev) => prev + ASSIGN_RESULTS_BATCH_SIZE);
-    }
+      return next;
+    });
   };
 
   const updateEpisodeMapping = (itemId: string, mapping: EpisodeAssignmentMapping) => {
@@ -229,24 +149,11 @@ export default function useIngressAssignDialog({
   return {
     assignDialogOpen,
     assigning,
-    assignSearching,
     assignTargetItemIds,
     assignMediaType,
     setAssignMediaType,
-    assignSearchQuery,
-    setAssignSearchQuery,
-    assignSearchResults,
-    visibleAssignSearchResults,
     selectedAssignResult,
     setSelectedAssignResult,
-    assignSearchMode,
-    setAssignSearchMode,
-    handleAssignSearchModeChange,
-    assignImdbQuery,
-    setAssignImdbQuery,
-    assignSearchSource,
-    setAssignSearchSource,
-    handleAssignSearchSourceChange,
     organizeAfterAssign,
     setOrganizeAfterAssign,
     episodeMapByItemId,
@@ -254,9 +161,6 @@ export default function useIngressAssignDialog({
     assignTargets,
     openAssignDialog,
     closeAssignDialog,
-    handleAssignImdbSearch,
-    handleAssignSearch,
-    handleAssignResultsScroll,
     updateEpisodeMapping,
     handleManualAssign,
   };

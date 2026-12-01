@@ -338,7 +338,7 @@ describe('the Jev answer and its confidence floor (#36)', () => {
  * here, read its rule out of the file it lives in: a change on one side fails on the other.
  */
 const BACKEND = {
-  queue: path.join(process.cwd(), 'backend/services/ingress_queue_service.py'),
+  queue: path.join(process.cwd(), 'backend/services/ingress_queue/models.py'),
   triage: path.join(process.cwd(), 'backend/services/ingress_triage_service.py'),
 };
 

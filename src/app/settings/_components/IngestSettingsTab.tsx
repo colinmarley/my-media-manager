@@ -23,6 +23,7 @@ import {
 } from '@mui/material';
 import { Save, RestartAlt } from '@mui/icons-material';
 import IngressAutomationService, { IngressConfig } from '@/service/ingress/IngressAutomationService';
+import { FolderPathField } from '@/components/files/FolderPicker';
 
 const METADATA_SOURCE_OPTIONS: { value: IngressConfig['defaultMetadataSource']; label: string; description: string }[] = [
   { value: 'library_then_omdb', label: 'Library first, then OMDB', description: 'Match against your existing library before querying OMDB. Recommended.' },
@@ -169,11 +170,11 @@ export default function IngestSettingsTab() {
               />
             </Box>
             <Box>
-              <TextField
+              <FolderPathField
                 label="Library folder"
-                fullWidth
+                size="medium"
                 value={draft.jellyfinDestBase ?? ''}
-                onChange={(e) => setField('jellyfinDestBase', e.target.value)}
+                onChange={(path) => setField('jellyfinDestBase', path)}
                 helperText="Root path where movies and shows are organized into Jellyfin‑compliant folder structures."
                 placeholder="/media/library"
               />

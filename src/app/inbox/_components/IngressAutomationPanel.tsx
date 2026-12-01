@@ -144,20 +144,9 @@ const IngressAutomationPanel: React.FC = () => {
       <IngressManualAssignDialog
         open={assignDialog.assignDialogOpen}
         assigning={assignDialog.assigning}
-        assignSearching={assignDialog.assignSearching}
         assignTargetCount={assignDialog.assignTargetItemIds.length}
         assignMediaType={assignDialog.assignMediaType}
         onAssignMediaTypeChange={assignDialog.setAssignMediaType}
-        assignSearchMode={assignDialog.assignSearchMode}
-        onAssignSearchModeChange={assignDialog.handleAssignSearchModeChange}
-        assignSearchSource={assignDialog.assignSearchSource}
-        onAssignSearchSourceChange={assignDialog.handleAssignSearchSourceChange}
-        assignSearchQuery={assignDialog.assignSearchQuery}
-        onAssignSearchQueryChange={assignDialog.setAssignSearchQuery}
-        assignImdbQuery={assignDialog.assignImdbQuery}
-        onAssignImdbQueryChange={assignDialog.setAssignImdbQuery}
-        assignSearchResults={assignDialog.assignSearchResults}
-        visibleAssignSearchResults={assignDialog.visibleAssignSearchResults}
         selectedAssignResult={assignDialog.selectedAssignResult}
         onSelectAssignResult={assignDialog.setSelectedAssignResult}
         assignTargets={assignDialog.assignTargets}
@@ -165,9 +154,6 @@ const IngressAutomationPanel: React.FC = () => {
         onEpisodeMappingChange={assignDialog.updateEpisodeMapping}
         organizeAfterAssign={assignDialog.organizeAfterAssign}
         onOrganizeAfterAssignChange={assignDialog.setOrganizeAfterAssign}
-        onSearch={assignDialog.handleAssignSearch}
-        onImdbSearch={assignDialog.handleAssignImdbSearch}
-        onResultsScroll={assignDialog.handleAssignResultsScroll}
         onClose={assignDialog.closeAssignDialog}
         onAssign={assignDialog.handleManualAssign}
       />

@@ -59,14 +59,6 @@ const TapeIngestService = {
     return api.get<string[]>(`${BASE}/scan-roots`);
   },
 
-  async listDirectories(path: string): Promise<Array<{ name: string; path: string }>> {
-    const data = await api.post<{ success: boolean; data: Array<{ name: string; path: string; isDirectory: boolean }> }>(
-      '/api/files/browse',
-      { path }
-    );
-    return (data.data ?? []).filter((e) => e.isDirectory);
-  },
-
   async scan(sourcePath: string): Promise<TapeIngestItem[]> {
     const data = await api.post<Record<string, unknown>[]>(`${BASE}/scan`, {
       source_path: sourcePath,

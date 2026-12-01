@@ -2,6 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 
+// The component calls searchDetailed; it answers with whatever `search` is set to, and no failures.
+const searchService = vi.hoisted(() => {
+  const service = { search: vi.fn(), lookupImdbId: vi.fn(), searchDetailed: vi.fn() };
+  service.searchDetailed.mockImplementation(async (...args: unknown[]) => ({
+    results: await service.search(...args),
+    failures: [],
+  }));
+  return service;
+});
+vi.mock('@/service/library/MediaAssignmentSearchService', () => ({ default: searchService }));
+
 import IngressManualAssignDialog from '@/app/inbox/_components/ingress/IngressManualAssignDialog';
 import type { IngressQueueItem } from '@/service/ingress/IngressAutomationService';
 import type { SearchResult } from '@/service/library/MediaAssignmentSearchService';
@@ -33,20 +44,9 @@ const renderDialog = (overrides: Record<string, unknown> = {}) => {
   const props = {
     open: true,
     assigning: false,
-    assignSearching: false,
     assignTargetCount: 1,
     assignMediaType: 'movie' as const,
     onAssignMediaTypeChange: vi.fn(),
-    assignSearchMode: 'title' as const,
-    onAssignSearchModeChange: vi.fn(),
-    assignSearchSource: 'omdb' as const,
-    onAssignSearchSourceChange: vi.fn(),
-    assignSearchQuery: 'breaking',
-    onAssignSearchQueryChange: vi.fn(),
-    assignImdbQuery: '',
-    onAssignImdbQueryChange: vi.fn(),
-    assignSearchResults: [result] as SearchResult[],
-    visibleAssignSearchResults: [result] as SearchResult[],
     selectedAssignResult: null as SearchResult | null,
     onSelectAssignResult: vi.fn(),
     assignTargets: [target] as IngressQueueItem[],
@@ -54,9 +54,6 @@ const renderDialog = (overrides: Record<string, unknown> = {}) => {
     onEpisodeMappingChange: vi.fn(),
     organizeAfterAssign: true,
     onOrganizeAfterAssignChange: vi.fn(),
-    onSearch: vi.fn(),
-    onImdbSearch: vi.fn(),
-    onResultsScroll: vi.fn(),
     onClose: vi.fn(),
     onAssign: vi.fn(),
     ...overrides,
@@ -97,43 +94,37 @@ describe('IngressManualAssignDialog', () => {
     expect(props.onAssign).toHaveBeenCalled();
   });
 
-  it('shows the IMDb lookup field when searching by id', () => {
-    const props = renderDialog({ assignSearchMode: 'imdb_id' });
+  const chooseSelect = (label: string, option: string) => {
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: label }));
+    fireEvent.click(screen.getByRole('option', { name: option }));
+  };
 
-    expect(screen.getByLabelText('IMDb ID')).toBeInTheDocument();
-    expect(screen.queryByLabelText(/search movie/i)).not.toBeInTheDocument();
+  it('looks an IMDb id up when searching by id, and picks the one result', async () => {
+    searchService.lookupImdbId.mockResolvedValue(result);
+    const props = renderDialog();
+
+    chooseSelect('Search by', 'IMDb ID');
     expect(screen.getByRole('button', { name: 'Lookup' })).toBeDisabled();
-
     fireEvent.change(screen.getByLabelText('IMDb ID'), { target: { value: 'tt0903747' } });
-    expect(props.onAssignImdbQueryChange).toHaveBeenCalledWith('tt0903747');
-  });
-
-  it('looks the IMDb id up on Enter once one has been typed', () => {
-    const props = renderDialog({ assignSearchMode: 'imdb_id', assignImdbQuery: 'tt0903747' });
-
-    expect(screen.getByRole('button', { name: 'Lookup' })).toBeEnabled();
-
     fireEvent.keyDown(screen.getByLabelText('IMDb ID'), { key: 'Enter' });
-    expect(props.onImdbSearch).toHaveBeenCalledTimes(1);
+
+    expect(await screen.findByRole('option', { name: /Breaking Bad/ })).toBeInTheDocument();
+    expect(searchService.lookupImdbId).toHaveBeenCalledWith('tt0903747');
+    expect(props.onSelectAssignResult).toHaveBeenLastCalledWith(result);
   });
 
-  it('searches by title from the selected source', () => {
-    const props = renderDialog({ assignSearchQuery: '' });
+  it('searches the catalog plus the chosen source, for the assignment type', async () => {
+    searchService.search.mockResolvedValue([result]);
+    const props = renderDialog({ assignMediaType: 'episode' });
 
-    expect(screen.getByLabelText(/search movie/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+    chooseSelect('Source', 'TMDB');
+    fireEvent.change(screen.getByLabelText('Search series'), { target: { value: 'breaking' } });
+    fireEvent.keyDown(screen.getByLabelText('Search series'), { key: 'Enter' });
 
-    fireEvent.change(screen.getByLabelText(/search movie/i), { target: { value: 'breaking' } });
-    expect(props.onAssignSearchQueryChange).toHaveBeenCalledWith('breaking');
-  });
-
-  it('runs the title search on Enter once a query has been typed', () => {
-    const props = renderDialog({ assignSearchQuery: 'breaking' });
-
-    expect(screen.getByRole('button', { name: 'Search' })).toBeEnabled();
-
-    fireEvent.keyDown(screen.getByLabelText(/search movie/i), { key: 'Enter' });
-    expect(props.onSearch).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByRole('option', { name: /Breaking Bad/ }));
+    expect(searchService.search).toHaveBeenCalledWith('breaking', 'series', ['catalog', 'tmdb']);
+    expect(props.onSelectAssignResult).toHaveBeenLastCalledWith(result);
   });
 
   it('hides the episode mapping rows for a movie assignment', () => {
@@ -200,13 +191,19 @@ describe('IngressManualAssignDialog', () => {
     });
   });
 
-  it('keeps the paging hint visible while more results exist than are rendered', () => {
-    renderDialog({
-      assignSearchResults: [result, otherResult],
-      visibleAssignSearchResults: [result],
-    });
+  it('shows results ten at a time and says how many there are', async () => {
+    searchService.search.mockResolvedValue(
+      Array.from({ length: 12 }, (_, n) => ({ ...otherResult, id: `tt${n}`, title: `Wire ${n}` })),
+    );
+    renderDialog();
 
-    expect(screen.getByText(/Showing 1 of 2 results/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Search movie'), { target: { value: 'wire' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+    expect(await screen.findByText(/Showing 10 of 12 results/)).toBeInTheDocument();
+    expect(screen.getAllByRole('option')).toHaveLength(10);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(screen.getAllByRole('option')).toHaveLength(12);
   });
 
   it('lets the operator defer organizing the files', () => {

@@ -6,8 +6,6 @@ import type {
   StoredRip, TitleDeclaration, TmdbEpisode,
 } from '@/types/disc-ripper/DiscRipper.type';
 
-export const POSTER_BASE = 'https://image.tmdb.org/t/p/w92';
-
 const STATUS_COLORS: Record<string, 'default' | 'info' | 'warning' | 'success' | 'error'> = {
   queued: 'default', ripping: 'info',
   delivering: 'info', done: 'success', failed: 'error', cancelled: 'default',
