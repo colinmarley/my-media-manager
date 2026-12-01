@@ -85,19 +85,10 @@ test.describe('To-Do', { tag: '@flows' }, () => {
     // Counts arrive with the summary; the test file makes "Needs assignment" at least 1.
     await expect(page.getByRole('tab', { name: /^Needs assignment \([1-9][\d,]*\)$/ })).toBeVisible();
     for (const [index, label] of KIND_LABELS.entries()) {
-      // Possible duplicates has its own (fixme) test below.
-      if (label === 'Possible duplicates') continue;
       await expect(tabs.nth(index)).toHaveText(new RegExp(`^${label} \\(\\d[\\d,]*\\)$`));
     }
     await expect(tabs.last()).toHaveText('Dismissed');
     await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
-  });
-
-  test('the Possible duplicates tab shows its count', async ({ page }) => {
-    test.fixme(true, 'ATTENTION_KIND_KEYS in AttentionService.ts leaves out possible_duplicate, so its count is dropped');
-    await login(page);
-    await page.goto('/todo');
-    await expect(page.getByRole('tab', { name: /^Possible duplicates \(\d[\d,]*\)$/ })).toBeVisible();
   });
 
   test('a kind tab filters the list', async ({ page }) => {
