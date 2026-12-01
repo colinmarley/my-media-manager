@@ -10,16 +10,12 @@ COPY . .
 ARG NEXT_OUTPUT=standalone
 ARG NEXT_IGNORE_LINT=false
 ARG NEXT_IGNORE_TYPE_ERRORS=false
-# Browser-side keys are inlined into the client bundle at build time.
-# (The disc ripper URL is runtime-only now: DISC_RIPPER_URL, read by the
-# server-side /api/disc-ripper proxy.)
-ARG NEXT_PUBLIC_OMDB_API_KEY=
-ARG NEXT_PUBLIC_TMDB_API_KEY=
+# No keys at build time: NEXT_PUBLIC_* values are inlined into the browser bundle, so
+# OMDb / TMDB lookups go through the backend, which holds the keys. (The disc ripper
+# URL is runtime-only too: DISC_RIPPER_URL, read by the server-side /api/disc-ripper proxy.)
 ENV NEXT_OUTPUT=$NEXT_OUTPUT
 ENV NEXT_IGNORE_LINT=$NEXT_IGNORE_LINT
 ENV NEXT_IGNORE_TYPE_ERRORS=$NEXT_IGNORE_TYPE_ERRORS
-ENV NEXT_PUBLIC_OMDB_API_KEY=$NEXT_PUBLIC_OMDB_API_KEY
-ENV NEXT_PUBLIC_TMDB_API_KEY=$NEXT_PUBLIC_TMDB_API_KEY
 RUN npm run build
 
 FROM node:22-alpine AS runner

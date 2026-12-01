@@ -41,6 +41,8 @@ from api.library_compliance import router as library_compliance_router
 from api.extras import router as extras_router
 from api.tape_ingest import router as tape_ingest_router
 from api.tape_settings import apply_saved_tape_settings, router as tape_settings_router
+from api.server_settings import router as server_settings_router
+from services import server_settings
 from api.mobile_auth import require_any_auth, router as mobile_auth_router, warn_if_ripper_routes_open
 from api.media_images import router as media_images_router
 from api.metadata_search import router as metadata_search_router
@@ -293,6 +295,13 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("Could not load the saved tape ingest settings; using settings", error=str(exc))
 
+    # Settings > Server (retention windows, check intervals, ...): before the jobs below start.
+    try:
+        async with AsyncSessionLocal() as server_settings_db:
+            await server_settings.apply_saved(server_settings_db)
+    except Exception as exc:
+        logger.warning("Could not load the saved server settings; using settings", error=str(exc))
+
     auto_matcher_service = AutoMatcherService(
         omdb_api_key=settings.omdb_api_key,
         tmdb_api_key=settings.tmdb_api_key,
@@ -368,8 +377,12 @@ async def lifespan(app: FastAPI):
     # would stay in the Inbox forever: the watcher only sees files arrive. This marks them
     # as gone and closes the ones that are already in the library, at startup and then on a
     # timer. It probes the NAS and walks the library, so it runs in the background.
+    def _sweep_interval() -> int:
+        return max(0, int(settings.ingress_missing_sweep_interval_seconds or 0))
+
     async def _close_moved_ingress_rows() -> None:
-        interval = max(0, int(settings.ingress_missing_sweep_interval_seconds or 0))
+        interval = _sweep_interval()
+        server_settings.note_sweep_started(interval)
         if interval <= 0:
             job_status.set_state(MISSING_FILES, note="Runs once at startup (the timer is off)")
         while True:
@@ -394,6 +407,12 @@ async def lifespan(app: FastAPI):
             except Exception as exc:
                 logger.warning("Checking ingress rows for missing files failed", error=str(exc))
             if interval <= 0:
+                return
+            # Read again after each run: a change in Settings > Server applies to the next wait.
+            interval = _sweep_interval()
+            if interval <= 0:
+                server_settings.note_sweep_started(0)  # turning it on again needs a restart
+                job_status.set_state(MISSING_FILES, note="The timer was turned off; it runs once at the next startup")
                 return
             await asyncio.sleep(interval)
 
@@ -625,6 +644,7 @@ app.include_router(library_compliance_router, dependencies=SIGNED_IN)
 app.include_router(extras_router)
 app.include_router(tape_ingest_router, dependencies=SIGNED_IN)
 app.include_router(tape_settings_router, dependencies=SIGNED_IN)
+app.include_router(server_settings_router)
 app.include_router(mobile_auth_router)
 app.include_router(media_images_router)
 app.include_router(metadata_search_router)
