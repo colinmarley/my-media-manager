@@ -91,11 +91,9 @@ path; `limit` is 1-50 groups and `previewSize` 0-10 items per group. An unknown 
   not, and `min_confidence` is the weakest answer in the group (`null` when nothing answered). A manual
   `classification_override` outranks the answer and is deliberately left out of the comparison, so a
   human correction never reads as a second machine opinion.
-- That makes `ai_summary` the *AI vs parser* axis the triage rows show. The classifier branch
-  (`feat/jev-ingest-decisions`) also exposes `GET /api/ingress/queue/ai-report`, which counts a
-  different axis — *AI vs what the human finally chose*, read out of the `classification_updated` /
-  `classification_override` history events — so the two sets of numbers answer different questions and
-  are not expected to match file for file.
+- That makes `ai_summary` the *AI vs parser* axis the triage rows show. It is not a measure of *AI vs
+  what the human finally chose*; that comparison is only in the `classification_updated` history events
+  (`classification_override` against `ai_label`); the report endpoint that summed it has been removed.
 
 **Response:**
 ```json

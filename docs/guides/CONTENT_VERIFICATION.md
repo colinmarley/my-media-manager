@@ -56,9 +56,11 @@ but has not been run against a served endpoint.
 
 - `POST /api/ingress/queue/content-verify` `{ "itemId": "..." }`: check one item now, in any mode. One to
   three minutes. `422 CONTENT_VERIFY_FAILED` when the file is missing or the vision model did not answer.
-- `GET /api/ingress/queue/content-verify-report`: verdict counts, each split by what happened afterwards:
-  `kept` (completed with the match that was judged), `changed` (the match is different now) and `open`. A
-  `veto` that was kept is a false alarm; a `confirm` that was changed is a miss.
+
+The report endpoint that summed verdicts against what reviewers later did has been removed. Each result is
+still stored on its queue item at `parsed_info["content_verification"]`, and every check is logged as a
+`content_verified` event (`content_verdict`, `content_suggested`) in `GET /api/ingress/history`, which
+returns the most recent 500 events at most.
 
 ## Benchmark
 

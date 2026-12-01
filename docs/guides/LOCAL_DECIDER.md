@@ -19,10 +19,12 @@ A base URL that is not `api.typesafe.ai` needs no API key. With a base URL set, 
 **Re-classify with Jev** button works in every mode, including `off`; the mode only decides whether ingest
 calls the decider by itself. Series folders are never sent (episodes are numbered from their file names).
 
-`shadow` is the recommended mode: the answers are stored on each queue item and shown in review, and
-`GET /api/ingress/queue/ai-report` counts how often they matched a manual correction. The benchmark below
-found no case where `assist` would have changed a label for the better, so turn it on only if the report
-shows otherwise on real ingests.
+`shadow` is the recommended mode: the answers are stored on each queue item and shown in review. The report
+endpoint that counted how often they matched a manual correction has been removed; each manual correction is
+still logged as a `classification_updated` event in `GET /api/ingress/history` (most recent 500 events at
+most), with the AI's label and confidence at that moment (`ai_label`, `ai_confidence`). The benchmark below found no
+case where `assist` would have changed a label for the better, so turn it on only if real ingests show
+otherwise.
 
 ## Run the decider
 

@@ -810,19 +810,6 @@ async def update_ingress_item_classification(payload: QueueClassificationUpdateR
     }
 
 
-@router.get("/queue/ai-report")
-async def get_ingress_ai_report(req: Request):
-    """How often the AI had already proposed the label a reviewer corrected to."""
-    queue_service = req.app.state.ingress_queue_service
-    report = await queue_service.get_ai_agreement_report()
-    report["mode"] = queue_service.ai_classifier.mode if queue_service.ai_classifier else "off"
-    return {
-        "success": True,
-        "data": report,
-        "timestamp": str(int(time.time())),
-    }
-
-
 @router.post("/queue/content-verify")
 async def content_verify_ingress_item(payload: QueueAIClassifyRequest, req: Request):
     """Check this item's proposed match against the file itself now, whatever the configured mode.
@@ -856,20 +843,6 @@ async def content_verify_ingress_item(payload: QueueAIClassifyRequest, req: Requ
     return {
         "success": True,
         "data": {"mode": queue_service.content_verifier.mode, "verification": result},
-        "timestamp": str(int(time.time())),
-    }
-
-
-@router.get("/queue/content-verify-report")
-async def get_content_verify_report(req: Request):
-    """Content verification verdicts so far, against what reviewers later decided."""
-    queue_service = req.app.state.ingress_queue_service
-    report = await queue_service.get_content_verify_report()
-    verifier = getattr(queue_service, "content_verifier", None)
-    report["mode"] = verifier.mode if verifier else "off"
-    return {
-        "success": True,
-        "data": report,
         "timestamp": str(int(time.time())),
     }
 

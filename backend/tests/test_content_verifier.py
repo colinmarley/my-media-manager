@@ -475,12 +475,9 @@ def _route_service(result, known=True, mode="off"):
     async def refresh(item_id):
         return result
 
-    async def report():
-        return {"verified": 1, "verdicts": {"confirm": {"total": 1, "kept": 1, "changed": 0, "open": 0}}, "cases": []}
-
     return SimpleNamespace(
         content_verifier=SimpleNamespace(mode=mode), hydrate_item=hydrate,
-        refresh_content_verification=refresh, get_content_verify_report=report,
+        refresh_content_verification=refresh,
     )
 
 
@@ -511,11 +508,3 @@ class TestRoutes:
         resp = await self._post(app)
         assert resp.status_code == 503
         assert resp.json()["detail"]["code"] == "CONTENT_VERIFY_NOT_CONFIGURED"
-
-    @pytest.mark.asyncio
-    async def test_report_carries_the_mode(self, app):
-        app.state.ingress_queue_service = _route_service(None, mode="shadow")
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            resp = await ac.get("/api/ingress/queue/content-verify-report")
-        assert resp.status_code == 200
-        assert resp.json()["data"]["mode"] == "shadow" and resp.json()["data"]["verified"] == 1
