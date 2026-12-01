@@ -124,7 +124,7 @@ Playwright drives a **live deployment**; it does not start one, because `webServ
 | Variable | What it is | Default |
 |---|---|---|
 | `BASE_URL` | the app under test | `http://localhost:3010` — the `docker-compose.yml` frontend, published on `${FRONTEND_PORT:-3010}` |
-| `E2E_PASSWORD` | the passphrase the specs sign in with | `APP_DEFAULT_PASSWORD` from `docker-compose.yml` |
+| `E2E_PASSWORD` | the passphrase the specs sign in with | none: **required**. The run stops before any spec when it is unset or empty |
 
 Two suites with very different blast radii:
 

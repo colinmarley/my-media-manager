@@ -103,6 +103,12 @@ describe('smoke run environment (issue #19 AC2)', () => {
     expect(supportSource).toMatch(/process\.env\.E2E_PASSWORD/);
   });
 
+  it('has no hard-coded fallback passphrase for E2E_PASSWORD', () => {
+    // `process.env.E2E_PASSWORD ?? '...'` / `|| '...'`: a literal fallback
+    // would publish a passphrase and sign in with it silently.
+    expect(supportSource).not.toMatch(/process\.env\.E2E_PASSWORD\s*(\?\?|\|\|)\s*['"`]/);
+  });
+
   it('navigates relative to BASE_URL instead of hard-coding a host', () => {
     expect(suiteSource).not.toMatch(/goto\(\s*['"`]https?:\/\//);
   });

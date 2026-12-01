@@ -12,9 +12,13 @@ import { defineConfig, devices } from '@playwright/test';
  * e2e/smoke/ are read-only and safe to run against any environment including
  * production. Specs in e2e/write/ create and clean up their own data — do not
  * point BASE_URL at a shared/production instance when running those.
+ *
+ * E2E_PASSWORD (the passphrase of the app at BASE_URL) is required; global
+ * setup stops the run early when it is unset.
  */
 export default defineConfig({
   testDir: './e2e',
+  globalSetup: './e2e/support/global-setup.ts',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
