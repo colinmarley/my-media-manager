@@ -92,4 +92,20 @@ describe('MediaAssignmentSearchService', () => {
     expect(tmdbOnly).toHaveLength(2);
     expect(api.get).not.toHaveBeenCalled();
   });
+
+  it('reports a failed source with its message and keeps the results of the ones that answered', async () => {
+    vi.mocked(api.get).mockResolvedValue([{ id: 'c1', title: 'Alien', releaseDate: '1979' }]);
+    vi.mocked(searchByText).mockRejectedValue(new Error('OMDb API key is not configured on the server.'));
+
+    const outcome = await MediaAssignmentSearchService.searchDetailed('alien', 'movie', ['catalog', 'omdb']);
+
+    expect(outcome.results.map((r) => r.id)).toEqual(['c1']);
+    expect(outcome.failures).toEqual([{ source: 'omdb', message: 'OMDb API key is not configured on the server.' }]);
+  });
+
+  it('reports no failures for an empty answer', async () => {
+    vi.mocked(searchByText).mockResolvedValue([] as never);
+    expect(await MediaAssignmentSearchService.searchDetailed('zzz', 'movie', ['omdb'])).toEqual({ results: [], failures: [] });
+  });
 });
+

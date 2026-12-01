@@ -2,7 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-const searchService = vi.hoisted(() => ({ search: vi.fn(), lookupImdbId: vi.fn() }));
+// The component calls searchDetailed; it answers with whatever `search` is set to, and no failures.
+const searchService = vi.hoisted(() => {
+  const service = { search: vi.fn(), lookupImdbId: vi.fn(), searchDetailed: vi.fn() };
+  service.searchDetailed.mockImplementation(async (...args: unknown[]) => ({
+    results: await service.search(...args),
+    failures: [],
+  }));
+  return service;
+});
 vi.mock('@/service/library/MediaAssignmentSearchService', () => ({ default: searchService }));
 
 import IngressManualAssignDialog from '@/app/inbox/_components/ingress/IngressManualAssignDialog';

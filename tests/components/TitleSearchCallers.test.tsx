@@ -3,7 +3,15 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-const searchService = vi.hoisted(() => ({ search: vi.fn(), lookupImdbId: vi.fn() }));
+// The component calls searchDetailed; it answers with whatever `search` is set to, and no failures.
+const searchService = vi.hoisted(() => {
+  const service = { search: vi.fn(), lookupImdbId: vi.fn(), searchDetailed: vi.fn() };
+  service.searchDetailed.mockImplementation(async (...args: unknown[]) => ({
+    results: await service.search(...args),
+    failures: [],
+  }));
+  return service;
+});
 vi.mock('@/service/library/MediaAssignmentSearchService', () => ({ default: searchService }));
 vi.mock('@/service/omdb/OmdbService', () => ({
   retrieveEpisodeData: vi.fn().mockResolvedValue({ Title: 'Pilot' }),

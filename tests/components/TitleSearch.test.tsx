@@ -2,7 +2,15 @@ import React, { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const searchService = vi.hoisted(() => ({ search: vi.fn(), lookupImdbId: vi.fn() }));
+// The component calls searchDetailed; it answers with whatever `search` is set to, and no failures.
+const searchService = vi.hoisted(() => {
+  const service = { search: vi.fn(), lookupImdbId: vi.fn(), searchDetailed: vi.fn() };
+  service.searchDetailed.mockImplementation(async (...args: unknown[]) => ({
+    results: await service.search(...args),
+    failures: [],
+  }));
+  return service;
+});
 vi.mock('@/service/library/MediaAssignmentSearchService', () => ({ default: searchService }));
 
 import TitleSearch, { type TitleSearchProps } from '@/components/search/TitleSearch';
@@ -209,5 +217,78 @@ describe('TitleSearch', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Save Alien' }));
     expect(onPick).toHaveBeenLastCalledWith(ALIEN);
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  describe('when a source fails', () => {
+    const NO_KEY = 'OMDb API key is not configured on the server.';
+
+    it('shows the reason as an error, not "No results found", when the only source fails', async () => {
+      searchService.searchDetailed.mockResolvedValueOnce({ results: [], failures: [{ source: 'omdb', message: NO_KEY }] });
+      render(<Harness sources={['omdb']} />);
+
+      typeAndSearch('alien');
+      expect(await screen.findByRole('alert')).toHaveTextContent(NO_KEY);
+      expect(screen.queryByText('No results found.')).not.toBeInTheDocument();
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+
+    it('lists the results that came back and names the source that failed, with its reason', async () => {
+      searchService.searchDetailed.mockResolvedValueOnce({ results: [ALIENS], failures: [{ source: 'omdb', message: NO_KEY }] });
+      render(<Harness />);
+
+      typeAndSearch('alien');
+      expect(await screen.findByRole('option', { name: /Aliens/ })).toBeInTheDocument();
+      const warning = screen.getByText(`OMDb search failed: ${NO_KEY}`);
+      expect(warning.closest('[aria-live="polite"]')).not.toBeNull();
+      expect(screen.queryByText('No results found.')).not.toBeInTheDocument();
+    });
+
+    it('still says "No results found" for a genuine empty answer', async () => {
+      searchService.searchDetailed.mockResolvedValueOnce({ results: [], failures: [] });
+      render(<Harness />);
+
+      typeAndSearch('zzz');
+      expect(await screen.findByText('No results found.')).toBeInTheDocument();
+      expect(screen.queryByText(/search failed/)).not.toBeInTheDocument();
+    });
+
+    it('names each source when all of several fail', async () => {
+      searchService.searchDetailed.mockResolvedValueOnce({
+        results: [],
+        failures: [{ source: 'catalog', message: 'Backend unavailable' }, { source: 'omdb', message: NO_KEY }],
+      });
+      render(<Harness />);
+
+      typeAndSearch('alien');
+      expect(await screen.findByText(`Catalog search failed: Backend unavailable OMDb search failed: ${NO_KEY}`)).toBeInTheDocument();
+    });
+
+    it('shows why an IMDb id lookup failed', async () => {
+      searchService.lookupImdbId.mockRejectedValueOnce(new Error(NO_KEY));
+      render(<Harness allowImdbId />);
+
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Search by' }));
+      fireEvent.click(screen.getByRole('option', { name: 'IMDb ID' }));
+      fireEvent.change(screen.getByRole('combobox', { name: 'IMDb ID' }), { target: { value: 'tt0078748' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Lookup' }));
+
+      expect(await screen.findByText(NO_KEY)).toBeInTheDocument();
+    });
+
+    it('gives a custom rendering the failure too, and still shows it', async () => {
+      searchService.searchDetailed.mockResolvedValueOnce({ results: [ALIENS], failures: [{ source: 'tmdb', message: 'TMDB timed out' }] });
+      const seen = vi.fn();
+      render(
+        <Harness
+          sources={['catalog', 'tmdb']}
+          renderResults={(found, ctx) => { seen(ctx.warnings, ctx.error); return <p>{found.length} posters</p>; }}
+        />,
+      );
+
+      typeAndSearch('alien');
+      expect(await screen.findByText('1 posters')).toBeInTheDocument();
+      expect(screen.getByText('TMDB search failed: TMDB timed out')).toBeInTheDocument();
+      expect(seen).toHaveBeenLastCalledWith([{ source: 'tmdb', message: 'TMDB timed out' }], null);
+    });
   });
 });

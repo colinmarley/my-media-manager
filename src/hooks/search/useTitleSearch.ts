@@ -3,12 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import MediaAssignmentSearchService, {
   type SearchResult,
+  type SourceFailure,
   type TitleMediaType,
   type TitleSource,
 } from '@/service/library/MediaAssignmentSearchService';
 
 export type TitleSearchMode = 'title' | 'imdb_id';
 export type TitleSearchStatus = 'idle' | 'loading' | 'done' | 'error';
+
+export const SOURCE_NAMES: Record<TitleSource, string> = { catalog: 'Catalog', omdb: 'OMDb', tmdb: 'TMDB' };
+
+/** "OMDb search failed: <the backend's reason>" */
+export const describeFailure = (failure: SourceFailure) =>
+  `${SOURCE_NAMES[failure.source]} search failed: ${failure.message}`;
 
 export interface UseTitleSearchOptions {
   mediaType: TitleMediaType;
@@ -22,6 +29,9 @@ export interface UseTitleSearchOptions {
 /**
  * The state behind TitleSearch: the query, the search mode (title or IMDb id), the results and
  * whether they are loading, empty or failed. A reply to an older query is dropped.
+ *
+ * When every source fails the search is in error with their reasons; when only some do, their
+ * results are kept and `warnings` says which source failed and why.
  */
 export default function useTitleSearch({ mediaType, sources, limit, debounceMs }: UseTitleSearchOptions) {
   const [query, setQueryState] = useState('');
@@ -29,6 +39,7 @@ export default function useTitleSearch({ mediaType, sources, limit, debounceMs }
   const [results, setResults] = useState<SearchResult[]>([]);
   const [status, setStatus] = useState<TitleSearchStatus>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<SourceFailure[]>([]);
   const requestId = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sourcesKey = sources.join(',');
@@ -44,6 +55,7 @@ export default function useTitleSearch({ mediaType, sources, limit, debounceMs }
     setResults([]);
     setStatus('idle');
     setError(null);
+    setWarnings([]);
   }, []);
 
   const run = useCallback(async (text: string, runMode: TitleSearchMode): Promise<SearchResult[]> => {
@@ -56,21 +68,30 @@ export default function useTitleSearch({ mediaType, sources, limit, debounceMs }
     const id = ++requestId.current;
     setStatus('loading');
     setError(null);
+    setWarnings([]);
+    const fail = (message: string) => {
+      setResults([]);
+      setStatus('error');
+      setError(message);
+      return [] as SearchResult[];
+    };
     try {
-      const found = runMode === 'imdb_id'
-        ? [await MediaAssignmentSearchService.lookupImdbId(trimmed)]
-        : await MediaAssignmentSearchService.search(trimmed, mediaType, sourcesKey.split(',').filter(Boolean) as TitleSource[]);
+      const searched = sourcesKey.split(',').filter(Boolean) as TitleSource[];
+      const { results: found, failures } = runMode === 'imdb_id'
+        ? { results: [await MediaAssignmentSearchService.lookupImdbId(trimmed)], failures: [] as SourceFailure[] }
+        : await MediaAssignmentSearchService.searchDetailed(trimmed, mediaType, searched);
+      if (id !== requestId.current) return [];
+      if (failures.length > 0 && failures.length >= searched.length) {
+        return fail(failures.length === 1 ? failures[0].message : failures.map(describeFailure).join(' '));
+      }
       const kept = limit ? found.slice(0, limit) : found;
-      if (id !== requestId.current) return kept;
       setResults(kept);
+      setWarnings(failures);
       setStatus('done');
       return kept;
     } catch (err) {
       if (id !== requestId.current) return [];
-      setResults([]);
-      setStatus('error');
-      setError(err instanceof Error && err.message ? err.message : 'Search failed. Please try again.');
-      return [];
+      return fail(err instanceof Error && err.message ? err.message : 'Search failed. Please try again.');
     }
   }, [mediaType, sourcesKey, limit, reset]);
 
@@ -104,5 +125,5 @@ export default function useTitleSearch({ mediaType, sources, limit, debounceMs }
 
   useEffect(() => clearTimer, []);
 
-  return { query, setQuery, mode, setMode, results, status, error, search, reset };
+  return { query, setQuery, mode, setMode, results, status, error, warnings, search, reset };
 }

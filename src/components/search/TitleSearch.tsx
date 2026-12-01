@@ -29,9 +29,14 @@ import CheckIcon from '@mui/icons-material/Check';
 import MovieIcon from '@mui/icons-material/Movie';
 import SearchIcon from '@mui/icons-material/Search';
 import TvIcon from '@mui/icons-material/Tv';
-import useTitleSearch, { type TitleSearchMode, type TitleSearchStatus } from '@/hooks/search/useTitleSearch';
+import useTitleSearch, {
+  describeFailure,
+  type TitleSearchMode,
+  type TitleSearchStatus,
+} from '@/hooks/search/useTitleSearch';
 import type {
   SearchResult,
+  SourceFailure,
   TitleMediaType,
   TitleSource,
 } from '@/service/library/MediaAssignmentSearchService';
@@ -51,6 +56,10 @@ export const sameResult = (a: SearchResult | null | undefined, b: SearchResult |
 export interface TitleSearchRenderContext {
   status: TitleSearchStatus;
   mode: TitleSearchMode;
+  /** Why the search failed (every source did); the component also shows it. */
+  error: string | null;
+  /** Sources that failed while others answered; the component also shows them. */
+  warnings: SourceFailure[];
   pick: (result: SearchResult) => void;
 }
 
@@ -145,20 +154,20 @@ export default function TitleSearch({
   const effectiveSources = chosenSource && !sources.includes(chosenSource) ? [...sources, chosenSource] : sources;
 
   const ts = useTitleSearch({ mediaType, sources: effectiveSources, limit, debounceMs: searchAsYouType });
-  const [activeIndex, setActiveIndex] = useState(-1);
   const [listOpen, setListOpen] = useState(true);
-  const [visibleCount, setVisibleCount] = useState(pageSize ?? Number.POSITIVE_INFINITY);
+  // The highlight and the page count belong to one set of results: a new set starts at the top
+  // with no highlight (worked out while rendering, so a click right after new results is not undone).
+  const firstPage = pageSize ?? Number.POSITIVE_INFINITY;
+  const [active, setActive] = useState({ results: ts.results, index: -1 });
+  const [paging, setPaging] = useState({ results: ts.results, count: firstPage });
+  const activeIndex = active.results === ts.results ? active.index : -1;
+  const visibleCount = paging.results === ts.results ? paging.count : firstPage;
+  const setActiveIndex = (index: number) => setActive({ results: ts.results, index });
 
   const isImdb = ts.mode === 'imdb_id';
   const typing = !!searchAsYouType && !isImdb;
   const visible = ts.results.slice(0, visibleCount);
   const showList = !renderResults && listOpen && visible.length > 0;
-
-  // A new set of results starts at the top, with no highlight.
-  useEffect(() => {
-    setActiveIndex(-1);
-    setVisibleCount(pageSize ?? Number.POSITIVE_INFINITY);
-  }, [ts.results, pageSize]);
 
   // A pick made for another type or source no longer applies (an IMDb lookup's pick stays).
   const firstRender = React.useRef(true);
@@ -196,7 +205,9 @@ export default function TitleSearch({
     ts.setQuery(text);
   };
 
-  const showMore = () => pageSize && setVisibleCount((count) => count + pageSize);
+  const showMore = () => {
+    if (pageSize) setPaging({ results: ts.results, count: visibleCount + pageSize });
+  };
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'ArrowDown' && showList) {
@@ -206,7 +217,7 @@ export default function TitleSearch({
       setActiveIndex(next);
     } else if (event.key === 'ArrowUp' && showList) {
       event.preventDefault();
-      setActiveIndex((index) => Math.max(index - 1, 0));
+      setActiveIndex(Math.max(activeIndex - 1, 0));
     } else if (event.key === 'Enter') {
       event.preventDefault();
       if (showList && activeIndex >= 0 && ts.results[activeIndex]) pick(ts.results[activeIndex]);
@@ -332,10 +343,13 @@ export default function TitleSearch({
 
       <Box aria-live="polite">
         {ts.status === 'error' && <Alert severity="error">{ts.error}</Alert>}
+        {ts.status === 'done' && ts.warnings.map((failure) => (
+          <Alert key={failure.source} severity="warning" sx={{ mb: 1 }}>{describeFailure(failure)}</Alert>
+        ))}
         {ts.status === 'done' && ts.results.length === 0 && <Alert severity="info">No results found.</Alert>}
       </Box>
 
-      {renderResults && ts.results.length > 0 && renderResults(ts.results, { status: ts.status, mode: ts.mode, pick })}
+      {renderResults && ts.results.length > 0 && renderResults(ts.results, { status: ts.status, mode: ts.mode, error: ts.error, warnings: ts.warnings, pick })}
 
       {showList && (
         <Box
