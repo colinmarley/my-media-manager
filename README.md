@@ -170,8 +170,8 @@ Outside Docker, set the media paths in `backend/.env`
 | Backend integration | `make test-integration` | Docker: throwaway Postgres on 127.0.0.1:55433, in RAM |
 | Release/catalog tests | `make test-releases` | Docker |
 | Lint | `npm run lint` | nothing |
-| End-to-end smoke (Playwright) | `BASE_URL=... E2E_PASSWORD=... npm run test:e2e:smoke` | a running stack |
-| End-to-end Inbox, To-Do and Settings (Playwright) | `BASE_URL=... E2E_PASSWORD=... npm run test:e2e:flows` | a local or throwaway stack (it writes) |
+| End-to-end smoke (Playwright) | `BASE_URL=... E2E_PASSWORD=... npm run test:e2e:smoke` | a running stack; `E2E_PASSWORD` is required |
+| End-to-end Inbox, To-Do and Settings (Playwright) | `BASE_URL=... E2E_PASSWORD=... npm run test:e2e:flows` | a local or throwaway stack (it writes); `E2E_PASSWORD` is required |
 
 ### Inbox, To-Do and Settings end-to-end flows
 
