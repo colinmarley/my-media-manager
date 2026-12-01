@@ -75,7 +75,8 @@ function SettingRow({
           <Button size="small" onClick={() => onReset(setting)} disabled={busy}>Reset to default</Button>
         )}
       </Stack>
-      <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
+      {/* The variable name has no spaces: let it break so a phone-width page does not scroll sideways. */}
+      <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1, overflowWrap: 'anywhere' }}>
         In use: {valueText(setting, setting.value)} · Server default: {valueText(setting, setting.default)} ({setting.envVar})
         {' · '}Applies: {setting.applies}
       </Typography>
