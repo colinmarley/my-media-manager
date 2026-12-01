@@ -95,7 +95,8 @@ async def _get(app, db, url="/api/catalog/stats"):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
             return await ac.get(url)
     finally:
-        app.dependency_overrides.clear()
+        # Only the database: the sign-in (tests/conftest.py) stays for the next call.
+        app.dependency_overrides.pop(get_db, None)
 
 
 # ---------------------------------------------------------------------------
@@ -118,39 +119,28 @@ def test_stats_route_registered_and_not_shadowed(app):
 
 
 def test_stats_auth_posture_matches_sibling_catalog_gets(app):
-    """The endpoint is deliberately unauthenticated ("read-only like every
-    other GET in this router"). Pin that it is no *less* protected than the
-    list endpoints it sits beside, so the stats page cannot become the one
-    way to read the catalog anonymously if the router ever gets auth."""
+    """The endpoint needs a sign-in, like every other catalog GET. Pin that
+    it is no *less* protected than the list endpoints it sits beside, so the
+    stats page cannot become the one way to read the catalog anonymously.
+    The GETs disc-ripper-service calls take require_ripper_access instead."""
     def guards(path):
         for route in app.routes:
-            if getattr(route, "path", "") == path:
+            if getattr(route, "path", "") == path and "GET" in (getattr(route, "methods", None) or set()):
                 return {d.call.__name__ for d in route.dependant.dependencies if d.call is not None}
         return None
 
     stats_guards = guards("/api/catalog/stats")
     assert stats_guards is not None
-    # The file-inventory reads (api/media_files.py) were added behind
-    # require_any_auth on purpose; they are stricter, not looser, than stats.
-    deliberately_guarded = {
-        "/api/catalog/media/{media_type}/{media_id}/detail",
-        "/api/catalog/media/{media_type}/{media_id}/files",
-            "/api/catalog/media/{media_type}/{media_id}/edit",
-        # Missing TMDB IDs (api/tmdb_backfill.py): a signed-in Settings tool.
-        "/api/catalog/tmdb-ids/preview",
-        "/api/catalog/tmdb-ids/backfill/status",
-        "/api/catalog/tmdb-ids/results",
-    }
+    assert "require_any_auth" in stats_guards
     siblings = [
         route.path for route in app.routes
         if getattr(route, "path", "").startswith("/api/catalog")
         and "GET" in (getattr(route, "methods", None) or set())
         and route.path != "/api/catalog/stats"
-        and route.path not in deliberately_guarded
     ]
     assert siblings
     for path in siblings:
-        assert guards(path) == stats_guards or "require_any_auth" not in (guards(path) or set()), path
+        assert guards(path) & {"require_any_auth", "require_ripper_access"}, path
 
 
 async def test_stats_endpoint_is_reachable_through_http(app):

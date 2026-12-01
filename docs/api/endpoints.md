@@ -55,7 +55,15 @@ response shapes at `/docs` (Swagger) and `/openapi.json`. This page only keeps t
 parts that need more explanation than a schema gives.
 
 Every `/api/*` route except sign-in needs a signed-in session cookie or a mobile bearer
-token; `/health` and `/metrics` are open.
+token, catalog reads included; `/health` and `/metrics` are open. The exceptions:
+
+- the routes disc-ripper-service calls (`GET /api/catalog/discs/search`,
+  `GET /api/catalog/discs/{id}`, `POST /api/catalog/discs`, `POST /api/catalog/link-source`,
+  `PUT /api/rips/{job_id}`) also take the ripper service token, and are open while
+  `RIPPER_SERVICE_TOKEN` is unset (see `docs/homelab-deploy.md`);
+- the poster and photo images (`GET /api/posters/...`, `GET /api/media-images/...`) are
+  still open, because image tags (and the phone app's cover thumbnails) load them
+  without a bearer header.
 
 ---
 

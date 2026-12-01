@@ -59,8 +59,8 @@ backend's rip-status proxy send it to disc-ripper-service, and the ripper sends
 it on the backend routes it calls (`GET /api/catalog/discs/search`,
 `GET`/`POST /api/catalog/discs[/{id}]`, `POST /api/catalog/link-source`,
 `PUT /api/rips/{job_id}`). It opens those routes only. Once it is set, they
-also refuse callers with neither the token nor a sign-in, and so does
-`POST /api/catalog/tapes`.
+also refuse callers with neither the token nor a sign-in. Every other catalog
+route needs a sign-in whether or not the token is set.
 
 ```bash
 openssl rand -hex 32   # put the output in this host's .env and the ripper host's .env

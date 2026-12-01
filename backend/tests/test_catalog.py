@@ -125,13 +125,27 @@ def app():
     return fastapi_app
 
 
+@pytest.fixture()
+def signed_in(app):
+    """A signed-in caller: the catalog routers need one on every route, reads
+    included. Tests that check the 401 leave this out."""
+    from api.mobile_auth import require_any_auth
+
+    async def _signed_in():
+        return MagicMock()
+
+    app.dependency_overrides[require_any_auth] = _signed_in
+    yield
+    app.dependency_overrides.pop(require_any_auth, None)
+
+
 # ===========================================================================
 # Movies
 # ===========================================================================
 
 class TestMovies:
     @pytest.mark.asyncio
-    async def test_list_movies_empty(self, app):
+    async def test_list_movies_empty(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db(rows=[])
@@ -149,7 +163,7 @@ class TestMovies:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_list_movies_returns_data(self, app):
+    async def test_list_movies_returns_data(self, app, signed_in):
         from db.database import get_db
 
         movie = _make_movie()
@@ -171,7 +185,7 @@ class TestMovies:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_get_movie_found(self, app):
+    async def test_get_movie_found(self, app, signed_in):
         from db.database import get_db
 
         movie = _make_movie()
@@ -190,7 +204,7 @@ class TestMovies:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_get_movie_not_found(self, app):
+    async def test_get_movie_not_found(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db(single=None)
@@ -207,7 +221,7 @@ class TestMovies:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_lookup_movie_no_params_returns_400(self, app):
+    async def test_lookup_movie_no_params_returns_400(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db()
@@ -224,7 +238,7 @@ class TestMovies:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_lookup_movie_by_imdb_id_found(self, app):
+    async def test_lookup_movie_by_imdb_id_found(self, app, signed_in):
         from db.database import get_db
 
         movie = _make_movie()
@@ -243,7 +257,7 @@ class TestMovies:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_lookup_movie_not_found_returns_null(self, app):
+    async def test_lookup_movie_not_found_returns_null(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db(single=None)
@@ -365,7 +379,7 @@ class TestMovies:
 
 class TestSeries:
     @pytest.mark.asyncio
-    async def test_list_series_empty(self, app):
+    async def test_list_series_empty(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db(rows=[])
@@ -383,7 +397,7 @@ class TestSeries:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_list_series_returns_data(self, app):
+    async def test_list_series_returns_data(self, app, signed_in):
         from db.database import get_db
 
         series = _make_series()
@@ -404,7 +418,7 @@ class TestSeries:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_get_series_found(self, app):
+    async def test_get_series_found(self, app, signed_in):
         from db.database import get_db
 
         series = _make_series()
@@ -423,7 +437,7 @@ class TestSeries:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_get_series_not_found(self, app):
+    async def test_get_series_not_found(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db(single=None)
@@ -440,7 +454,7 @@ class TestSeries:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_lookup_series_no_params_returns_400(self, app):
+    async def test_lookup_series_no_params_returns_400(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db()
@@ -457,7 +471,7 @@ class TestSeries:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_lookup_series_by_imdb_id_found(self, app):
+    async def test_lookup_series_by_imdb_id_found(self, app, signed_in):
         from db.database import get_db
 
         series = _make_series()
@@ -551,7 +565,7 @@ class TestSeries:
 
 class TestDiscs:
     @pytest.mark.asyncio
-    async def test_list_discs_empty(self, app):
+    async def test_list_discs_empty(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db(rows=[])
@@ -569,7 +583,7 @@ class TestDiscs:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_list_discs_returns_data(self, app):
+    async def test_list_discs_returns_data(self, app, signed_in):
         from db.database import get_db
 
         disc = _make_disc()
@@ -590,7 +604,7 @@ class TestDiscs:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_list_discs_includes_linked_file_count(self, app):
+    async def test_list_discs_includes_linked_file_count(self, app, signed_in):
         """Regression coverage for the "Has files" filter bug: the web app's
         library filter fell back to guessing 1 file per linked disc because
         discs.video_files is never actually populated by the rip-linking flow.
@@ -871,7 +885,7 @@ class TestDiscs:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_list_disc_files(self, app):
+    async def test_list_disc_files(self, app, signed_in):
         from db.database import get_db
 
         f = _make_media_file(disc_id="disc1")
@@ -899,7 +913,7 @@ class TestDiscs:
 
 class TestTapes:
     @pytest.mark.asyncio
-    async def test_list_tapes_empty(self, app):
+    async def test_list_tapes_empty(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db(rows=[])
@@ -917,7 +931,7 @@ class TestTapes:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_list_tapes_includes_linked_file_count(self, app):
+    async def test_list_tapes_includes_linked_file_count(self, app, signed_in):
         """Mirrors test_list_discs_includes_linked_file_count: list_tapes
         returns a real linkedFileCount computed from media_files.tape_id,
         the honest "has this been digitized" signal for tapes."""
@@ -953,7 +967,7 @@ class TestTapes:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_create_tape(self, app):
+    async def test_create_tape(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db(single=None)
@@ -977,7 +991,7 @@ class TestTapes:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_get_tape_found(self, app):
+    async def test_get_tape_found(self, app, signed_in):
         from db.database import get_db
 
         tape = _make_tape()
@@ -996,7 +1010,7 @@ class TestTapes:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_get_tape_not_found(self, app):
+    async def test_get_tape_not_found(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db(single=None)
@@ -1095,7 +1109,7 @@ class TestTapes:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_search_tapes_by_barcode(self, app):
+    async def test_search_tapes_by_barcode(self, app, signed_in):
         from db.database import get_db
 
         tape = _make_tape()
@@ -1114,7 +1128,7 @@ class TestTapes:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_search_tapes_by_label(self, app):
+    async def test_search_tapes_by_label(self, app, signed_in):
         from db.database import get_db
 
         tape = _make_tape()
@@ -1157,7 +1171,7 @@ class TestTapes:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_list_tape_files(self, app):
+    async def test_list_tape_files(self, app, signed_in):
         from db.database import get_db
 
         f = _make_media_file(id="file2", tape_id="tape1")
@@ -1184,7 +1198,7 @@ class TestTapes:
 
 class TestTapeSetsAndLinks:
     @pytest.mark.asyncio
-    async def test_list_tapes_in_set(self, app):
+    async def test_list_tapes_in_set(self, app, signed_in):
         from db.database import get_db
 
         tape = _make_tape(id="tape1")
@@ -1205,7 +1219,7 @@ class TestTapeSetsAndLinks:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_list_tape_links_empty(self, app):
+    async def test_list_tape_links_empty(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db(rows=[])
@@ -1311,7 +1325,7 @@ class TestTapeSetsAndLinks:
 
 class TestMediaDiscsAndTapes:
     @pytest.mark.asyncio
-    async def test_invalid_media_type_rejected(self, app):
+    async def test_invalid_media_type_rejected(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db()
@@ -1328,7 +1342,7 @@ class TestMediaDiscsAndTapes:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_returns_linked_disc_and_legacy_tape_with_storage_and_counts(self, app):
+    async def test_returns_linked_disc_and_legacy_tape_with_storage_and_counts(self, app, signed_in):
         """A disc reached via disc_media_links, and a tape reached only via
         the legacy raw_data.mediaId scalar — both should come back with
         storage location (from the dedicated columns, not raw_data) and a
@@ -1387,7 +1401,7 @@ class TestMediaDiscsAndTapes:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_no_matches_returns_empty_lists_without_count_queries(self, app):
+    async def test_no_matches_returns_empty_lists_without_count_queries(self, app, signed_in):
         from db.database import get_db
 
         empty_ids = MagicMock()
@@ -1418,7 +1432,7 @@ class TestMediaDiscsAndTapes:
 
 class TestMediaFileLinking:
     @pytest.mark.asyncio
-    async def test_search_media_files_by_name(self, app):
+    async def test_search_media_files_by_name(self, app, signed_in):
         from db.database import get_db
 
         f = _make_media_file()
@@ -1439,7 +1453,7 @@ class TestMediaFileLinking:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_search_media_files_no_filters_returns_recent(self, app):
+    async def test_search_media_files_no_filters_returns_recent(self, app, signed_in):
         """No q/unlinked filters still returns a (capped) list, not an error —
         unlike search_discs/search_tapes this endpoint has a useful default
         browse view for the 'connect a file' picker."""
@@ -1726,7 +1740,7 @@ class TestLinkSourceAndFileDto:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_disc_files_keep_the_original_nine_keys_and_gain_inventory_fields(self, app):
+    async def test_disc_files_keep_the_original_nine_keys_and_gain_inventory_fields(self, app, signed_in):
         from db.database import get_db
 
         row = _make_media_file(disc_id="disc1")

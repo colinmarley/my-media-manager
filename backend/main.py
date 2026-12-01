@@ -34,7 +34,7 @@ from api.metadata_operations import router as metadata_router
 from api.file_browser import router as file_browser_router
 from api.ingress_operations import router as ingress_router
 from api.auth import router as auth_router
-from api.catalog import router as catalog_router
+from api.catalog import router as catalog_router, ripper_router as catalog_ripper_router
 from api.releases import router as releases_router
 from api.posters import router as posters_router
 from api.library_compliance import router as library_compliance_router
@@ -630,18 +630,21 @@ app.add_middleware(CorrelationMiddleware)
 app.add_middleware(MetricsMiddleware)
 
 # Include API routers with prefixes and tags for OpenAPI documentation
-# Routers that read, move or delete files on disk require a signed-in caller
-# (web session cookie or mobile bearer token) on every route.
+# Routers given SIGNED_IN require a signed-in caller (web session cookie or
+# mobile bearer token) on every route, reads included.
 SIGNED_IN = [Depends(require_any_auth)]
 app.include_router(file_router, prefix="/api/files", tags=["File Operations"], dependencies=SIGNED_IN)
 app.include_router(file_browser_router, tags=["File Browser"], dependencies=SIGNED_IN)
 app.include_router(metadata_router, prefix="/api/metadata", tags=["Metadata Operations"], dependencies=SIGNED_IN)
 app.include_router(auth_router, prefix="/api")
-app.include_router(catalog_router)
-app.include_router(releases_router)
+app.include_router(catalog_router, dependencies=SIGNED_IN)
+# The catalog routes disc-ripper-service calls; each checks require_ripper_access
+# (the service token, or a sign-in) itself, since the ripper has no session.
+app.include_router(catalog_ripper_router)
+app.include_router(releases_router, dependencies=SIGNED_IN)
 app.include_router(posters_router)
 app.include_router(library_compliance_router, dependencies=SIGNED_IN)
-app.include_router(extras_router)
+app.include_router(extras_router, dependencies=SIGNED_IN)
 app.include_router(tape_ingest_router, dependencies=SIGNED_IN)
 app.include_router(tape_settings_router, dependencies=SIGNED_IN)
 app.include_router(server_settings_router)
@@ -651,13 +654,13 @@ app.include_router(metadata_search_router)
 app.include_router(cover_scan_router)
 app.include_router(ripper_proxy_router)
 app.include_router(rips_router)
-app.include_router(wishlist_router)
-app.include_router(storage_locations_router)
+app.include_router(wishlist_router, dependencies=SIGNED_IN)
+app.include_router(storage_locations_router, dependencies=SIGNED_IN)
 app.include_router(library_inventory_router)
 app.include_router(media_files_router)
 app.include_router(title_edit_router)
-app.include_router(loans_router)
-app.include_router(episodes_router)
+app.include_router(loans_router, dependencies=SIGNED_IN)
+app.include_router(episodes_router, dependencies=SIGNED_IN)
 app.include_router(tmdb_backfill_router)
 app.include_router(attention_router)
 app.include_router(activity_router)

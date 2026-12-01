@@ -30,6 +30,9 @@ RIPPER_ROUTES = [
 PROTECTED_ROUTES = [
     ("PUT", "/api/catalog/discs/disc-1", {"title": "X"}),
     ("DELETE", "/api/catalog/discs/disc-1", None),
+    ("GET", "/api/catalog/discs", None),
+    ("GET", "/api/catalog/discs/disc-1/files", None),
+    ("POST", "/api/catalog/tapes", []),
     ("GET", "/api/rips", None),
     ("GET", "/api/auth/me", None),
     ("GET", "/api/ripper/jobs", None),
@@ -187,11 +190,19 @@ class TestTokenSet:
 @pytest.mark.usefixtures("token_unset")
 class TestTokenUnset:
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("method,path,body,ok", RIPPER_ROUTES + [("POST", "/api/catalog/tapes", [], 422)])
+    @pytest.mark.parametrize("method,path,body,ok", RIPPER_ROUTES)
     async def test_routes_stay_open(self, app, method, path, body, ok):
         _use_db(app)
         resp = await _call(app, method, path, body)
         assert resp.status_code == ok
+
+    @pytest.mark.asyncio
+    async def test_tape_create_needs_a_sign_in(self, app):
+        _use_db(app)
+        assert (await _call(app, "POST", "/api/catalog/tapes", [])).status_code == 401
+        _use_db(app, row=MagicMock())
+        signed_in = await _call(app, "POST", "/api/catalog/tapes", [], cookies={"session_id": "s1"})
+        assert signed_in.status_code == 422
 
     @pytest.mark.asyncio
     async def test_any_bearer_is_ignored_on_open_routes(self, app):

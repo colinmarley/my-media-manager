@@ -52,7 +52,12 @@ def _fresh_sign_in_limits():
 
 _SIGNED_IN_MODULES = {
     "test_activity",
+    "test_catalog_list_paging",
+    "test_catalog_stats",
+    "test_catalog_stats_qa_probes",
+    "test_catalog_stats_qa_probes_round2",
     "test_content_verifier",
+    "test_extras_held_for_review",
     "test_file_browser_inventory",
     "test_ingest_operations",
     "test_ingress_queue_triage_api",

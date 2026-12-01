@@ -20,14 +20,19 @@ from typing import Any, Literal
 
 from db.database import get_db
 from db.models import Movie, Series, Disc, DiscSet, DiscMediaLink, Loan, Tape, TapeMediaLink, MediaFile, ReleaseContent
-from api.mobile_auth import require_any_auth, require_ripper_access, require_sign_in_once_ripper_token_set
+from api.mobile_auth import require_ripper_access
 from services.catalog_stats import RECENT_DAYS_DEFAULT, build_catalog_stats
 from config.settings import settings
 from services import loans as loan_service
 from services import deleted_records, media_file_index, release_coverage, storage_paths
 from utils.logging import logger
 
+# main.py includes this router behind a sign-in (web session or phone token).
 router = APIRouter(prefix="/api/catalog", tags=["Catalog"])
+# The few routes disc-ripper-service calls. They are not behind that sign-in:
+# the ripper has no session or phone token, only the shared service token,
+# which require_ripper_access checks on each of them.
+ripper_router = APIRouter(prefix="/api/catalog", tags=["Catalog"])
 
 
 async def _move_folder_to_ingest(folder_path: str, record_id: str, kind: str, req: Request) -> str:
@@ -596,7 +601,7 @@ def apply_movie_body(row, body: dict[str, Any]) -> None:
     row.raw_data        = body
 
 
-@router.put("/movies/{movie_id}", dependencies=[Depends(require_any_auth)])
+@router.put("/movies/{movie_id}")
 async def upsert_movie(
     movie_id: str,
     body: dict[str, Any],
@@ -631,7 +636,7 @@ async def upsert_movie(
     return _row_to_dict(row)
 
 
-@router.patch("/movies/{movie_id}/folder-path", dependencies=[Depends(require_any_auth)])
+@router.patch("/movies/{movie_id}/folder-path")
 async def patch_movie_folder_path(movie_id: str, body: dict[str, Any], db: AsyncSession = Depends(get_db)) -> dict:
     """Update only the folderPath field on a movie record (in raw_data)."""
     result = await db.execute(select(Movie).where(Movie.id == movie_id))
@@ -653,7 +658,7 @@ async def patch_movie_folder_path(movie_id: str, body: dict[str, Any], db: Async
     return _row_to_dict(row)
 
 
-@router.post("/movies/{movie_id}/remove-to-review", dependencies=[Depends(require_any_auth)])
+@router.post("/movies/{movie_id}/remove-to-review")
 async def remove_movie_to_review(movie_id: str, req: Request, db: AsyncSession = Depends(get_db)) -> dict:
     """Move the movie's folder into the ingest root (held for review), then delete the catalog record."""
     result = await db.execute(select(Movie).where(Movie.id == movie_id))
@@ -692,7 +697,7 @@ async def _record_before_delete(db: AsyncSession, kind: str, model, record_id: s
     return row
 
 
-@router.delete("/movies/{movie_id}", dependencies=[Depends(require_any_auth)])
+@router.delete("/movies/{movie_id}")
 async def delete_movie(movie_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     await _record_before_delete(db, "movie", Movie, movie_id)
     await db.execute(delete(Movie).where(Movie.id == movie_id))
@@ -779,7 +784,7 @@ def apply_series_body(row, body: dict[str, Any]) -> None:
     row.raw_data        = body
 
 
-@router.put("/series/{series_id}", dependencies=[Depends(require_any_auth)])
+@router.put("/series/{series_id}")
 async def upsert_series(
     series_id: str,
     body: dict[str, Any],
@@ -814,7 +819,7 @@ async def upsert_series(
     return _row_to_dict(row)
 
 
-@router.patch("/series/{series_id}/folder-path", dependencies=[Depends(require_any_auth)])
+@router.patch("/series/{series_id}/folder-path")
 async def patch_series_folder_path(series_id: str, body: dict[str, Any], db: AsyncSession = Depends(get_db)) -> dict:
     """Update only the folderPath field on a series record (in raw_data)."""
     result = await db.execute(select(Series).where(Series.id == series_id))
@@ -836,7 +841,7 @@ async def patch_series_folder_path(series_id: str, body: dict[str, Any], db: Asy
     return _row_to_dict(row)
 
 
-@router.post("/series/{series_id}/remove-to-review", dependencies=[Depends(require_any_auth)])
+@router.post("/series/{series_id}/remove-to-review")
 async def remove_series_to_review(series_id: str, req: Request, db: AsyncSession = Depends(get_db)) -> dict:
     """Move the series' folder into the ingest root (held for review), then delete the catalog record."""
     result = await db.execute(select(Series).where(Series.id == series_id))
@@ -857,7 +862,7 @@ async def remove_series_to_review(series_id: str, req: Request, db: AsyncSession
     return {"deleted": series_id, "movedTo": move_result}
 
 
-@router.delete("/series/{series_id}", dependencies=[Depends(require_any_auth)])
+@router.delete("/series/{series_id}")
 async def delete_series(series_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     await _record_before_delete(db, "series", Series, series_id)
     await db.execute(delete(Series).where(Series.id == series_id))
@@ -927,7 +932,7 @@ async def list_discs(
     ]
 
 
-@router.get("/discs/search", dependencies=[Depends(require_ripper_access)])
+@ripper_router.get("/discs/search", dependencies=[Depends(require_ripper_access)])
 async def search_discs(
     title: str | None = Query(default=None),
     barcode: str | None = Query(default=None),
@@ -955,7 +960,7 @@ async def search_discs(
     return [_row_to_dict(row) for row in result.scalars().all()]
 
 
-@router.post("/discs", dependencies=[Depends(require_ripper_access)])
+@ripper_router.post("/discs", dependencies=[Depends(require_ripper_access)])
 async def create_disc(
     body: dict[str, Any],
     check_duplicates: bool = Query(default=False),
@@ -987,7 +992,7 @@ async def create_disc(
     return await _with_loan(db, "disc", row)
 
 
-@router.get("/discs/{disc_id}", dependencies=[Depends(require_ripper_access)])
+@ripper_router.get("/discs/{disc_id}", dependencies=[Depends(require_ripper_access)])
 async def get_disc(disc_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     result = await db.execute(select(Disc).where(Disc.id == disc_id))
     row = result.scalar_one_or_none()
@@ -1003,7 +1008,7 @@ async def list_disc_files(disc_id: str, db: AsyncSession = Depends(get_db)) -> l
     return [_media_file_to_dict(row) for row in result.scalars().all()]
 
 
-@router.put("/discs/{disc_id}", dependencies=[Depends(require_any_auth)])
+@router.put("/discs/{disc_id}")
 async def upsert_disc(
     disc_id: str,
     body: dict[str, Any],
@@ -1056,7 +1061,7 @@ async def upsert_disc(
     return await _with_loan(db, "disc", row)
 
 
-@router.delete("/discs/{disc_id}", dependencies=[Depends(require_any_auth)])
+@router.delete("/discs/{disc_id}")
 async def delete_disc(disc_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     row = await _record_before_delete(db, "disc", Disc, disc_id)
     set_id = row.set_id if row is not None else None
@@ -1102,7 +1107,7 @@ async def get_disc_set(set_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     return _disc_set_to_dict(row)
 
 
-@router.post("/disc-sets", dependencies=[Depends(require_any_auth)])
+@router.post("/disc-sets")
 async def create_disc_set(body: dict[str, Any], db: AsyncSession = Depends(get_db)) -> dict:
     title = (body.get("title") or "").strip()
     if not title:
@@ -1187,7 +1192,7 @@ def content_scope(body: dict[str, Any]) -> dict[str, int | None]:
     return scope
 
 
-@router.post("/discs/{disc_id}/links", dependencies=[Depends(require_any_auth)])
+@router.post("/discs/{disc_id}/links")
 async def add_disc_link(disc_id: str, body: dict[str, Any], db: AsyncSession = Depends(get_db)) -> dict:
     """Link a disc to a title. ``seasonNumber`` / ``episodeStart`` /
     ``episodeEnd`` optionally say which part of a series the disc holds;
@@ -1222,7 +1227,7 @@ async def add_disc_link(disc_id: str, body: dict[str, Any], db: AsyncSession = D
     }
 
 
-@router.delete("/discs/{disc_id}/links/{media_type}/{media_id}", dependencies=[Depends(require_any_auth)])
+@router.delete("/discs/{disc_id}/links/{media_type}/{media_id}")
 async def remove_disc_link(disc_id: str, media_type: str, media_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     await db.execute(
         delete(DiscMediaLink).where(
@@ -1294,17 +1299,16 @@ async def search_tapes(
     return [_row_to_dict(row) for row in result.scalars().all()]
 
 
-@router.post("/tapes", dependencies=[Depends(require_sign_in_once_ripper_token_set)])
+@router.post("/tapes")
 async def create_tape(
     body: dict[str, Any],
     check_duplicates: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """
-    Create a new tape record with a server-generated id. Open while
-    RIPPER_SERVICE_TOKEN is unset, like POST /discs; once it is set, a web
-    session or phone token. disc-ripper-service does not create tapes, so
-    the service token does not open this one.
+    Create a new tape record with a server-generated id. Needs a web session
+    or phone token like every route on this router; disc-ripper-service does
+    not create tapes, so the service token does not open this one.
     """
     if check_duplicates and not body.get("allowDuplicateBarcode"):
         await _reject_duplicate_barcode(Tape, body, db)
@@ -1337,7 +1341,7 @@ async def list_tape_files(tape_id: str, db: AsyncSession = Depends(get_db)) -> l
     return [_media_file_to_dict(row) for row in result.scalars().all()]
 
 
-@router.put("/tapes/{tape_id}", dependencies=[Depends(require_any_auth)])
+@router.put("/tapes/{tape_id}")
 async def upsert_tape(
     tape_id: str,
     body: dict[str, Any],
@@ -1368,7 +1372,7 @@ async def upsert_tape(
     return await _with_loan(db, "tape", row)
 
 
-@router.delete("/tapes/{tape_id}", dependencies=[Depends(require_any_auth)])
+@router.delete("/tapes/{tape_id}")
 async def delete_tape(tape_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     await _record_before_delete(db, "tape", Tape, tape_id)
     await db.execute(delete(Tape).where(Tape.id == tape_id))
@@ -1406,7 +1410,7 @@ async def list_tape_links(tape_id: str, db: AsyncSession = Depends(get_db)) -> l
     ]
 
 
-@router.post("/tapes/{tape_id}/links", dependencies=[Depends(require_any_auth)])
+@router.post("/tapes/{tape_id}/links")
 async def add_tape_link(tape_id: str, body: dict[str, Any], db: AsyncSession = Depends(get_db)) -> dict:
     media_type = body.get("mediaType")
     media_id = body.get("mediaId")
@@ -1426,7 +1430,7 @@ async def add_tape_link(tape_id: str, body: dict[str, Any], db: AsyncSession = D
     return {"tapeId": tape_id, "mediaType": media_type, "mediaId": media_id}
 
 
-@router.delete("/tapes/{tape_id}/links/{media_type}/{media_id}", dependencies=[Depends(require_any_auth)])
+@router.delete("/tapes/{tape_id}/links/{media_type}/{media_id}")
 async def remove_tape_link(tape_id: str, media_type: str, media_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     await db.execute(
         delete(TapeMediaLink).where(
@@ -1525,7 +1529,7 @@ async def discs_and_tapes_for_media(db: AsyncSession, media_type: str, media_id:
 # Source Media Linking
 # ---------------------------------------------------------------------------
 
-@router.post("/link-source", dependencies=[Depends(require_ripper_access)])
+@ripper_router.post("/link-source", dependencies=[Depends(require_ripper_access)])
 async def link_source_media(body: dict[str, Any], db: AsyncSession = Depends(get_db)) -> dict:
     """
     Link delivered file paths to the disc/tape they were ripped/digitized from.
@@ -1605,7 +1609,7 @@ async def search_media_files(
     return [_media_file_to_dict(row) for row in result.scalars().all()]
 
 
-@router.patch("/media-files/{file_id}/link", dependencies=[Depends(require_any_auth)])
+@router.patch("/media-files/{file_id}/link")
 async def link_media_file(file_id: str, body: dict[str, Any], db: AsyncSession = Depends(get_db)) -> dict:
     """
     Connect or disconnect a single existing MediaFile to/from a disc or tape.
@@ -1689,7 +1693,7 @@ async def link_media_file(file_id: str, body: dict[str, Any], db: AsyncSession =
 # Disc Reassignment
 # ---------------------------------------------------------------------------
 
-@router.post("/reassign-discs", dependencies=[Depends(require_any_auth)])
+@router.post("/reassign-discs")
 async def reassign_discs(body: dict[str, Any], db: AsyncSession = Depends(get_db)) -> dict:
     """
     Move a set of disc records from one catalog entry to another.
@@ -1828,9 +1832,9 @@ async def catalog_stats(
     There is no existing stats endpoint to reuse — /metrics is Prometheus
     scraping, not catalog figures — so the counting happens once here (in
     services/catalog_stats.py) and the web page and mobile screen can share
-    it instead of each deriving totals from the list endpoints. Read-only
-    like every other GET in this router (no require_any_auth), at one query
-    per catalog table.
+    it instead of each deriving totals from the list endpoints. Read-only,
+    signed in like every route on this router, at one query per catalog
+    table.
 
     "Lent out" is the open rows of the `loans` table (services/loans.py),
     for discs and tapes.

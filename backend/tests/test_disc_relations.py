@@ -58,6 +58,20 @@ def app():
     return fastapi_app
 
 
+@pytest.fixture()
+def signed_in(app):
+    """A signed-in caller: the catalog routers need one on every route, reads
+    included. Tests that check the 401 leave this out."""
+    from api.mobile_auth import require_any_auth
+
+    async def _signed_in():
+        return MagicMock()
+
+    app.dependency_overrides[require_any_auth] = _signed_in
+    yield
+    app.dependency_overrides.pop(require_any_auth, None)
+
+
 def _override_auth(app):
     from api.mobile_auth import require_any_auth
 
@@ -74,7 +88,7 @@ def _override_auth(app):
 
 class TestDiscSets:
     @pytest.mark.asyncio
-    async def test_search_disc_sets_returns_matches(self, app):
+    async def test_search_disc_sets_returns_matches(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db(rows=[_make_disc_set()])
@@ -148,7 +162,7 @@ class TestDiscSets:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_list_discs_in_set(self, app):
+    async def test_list_discs_in_set(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db(rows=[_make_disc(id="disc1"), _make_disc(id="disc2")])
@@ -166,7 +180,7 @@ class TestDiscSets:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_get_disc_set_found(self, app):
+    async def test_get_disc_set_found(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db(single=_make_disc_set())
@@ -184,7 +198,7 @@ class TestDiscSets:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_get_disc_set_not_found(self, app):
+    async def test_get_disc_set_not_found(self, app, signed_in):
         from db.database import get_db
 
         db = _make_db(single=None)
@@ -208,7 +222,7 @@ class TestDiscSets:
 
 class TestDiscLinks:
     @pytest.mark.asyncio
-    async def test_list_disc_links_resolves_titles(self, app):
+    async def test_list_disc_links_resolves_titles(self, app, signed_in):
         from db.database import get_db
 
         links = [_make_link(media_type="movie", media_id="tt1"), _make_link(media_type="movie", media_id="tt2")]
