@@ -1,6 +1,6 @@
 """A failed queue-row write after a file was moved is retried, recorded and repaired (D6).
 
-The Postgres tests run when INGRESS_TRIAGE_TEST_DATABASE_URL is set (a throwaway ``postgres:16``).
+The Postgres tests run when TEST_DATABASE_URL is set (a throwaway ``postgres:16``).
 """
 
 import asyncio
@@ -19,8 +19,8 @@ from services.ingress_queue_service import (
     IngressQueueService,
 )
 
-TEST_DB_URL = os.environ.get("INGRESS_TRIAGE_TEST_DATABASE_URL")
-integration = pytest.mark.skipif(not TEST_DB_URL, reason="INGRESS_TRIAGE_TEST_DATABASE_URL not set")
+from tests.pg_test_db import SKIP_REASON, TEST_DB_URL  # noqa: E402
+integration = pytest.mark.skipif(not TEST_DB_URL, reason=SKIP_REASON)
 T0 = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
 BEST = {"source": "manual", "title": "Some Movie", "year": 2010, "media_type": "movie",
         "confidence_score": 95, "media_id": "123", "imdb_id": "tt0000123"}

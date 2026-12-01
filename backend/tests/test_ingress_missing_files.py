@@ -2,7 +2,7 @@
 Inbox rows whose file left the ingest folder, and the ``dismissed`` status.
 
 The sweep, the listing and the clear run real SQL (column selects and bulk
-updates), so those tests need Postgres: set INGRESS_TRIAGE_TEST_DATABASE_URL
+updates), so those tests need Postgres: set TEST_DATABASE_URL
 (for example a throwaway ``postgres:16`` container). The rest run anywhere.
 """
 
@@ -29,8 +29,8 @@ from services.ingress_triage_service import (
     IngressTriageService,
 )
 
-TEST_DB_URL = os.environ.get("INGRESS_TRIAGE_TEST_DATABASE_URL")
-integration = pytest.mark.skipif(not TEST_DB_URL, reason="INGRESS_TRIAGE_TEST_DATABASE_URL not set")
+from tests.pg_test_db import SKIP_REASON, TEST_DB_URL  # noqa: E402
+integration = pytest.mark.skipif(not TEST_DB_URL, reason=SKIP_REASON)
 QUEUED_AT = datetime(2024, 5, 1, 12, 0, tzinfo=timezone.utc)
 
 

@@ -3,7 +3,7 @@ Loans: the `loans` table behind "lent to", the loan keys the disc and tape
 routes still accept, and the loan routes.
 
 The route tests run real SQL (one open loan per item is a partial unique
-index), so they need Postgres: set INGRESS_TRIAGE_TEST_DATABASE_URL (a
+index), so they need Postgres: set TEST_DATABASE_URL (a
 throwaway ``postgres:16``). The helper tests run anywhere.
 """
 
@@ -15,8 +15,8 @@ from httpx import ASGITransport, AsyncClient
 
 from services import loans as loan_service
 
-TEST_DB_URL = os.environ.get("INGRESS_TRIAGE_TEST_DATABASE_URL")
-integration = pytest.mark.skipif(not TEST_DB_URL, reason="INGRESS_TRIAGE_TEST_DATABASE_URL not set")
+from tests.pg_test_db import SKIP_REASON, TEST_DB_URL  # noqa: E402
+integration = pytest.mark.skipif(not TEST_DB_URL, reason=SKIP_REASON)
 TODAY = loan_service.today().isoformat()
 
 

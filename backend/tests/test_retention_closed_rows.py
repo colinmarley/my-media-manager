@@ -1,6 +1,6 @@
 """Retention of closed Inbox rows, the undo guard and the status index (D10).
 
-Runs against a throwaway ``postgres:16`` when INGRESS_TRIAGE_TEST_DATABASE_URL is set;
+Runs against a throwaway ``postgres:16`` when TEST_DATABASE_URL is set;
 the migration checks run anywhere.
 """
 
@@ -17,8 +17,8 @@ from sqlalchemy import select
 from services import retention_service
 from services.retention_service import GONE_NOTE, run_retention
 
-TEST_DB_URL = os.environ.get("INGRESS_TRIAGE_TEST_DATABASE_URL")
-integration = pytest.mark.skipif(not TEST_DB_URL, reason="INGRESS_TRIAGE_TEST_DATABASE_URL not set")
+from tests.pg_test_db import SKIP_REASON, TEST_DB_URL  # noqa: E402
+integration = pytest.mark.skipif(not TEST_DB_URL, reason=SKIP_REASON)
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
 VERSIONS = Path(__file__).resolve().parents[1] / "alembic" / "versions"
 MIGRATION = VERSIONS / "e59b1c2d3f4a_ingress_queue_status_index.py"

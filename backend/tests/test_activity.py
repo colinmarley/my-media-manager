@@ -3,7 +3,7 @@ The Activity page: entries built from recorded moves and closed Inbox rows, undo
 of moves made outside the Inbox, and putting an ignored file back.
 
 The listing and the sweep run real SQL, so those tests need Postgres: set
-INGRESS_TRIAGE_TEST_DATABASE_URL (a throwaway ``postgres:16``). The rest run anywhere.
+TEST_DATABASE_URL (a throwaway ``postgres:16``). The rest run anywhere.
 """
 
 import asyncio
@@ -37,8 +37,8 @@ from services.ingress_queue_service import (
     QUEUE_PENDING,
 )
 
-TEST_DB_URL = os.environ.get("INGRESS_TRIAGE_TEST_DATABASE_URL")
-integration = pytest.mark.skipif(not TEST_DB_URL, reason="INGRESS_TRIAGE_TEST_DATABASE_URL not set")
+from tests.pg_test_db import SKIP_REASON, TEST_DB_URL  # noqa: E402
+integration = pytest.mark.skipif(not TEST_DB_URL, reason=SKIP_REASON)
 T0 = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
 
 

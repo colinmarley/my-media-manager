@@ -3,7 +3,7 @@ Coverage, file suggestions and bulk linking (api/releases.py, phase 2), and
 the release-aware To-Do builders (services/attention_service.py).
 
 The builder and auth tests need no database. The endpoint tests run against
-a real Postgres given by CATALOG_TEST_DATABASE_URL and are skipped without
+a real Postgres given by TEST_DATABASE_URL and are skipped without
 it (scripts/test-releases.sh starts a throwaway one).
 """
 
@@ -15,8 +15,8 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-TEST_DB_URL = os.environ.get("CATALOG_TEST_DATABASE_URL")
-integration = pytest.mark.skipif(not TEST_DB_URL, reason="CATALOG_TEST_DATABASE_URL not set")
+from tests.pg_test_db import SKIP_REASON, TEST_DB_URL  # noqa: E402
+integration = pytest.mark.skipif(not TEST_DB_URL, reason=SKIP_REASON)
 
 ALIEN, ALIENS, SEINFELD = "tt0078748", "tt0090605", "tt0098904"
 

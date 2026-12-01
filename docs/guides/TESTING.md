@@ -96,16 +96,21 @@ make test-integration
 
 The test database lives in a Docker `tmpfs` mount (RAM-backed) and is automatically wiped when the container stops — no manual cleanup required.
 
-### Release and catalog tests — start their own database
+### Postgres-backed tests — one variable, their own database
 
-`tests/test_releases.py`, `tests/test_release_client_flows.py`, `tests/test_release_coverage_api.py` and the
-integration half of `tests/test_catalog_errors.py` need a real Postgres and are **skipped** by a plain `pytest`.
-They create and drop the whole schema, so they only ever run against a throwaway database:
+About 140 backend tests (releases, client flows, loans, phones, the ingest
+queue and others) need a real Postgres and are **skipped** by a plain `pytest`.
+They all switch on with one variable, `TEST_DATABASE_URL` (see
+`backend/tests/pg_test_db.py`; the older `CATALOG_`, `INGRESS_TRIAGE_` and
+`STORAGE_LOCATIONS_TEST_DATABASE_URL` names still work as fallbacks). They
+create and drop the whole schema, so they refuse a database whose name does not
+contain `test`, and only ever run against a throwaway database:
 
 ```bash
-scripts/test-releases.sh           # those files, on a throwaway postgres:16 (port 5439)
-scripts/test-releases.sh tests/    # the whole backend suite with them enabled
-make test-releases                 # the same, with the backend venv's Python
+make test-db                       # the whole backend suite on a throwaway postgres:16 (port 5439)
+scripts/test-backend-db.sh         # the same without make (PYTHON picks the interpreter)
+scripts/test-backend-db.sh tests/test_loans.py   # just some files
+make test-releases                 # only the release and catalog files
 ```
 
 `test_release_client_flows.py` replays the request sequences the phone app
