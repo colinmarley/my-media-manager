@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  assignedEpisodeNumbers, buildStartJobRequest, episodeRangeName, episodeValue, previewFilenames, rangeEnd,
+  assignedEpisodeNumbers, buildStartJobRequest, episodeRangeName, episodeValue, rangeEnd,
   startJobBlocker, suggestedRangeEnd, type StartJobInput,
 } from '@/app/rip/_components/discRipperUtils';
 import { discSavePlan, nextDiscNumber } from '@/app/rip/_components/DiscCatalogLinkPanel';
@@ -208,18 +208,16 @@ describe('episode ranges on the rip page', () => {
     { episodeNumber: 13, name: 'Extra', runtime: 44 },
   ];
 
-  it('previews the file name the ripper will give a range', () => {
-    expect(previewFilenames({
+  it('sends the ripper the episode string it names a range from', () => {
+    const req = buildStartJobRequest({
       ...base, title: 'Burn Notice', year: 2007, selectedIndices: [4, 5, 6], episodes,
       assignments: {
         4: { type: 'episode', episodeNumber: 11, episodeName: 'Dead Drop', episodeEndNumber: 12 },
         5: { type: 'episode', episodeNumber: 10, episodeName: 'False Flag' },
       },
-    })).toEqual([
-      'Burn Notice S01E11-E12 - Dead Drop and Loose Ends.mkv',
-      'Burn Notice S01E10 - False Flag.mkv',
-      'Burn Notice S01E03.mkv',
-    ]);
+    });
+    // Title 6 has no entry: the ripper numbers it by its place.
+    expect(req.episode_map).toEqual({ 4: 'S01E11-E12 - Dead Drop and Loose Ends', 5: 'S01E10 - False Flag' });
   });
 
   it('names a range after every episode in it, once each', () => {

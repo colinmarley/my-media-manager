@@ -56,6 +56,14 @@ is why the suffix convention below has to match exactly on both sides.
 above — a title tagged as a trailer never gets `- Version N` naming, even on
 a multi-title disc.
 
+The ripper is the only place these names are worked out. The Rip page's
+"Files the ripper will deliver" preview (`OutputNamesPreview`) sends the
+start-job request it would send to the ripper's `POST /naming/preview`
+(through `/api/disc-ripper`), and its extras dropdown lists the ripper's
+`GET /naming/extras-types`; the page has no naming code of its own. A
+ripper without the endpoint, or one that does not answer, leaves a
+"preview unavailable" note and Start Rip works as before.
+
 Folder placement: `_ingest_folder_name()` builds
 `{Title} ({Year}) [imdbid-ttXXXXXXX]` (movies) or the same without the
 episode suffix, with `Season {NN}` appended for shows. Extras land in the

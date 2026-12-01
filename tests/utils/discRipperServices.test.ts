@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ apiGet: vi.fn(), axiosGet: vi.fn() }));
+const mocks = vi.hoisted(() => ({ apiGet: vi.fn(), axiosGet: vi.fn(), axiosPost: vi.fn() }));
 
 vi.mock('@/service/api/apiClient', () => ({
   api: { get: mocks.apiGet },
 }));
 
 vi.mock('axios', () => ({
-  default: { create: () => ({ get: mocks.axiosGet }) },
+  default: { create: () => ({ get: mocks.axiosGet, post: mocks.axiosPost }) },
 }));
 
 import { findSeasonRips } from '@/service/catalog/DiscCatalogService';
@@ -26,6 +26,41 @@ describe('DiscRipperService.getDiscInfo', () => {
   it('asks for a minimum title length when the short titles are wanted', async () => {
     await DiscRipperService.getDiscInfo({ minLengthSeconds: 0 });
     expect(mocks.axiosGet).toHaveBeenCalledWith('/disc/info', { params: { min_length: 0 } });
+  });
+});
+
+describe('DiscRipperService naming preview', () => {
+  const req = {
+    disc_type: 'dvd' as const, media_type: 'movie' as const, title: 'Heat', year: 1995, mkv_title_indices: [0],
+  };
+  const preview = { folder: 'Heat (1995)', season_folder: null, files: [], problems: [] };
+
+  beforeEach(() => {
+    mocks.axiosPost.mockReset();
+    mocks.axiosGet.mockReset();
+  });
+
+  it('asks the ripper, passing the cancel signal on', async () => {
+    mocks.axiosPost.mockResolvedValue({ data: preview });
+    const signal = new AbortController().signal;
+    expect(await DiscRipperService.previewNames(req, signal)).toEqual(preview);
+    expect(mocks.axiosPost).toHaveBeenCalledWith('/naming/preview', req, { signal });
+  });
+
+  it('is null from a ripper without the endpoint, and throws when the ripper is down', async () => {
+    mocks.axiosPost.mockRejectedValueOnce({ response: { status: 404 } });
+    expect(await DiscRipperService.previewNames(req)).toBeNull();
+    mocks.axiosPost.mockRejectedValueOnce({ response: { status: 502 } });
+    await expect(DiscRipperService.previewNames(req)).rejects.toEqual({ response: { status: 502 } });
+  });
+
+  it('lists the ripper\'s extras types, or null when it cannot', async () => {
+    const types = [{ value: 'trailer', label: 'Trailer', suffix: 'trailer' }];
+    mocks.axiosGet.mockResolvedValueOnce({ data: types });
+    expect(await DiscRipperService.getExtrasTypes()).toEqual(types);
+    expect(mocks.axiosGet).toHaveBeenCalledWith('/naming/extras-types');
+    mocks.axiosGet.mockRejectedValueOnce({ response: { status: 404 } });
+    expect(await DiscRipperService.getExtrasTypes()).toBeNull();
   });
 });
 

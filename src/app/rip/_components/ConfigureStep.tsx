@@ -10,7 +10,7 @@ import {
 import { DiscRipperService } from '@/service/disc-ripper/DiscRipperService';
 import TmdbService from '@/service/tmdb/TmdbService';
 import type {
-  Assignment, DiscScanInfo, DiscTitle, ExtrasCategory, StartJobRequest,
+  Assignment, DiscScanInfo, DiscTitle, ExtrasCategory, ExtrasTypeOption, StartJobRequest,
   TmdbEpisode, TmdbResult, TmdbSeason,
 } from '@/types/disc-ripper/DiscRipper.type';
 import { CatalogDisc } from '@/types/catalog/Disc.type';
@@ -19,11 +19,12 @@ import { getMediaFiles } from '@/service/library/MediaFilesService';
 import {
   analyzeTitles, assignedEpisodeNumbers, autoAssignEpisodes, buildStartJobRequest, DEFAULT_EXTRA_TYPE,
   defaultsToExtra, discTypeFromScan, epCode, episodeValue, formatEpisodeNumbers, heldEpisodeNumbers,
-  isPreselected, POSTER_BASE, previewFilenames, rangeEnd, SHORT_CLIP_SECONDS, startJobBlocker,
+  isPreselected, POSTER_BASE, rangeEnd, SHORT_CLIP_SECONDS, startJobBlocker,
   suggestedRangeEnd, titleHintLabel, titleHintNote,
 } from './discRipperUtils';
 import ExtrasTypeSelector from './ExtrasTypeSelector';
 import DiscCatalogLinkPanel from './DiscCatalogLinkPanel';
+import OutputNamesPreview from './OutputNamesPreview';
 
 export default function ConfigureStep({
   titles,
@@ -77,6 +78,14 @@ export default function ConfigureStep({
   const [ignoreHeld, setIgnoreHeld] = useState(false);
   // Titles this page tagged as extras by itself (not the user).
   const autoExtras = useRef<Set<number>>(new Set());
+
+  // The extras categories the ripper names files for; the library's list until it answers.
+  const [extrasTypes, setExtrasTypes] = useState<ExtrasTypeOption[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    DiscRipperService.getExtrasTypes().then((types) => { if (!cancelled) setExtrasTypes(types); });
+    return () => { cancelled = true; };
+  }, []);
 
   // A disc that was ripped before is already in the catalog: link it again.
   useEffect(() => {
@@ -364,6 +373,21 @@ export default function ConfigureStep({
     if (a.type === 'custom' && a.name) return a.name;
     return null;
   };
+
+  // ── Preview ───────────────────────────────────────────────────────────────
+
+  // The request Start Rip would send, for the ripper to name; null until there is something to name.
+  const previewRequest = useMemo<StartJobRequest | null>(() => {
+    if (!title.trim() || !selectedIndices.length) return null;
+    return buildStartJobRequest({
+      discType, mediaType, title, year, imdbId,
+      tmdbId: mediaType === 'show' ? tmdbSeriesId : tmdbMovieId,
+      season, selectedIndices, assignments, contentTypes, episodes,
+      // The disc link and scan change no name.
+      catalogDiscId: '',
+    });
+  }, [discType, mediaType, title, year, imdbId, tmdbSeriesId, tmdbMovieId, season,
+    selectedIndices, assignments, contentTypes, episodes]);
 
   // ── Submit ────────────────────────────────────────────────────────────────
 
@@ -692,6 +716,7 @@ export default function ConfigureStep({
                     <Stack direction="row" spacing={1} alignItems="flex-start" flexWrap="wrap" useFlexGap>
                       {/* Extras taxonomy — applies to movie and show titles alike */}
                       <ExtrasTypeSelector
+                        options={extrasTypes}
                         value={contentTypes[t.index] ?? ''}
                         onChange={(value) =>
                           setContentTypes((prev) => ({ ...prev, [t.index]: value }))
@@ -822,35 +847,9 @@ export default function ConfigureStep({
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-      {/* ── Output filename preview ────────────────────────────────────── */}
-      {selectedIndices.length > 0 && title.trim() && (() => {
-        // Built from the request Start Rip would send, by the ripper's naming rule.
-        const names = previewFilenames({
-          discType, mediaType, title, year, imdbId,
-          tmdbId: mediaType === 'show' ? tmdbSeriesId : tmdbMovieId,
-          season, selectedIndices, assignments, contentTypes, episodes, scanId,
-        });
-        return (
-          <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>
-              File{names.length !== 1 ? 's' : ''} the ripper will deliver
-            </Typography>
-            <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 1 }}>
-              These are the names in the ingest folder. The library renames
-              {mediaType === 'show' ? ' episodes' : ' the film'} when it files them
-              {mediaType === 'show' ? ' (“Title (Year) [imdbid-…] S01E01 Episode Name.mkv”)' : ''}, and extras
-              wait in Extras Review, where their type and final name are confirmed.
-            </Typography>
-            <Stack spacing={0.5}>
-              {names.map((name, i) => (
-                <Typography key={i} variant="caption" sx={{ fontFamily: 'monospace', color: 'text.secondary', wordBreak: 'break-all' }}>
-                  {name}
-                </Typography>
-              ))}
-            </Stack>
-          </Paper>
-        );
-      })()}
+      {/* ── Output filename preview: the ripper names them ─────────────── */}
+      <OutputNamesPreview request={previewRequest} mediaType={mediaType} />
+
 
       <Stack direction="row" spacing={2} alignItems="center">
         <Button variant="contained" size="large" onClick={submit} disabled={!linkedDisc}>
