@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { IngressQueueItem } from '@/service/ingress/IngressAutomationService';
+import { searchResultFromOmdb } from '@/service/library/MediaAssignmentSearchService';
 import {
   ASSIGN_RESULTS_BATCH_SIZE,
   CLASSIFICATION_OPTIONS,
@@ -8,7 +9,6 @@ import {
   appendIngressPath,
   buildDefaultEpisodeAssignments,
   buildManualAssignPayload,
-  buildOmdbImdbResult,
   filterSelectableQueueItemIds,
   formatDuration,
   getAcceptEligibleItems,
@@ -305,8 +305,8 @@ describe('episode assignment mapping', () => {
   });
 
   it('turns an IMDb lookup into the shape the assign payload expects', () => {
-    const episode = buildOmdbImdbResult({ imdbID: 'tt01', Title: 'The Wire', Year: '2002', Type: 'episode' });
-    const movie = buildOmdbImdbResult({ imdbID: 'tt02', Title: 'Alien', Year: '1979', Type: 'movie' });
+    const episode = searchResultFromOmdb({ imdbID: 'tt01', Title: 'The Wire', Year: '2002', Type: 'episode' });
+    const movie = searchResultFromOmdb({ imdbID: 'tt02', Title: 'Alien', Year: '1979', Type: 'movie' });
 
     expect(episode).toMatchObject({ id: 'tt01', imdbId: 'tt01', type: 'series', source: 'omdb' });
     expect(movie.type).toBe('movie');

@@ -415,20 +415,6 @@ export function withEpisode(mapping: EpisodeAssignmentMapping | undefined, episo
   };
 }
 
-export function buildOmdbImdbResult(omdbData: any): SearchResult {
-  const isEpisode = omdbData.Type === 'episode';
-  return {
-    id: omdbData.imdbID,
-    title: omdbData.Title,
-    year: omdbData.Year,
-    type: isEpisode ? 'series' : omdbData.Type === 'series' ? 'series' : 'movie',
-    poster: omdbData.Poster,
-    imdbId: omdbData.imdbID,
-    source: 'omdb',
-    data: omdbData as unknown as Record<string, unknown>,
-  };
-}
-
 export function buildManualAssignPayload(args: {
   itemId: string;
   mediaType: 'movie' | 'episode';

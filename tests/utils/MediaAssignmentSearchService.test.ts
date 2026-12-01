@@ -6,6 +6,10 @@ vi.mock('@/service/api/apiClient', () => ({
   },
 }));
 
+vi.mock('@/service/tmdb/TmdbService', () => ({
+  default: { searchMovies: vi.fn(), searchTV: vi.fn() },
+}));
+
 vi.mock('@/service/omdb/OmdbService', () => ({
   searchByText: vi.fn(),
   retrieveMediaDataById: vi.fn(),
@@ -16,6 +20,7 @@ vi.mock('@/service/omdb/OmdbService', () => ({
 import MediaAssignmentSearchService from '@/service/library/MediaAssignmentSearchService';
 import { api } from '@/service/api/apiClient';
 import { retrieveMovieDataByTitle, searchByText } from '@/service/omdb/OmdbService';
+import TmdbService from '@/service/tmdb/TmdbService';
 
 describe('MediaAssignmentSearchService', () => {
   beforeEach(() => {
@@ -60,5 +65,31 @@ describe('MediaAssignmentSearchService', () => {
     const results = await MediaAssignmentSearchService.searchCatalog('matrix', 'movie');
 
     expect(results).toHaveLength(15);
+  });
+
+  it('searches only the sources asked for, catalog first, leaving out what the catalog already has', async () => {
+    vi.mocked(api.get).mockResolvedValue([
+      { id: 'c1', title: 'Alien', releaseDate: '1979', externalIds: { imdbId: 'tt0078748', tmdbId: 348 } },
+    ]);
+    vi.mocked(searchByText).mockResolvedValue([
+      { imdbID: 'tt0078748', Title: 'Alien', Year: '1979', Type: 'movie', Poster: 'N/A' },
+      { imdbID: 'tt0090605', Title: 'Aliens', Year: '1986', Type: 'movie', Poster: 'N/A' },
+    ] as never);
+    vi.mocked(TmdbService.searchMovies).mockResolvedValue({
+      results: [{ id: 348, title: 'Alien', release_date: '1979-05-25' }, { id: 679, title: 'Aliens', release_date: '1986-07-18' }],
+    });
+
+    const withOmdb = await MediaAssignmentSearchService.search('alien', 'movie', ['catalog', 'omdb']);
+    expect(withOmdb.map((r) => `${r.source}:${r.id}`)).toEqual(['catalog:c1', 'omdb:tt0090605']);
+    expect(searchByText).toHaveBeenCalledWith('alien', 'movie');
+    expect(TmdbService.searchMovies).not.toHaveBeenCalled();
+
+    const withTmdb = await MediaAssignmentSearchService.search('alien', 'movie', ['catalog', 'tmdb']);
+    expect(withTmdb.map((r) => `${r.source}:${r.id}`)).toEqual(['catalog:c1', 'tmdb:tmdb-679']);
+
+    vi.mocked(api.get).mockClear();
+    const tmdbOnly = await MediaAssignmentSearchService.search('alien', 'movie', ['tmdb']);
+    expect(tmdbOnly).toHaveLength(2);
+    expect(api.get).not.toHaveBeenCalled();
   });
 });

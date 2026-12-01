@@ -4,16 +4,12 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardActionArea,
-  CardContent,
   CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   FormControl,
-  InputAdornment,
   InputLabel,
   MenuItem,
   Select,
@@ -23,13 +19,8 @@ import {
 } from '@mui/material';
 import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
-import SearchIcon from '@mui/icons-material/Search';
-import MovieIcon from '@mui/icons-material/Movie';
-import TvIcon from '@mui/icons-material/Tv';
-import TheatersIcon from '@mui/icons-material/Theaters';
-import LibraryMusicIcon from '@mui/icons-material/LibraryMusic';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { api } from '@/service/api/apiClient';
 import { ApiError } from '@/service/api/apiErrors';
 import { formatBytes } from '@/utils/format';
@@ -37,6 +28,8 @@ import MediaAssignmentSearchService, {
   FolderFileStats,
   SearchResult,
 } from '@/service/library/MediaAssignmentSearchService';
+import { loadMovieFolderFiles, type FolderFileEntry } from '@/service/library/mediaFolderFiles';
+import TitleSearch from '@/components/search/TitleSearch';
 
 const searchService = MediaAssignmentSearchService;
 
@@ -67,12 +60,6 @@ interface ReassignResult {
 
 type SearchMediaType = 'movie' | 'series';
 type TargetMediaType = 'movie' | 'series' | 'documentary' | 'live_performance';
-
-interface DestEntry {
-  path: string;
-  isDirectory: boolean;
-  size?: number;
-}
 
 interface ExtractMetadataResponse {
   data?: {
@@ -132,36 +119,12 @@ function generateCustomId(prefix: 'movie' | 'series'): string {
   return `${prefix}-custom-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-async function browseDestFolder(path: string): Promise<DestEntry[]> {
-  const payload = await api.post<{ data?: unknown }>('/api/files/dest-folder/browse', { path }, {
-    timeoutMs: 0,
-    errorMessage: (status) => `Failed to browse destination folder (${status})`,
-  });
-  return Array.isArray(payload?.data) ? payload.data as DestEntry[] : [];
-}
-
-async function resolveRepresentativeFile(folderPath: string, targetFilePath?: string): Promise<DestEntry | null> {
+async function resolveRepresentativeFile(folderPath: string, targetFilePath?: string): Promise<FolderFileEntry | null> {
   if (targetFilePath) {
-    return { path: targetFilePath, isDirectory: false, size: 0 };
+    return { name: targetFilePath, path: targetFilePath, size: 0 };
   }
 
-  const rootEntries = await browseDestFolder(folderPath);
-  const rootFiles = rootEntries.filter((entry) => !entry.isDirectory);
-
-  const nestedFileGroups = await Promise.all(
-    rootEntries
-      .filter((entry) => entry.isDirectory)
-      .map(async (entry) => {
-        try {
-          const nestedEntries = await browseDestFolder(entry.path);
-          return nestedEntries.filter((nestedEntry) => !nestedEntry.isDirectory);
-        } catch {
-          return [] as DestEntry[];
-        }
-      })
-  );
-
-  const allFiles = [...rootFiles, ...nestedFileGroups.flat()];
+  const allFiles = await loadMovieFolderFiles(folderPath);
   if (allFiles.length === 0) return null;
 
   const videoFirst = allFiles.filter((entry) => /\.(mkv|mp4|m4v|mov|webm|avi|ts|m2ts|wmv)$/i.test(entry.path));
@@ -182,28 +145,10 @@ async function extractTechnicalMetadata(filePath: string): Promise<ExtractedFile
 }
 
 async function loadFolderFileStats(folderPath: string): Promise<FolderFileStats> {
-  const rootEntries = await browseDestFolder(folderPath);
-  const rootFiles = rootEntries.filter((entry) => !entry.isDirectory);
-
-  const nestedFileGroups = await Promise.all(
-    rootEntries
-      .filter((entry) => entry.isDirectory)
-      .map(async (entry) => {
-        try {
-          const nestedEntries = await browseDestFolder(entry.path);
-          return nestedEntries.filter((nestedEntry) => !nestedEntry.isDirectory);
-        } catch {
-          return [] as DestEntry[];
-        }
-      })
-  );
-
-  const allFiles = [...rootFiles, ...nestedFileGroups.flat()];
-  const totalFileSize = allFiles.reduce((sum: number, file) => sum + (file.size || 0), 0);
-
+  const allFiles = await loadMovieFolderFiles(folderPath);
   return {
     fileCount: allFiles.length,
-    totalFileSize,
+    totalFileSize: allFiles.reduce((sum, file) => sum + (file.size || 0), 0),
   };
 }
 
@@ -217,17 +162,12 @@ export default function DiskReassignDialog({
   onReassigned,
 }: Props) {
   const defaultTargetMediaType = getDefaultTargetMediaType(currentMediaType);
-  const defaultSearchMediaType: SearchMediaType = defaultTargetMediaType === 'series' ? 'series' : 'movie';
-
-  const [searchText, setSearchText] = useState('');
-  const [searchMediaType, setSearchMediaType] = useState<SearchMediaType>(defaultSearchMediaType);
   const [targetMediaType, setTargetMediaType] = useState<TargetMediaType>(defaultTargetMediaType);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  // Documentaries and live performances are looked up as movies.
+  const searchMediaType: SearchMediaType = targetMediaType === 'series' ? 'series' : 'movie';
   const [selectedTarget, setSelectedTarget] = useState<SearchResult | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [searchError, setSearchError] = useState<string | null>(null);
   const [result, setResult] = useState<ReassignResult | null>(null);
   const [fileCategory, setFileCategory] = useState<'main_feature' | 'special_feature' | 'unknown' | 'episode'>('main_feature');
   const [useCustomName, setUseCustomName] = useState(false);
@@ -237,22 +177,6 @@ export default function DiskReassignDialog({
   const selectedImdbId = selectedTarget?.imdbId ?? '';
   const hasValidImdb = /^tt\d+$/i.test(selectedImdbId);
   const canSubmitCustom = customTitle.trim().length > 0;
-
-  const handleSearch = useCallback(async () => {
-    if (!searchText.trim()) return;
-    setSearchLoading(true);
-    setSearchError(null);
-    setSelectedTarget(null);
-    try {
-      const results = await searchService.combinedSearch(searchText.trim(), searchMediaType);
-      setSearchResults(results);
-      if (results.length === 0) setSearchError('No results found.');
-    } catch {
-      setSearchError('Search failed. Please try again.');
-    } finally {
-      setSearchLoading(false);
-    }
-  }, [searchText, searchMediaType]);
 
   const handleConfirm = async () => {
     if (!useCustomName && !selectedTarget) return;
@@ -398,17 +322,13 @@ export default function DiskReassignDialog({
 
   const handleClose = () => {
     if (saving) return;
-    setSearchText('');
-    setSearchResults([]);
     setSelectedTarget(null);
     setError(null);
-    setSearchError(null);
     setResult(null);
     setFileCategory('main_feature');
     setUseCustomName(false);
     setCustomTitle('');
     setCustomYear('');
-    setSearchMediaType(defaultSearchMediaType);
     setTargetMediaType(defaultTargetMediaType);
     onClose();
   };
@@ -496,9 +416,7 @@ export default function DiskReassignDialog({
             onChange={(e) => {
               const next = e.target.value as TargetMediaType;
               setTargetMediaType(next);
-              setSearchResults([]);
               setSelectedTarget(null);
-              setSearchMediaType(next === 'series' ? 'series' : 'movie');
             }}
           >
             <MenuItem value="movie">Movie</MenuItem>
@@ -508,43 +426,12 @@ export default function DiskReassignDialog({
           </Select>
         </FormControl>
 
-        <Stack direction="row" spacing={1} sx={{ mb: 1.5 }}>
-          <Button
-            size="small"
-            variant={searchMediaType === 'movie' ? 'contained' : 'outlined'}
-            startIcon={<MovieIcon />}
-            onClick={() => {
-              setSearchMediaType('movie');
-              setSearchResults([]);
-              setSelectedTarget(null);
-            }}
-            disabled={targetMediaType === 'series'}
-          >
-            Search Movies
-          </Button>
-          <Button
-            size="small"
-            variant={searchMediaType === 'series' ? 'contained' : 'outlined'}
-            startIcon={<TvIcon />}
-            onClick={() => {
-              setSearchMediaType('series');
-              setSearchResults([]);
-              setSelectedTarget(null);
-            }}
-            disabled={targetMediaType !== 'series'}
-          >
-            Search TV Shows
-          </Button>
-        </Stack>
-
         <Button
           size="small"
           variant={useCustomName ? 'contained' : 'outlined'}
           onClick={() => {
             setUseCustomName((prev) => !prev);
-            setSearchResults([]);
             setSelectedTarget(null);
-            setSearchError(null);
           }}
           sx={{ mb: 1.5 }}
         >
@@ -596,115 +483,23 @@ export default function DiskReassignDialog({
           </FormControl>
         )}
 
-        {/* Search */}
         {!useCustomName && (
-        <Stack direction="row" spacing={1} sx={{ mb: 1.5 }}>
-          <TextField
-            fullWidth
-            size="small"
-            placeholder={`Search for a ${searchMediaType === 'movie' ? 'movie' : 'show'}…`}
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleSearch();
-            }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" />
-                </InputAdornment>
-              ),
-            }}
-          />
-          <Button
-            variant="contained"
-            onClick={handleSearch}
-            disabled={searchLoading || !searchText.trim()}
-            sx={{ minWidth: 90 }}
-          >
-            {searchLoading ? <CircularProgress size={18} color="inherit" /> : 'Search'}
-          </Button>
-        </Stack>
-        )}
-
-        {!useCustomName && searchError && (
-          <Alert severity="info" sx={{ mb: 1.5 }}>
-            {searchError}
-          </Alert>
+          <Box sx={{ mb: 1.5 }}>
+            <TitleSearch
+              sources={['catalog', 'omdb']}
+              mediaType={searchMediaType}
+              label={`Search for a ${searchMediaType === 'movie' ? 'movie' : 'show'}`}
+              value={selectedTarget}
+              onChange={setSelectedTarget}
+              listMaxHeight={260}
+            />
+          </Box>
         )}
 
         {!useCustomName && selectedTarget && !hasValidImdb && (
           <Alert severity="warning" sx={{ mb: 1.5 }}>
             The selected title does not include a valid IMDb ID. Reassignment requires an IMDb ID so folder and file names can be validated.
           </Alert>
-        )}
-
-        {/* Search results */}
-        {!useCustomName && searchResults.length > 0 && (
-          <Box sx={{ maxHeight: 260, overflowY: 'auto' }}>
-            {searchResults.map((result) => (
-              <Card
-                key={`${result.imdbId ?? result.id}-${result.source}`}
-                variant="outlined"
-                sx={{
-                  mb: 0.75,
-                  borderColor:
-                    selectedTarget?.id === result.id && selectedTarget?.source === result.source
-                      ? 'primary.main'
-                      : 'divider',
-                  backgroundColor:
-                    selectedTarget?.id === result.id && selectedTarget?.source === result.source
-                      ? 'action.selected'
-                      : 'transparent',
-                }}
-              >
-                <CardActionArea onClick={() => setSelectedTarget(result)}>
-                  <CardContent sx={{ py: 1, px: 1.5, '&:last-child': { pb: 1 } }}>
-                    <Stack direction="row" spacing={1} alignItems="center">
-                      {result.poster && result.poster !== 'N/A' ? (
-                        <Box
-                          component="img"
-                          src={result.poster}
-                          alt=""
-                          sx={{ width: 32, height: 48, objectFit: 'cover', borderRadius: 0.5, flexShrink: 0 }}
-                        />
-                      ) : (
-                        <Box
-                          sx={{
-                            width: 32,
-                            height: 48,
-                            borderRadius: 0.5,
-                            bgcolor: 'action.hover',
-                            flexShrink: 0,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          {result.type === 'series' ? (
-                            <TvIcon fontSize="small" sx={{ opacity: 0.4 }} />
-                          ) : (
-                            targetMediaType === 'documentary' ? <TheatersIcon fontSize="small" sx={{ opacity: 0.4 }} /> :
-                            targetMediaType === 'live_performance' ? <LibraryMusicIcon fontSize="small" sx={{ opacity: 0.4 }} /> :
-                            <MovieIcon fontSize="small" sx={{ opacity: 0.4 }} />
-                          )}
-                        </Box>
-                      )}
-                      <Box sx={{ minWidth: 0 }}>
-                        <Typography variant="body2" fontWeight={600} noWrap>
-                          {result.title}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary">
-                          {result.year || '—'} · {result.imdbId || 'no IMDB ID'} ·{' '}
-                          <em>{result.source}</em>
-                        </Typography>
-                      </Box>
-                    </Stack>
-                  </CardContent>
-                </CardActionArea>
-              </Card>
-            ))}
-          </Box>
         )}
 
         {error && (

@@ -32,6 +32,30 @@ export interface SearchResult {
   data: Record<string, unknown> | OmdbSearchResponse;
 }
 
+/** Where a title search looks: the library's own catalog, OMDb or TMDB (both through the backend). */
+export type TitleSource = 'catalog' | 'omdb' | 'tmdb';
+export type TitleMediaType = 'movie' | 'series';
+
+const tmdbKeyOf = (result: SearchResult): string | null => {
+  const extIds = (result.data as Record<string, unknown>)?.externalIds as Record<string, unknown> | undefined;
+  return extIds?.tmdbId ? `tmdb-${extIds.tmdbId}` : null;
+};
+
+/** An OMDb record as a search result; an episode counts as a series. */
+export function searchResultFromOmdb(omdbData: OmdbResponseFull | Record<string, any>): SearchResult {
+  const type = omdbData.Type === 'episode' || omdbData.Type === 'series' ? 'series' : 'movie';
+  return {
+    id: omdbData.imdbID,
+    title: omdbData.Title,
+    year: omdbData.Year,
+    type,
+    poster: omdbData.Poster,
+    imdbId: omdbData.imdbID,
+    source: 'omdb',
+    data: omdbData as unknown as Record<string, unknown>,
+  };
+}
+
 export interface FolderFileStats {
   fileCount: number;
   totalFileSize: number;
@@ -104,7 +128,8 @@ class MediaAssignmentSearchService {
     }
 
     try {
-      const results = await searchByText(normalizedQuery);
+      // Ask OMDb for the wanted type, so its ten results are all of it.
+      const results = await searchByText(normalizedQuery, mediaType);
       return results
         .filter((result) => {
           const resultType = result.Type === 'movie' ? 'movie' : 'series';
@@ -152,21 +177,37 @@ class MediaAssignmentSearchService {
   }
 
   /**
-   * Combined search: catalog first, then OMDB; deduplicated by imdbId
+   * The one title search: each source in turn, the catalog's matches first; an OMDb or TMDB
+   * match the catalog already has (same IMDb or TMDB id) is left out.
    */
-  async combinedSearch(
+  async search(
     searchQuery: string,
-    mediaType: 'movie' | 'series'
+    mediaType: TitleMediaType,
+    sources: TitleSource[],
   ): Promise<SearchResult[]> {
-    const [catalogResults, omdbResults] = await Promise.all([
-      this.searchCatalog(searchQuery, mediaType),
-      this.searchOMDB(searchQuery, mediaType),
+    const [catalogResults, omdbResults, tmdbResults] = await Promise.all([
+      sources.includes('catalog') ? this.searchCatalog(searchQuery, mediaType) : Promise.resolve([]),
+      sources.includes('omdb') ? this.searchOMDB(searchQuery, mediaType) : Promise.resolve([]),
+      sources.includes('tmdb') ? this.searchTMDB(searchQuery, mediaType) : Promise.resolve([]),
     ]);
 
     const catalogImdbIds = new Set(catalogResults.map((r) => r.imdbId).filter(Boolean));
-    const uniqueOmdbResults = omdbResults.filter((r) => !catalogImdbIds.has(r.imdbId));
+    const catalogTmdbIds = new Set(catalogResults.map(tmdbKeyOf).filter(Boolean));
+    return [
+      ...catalogResults,
+      ...omdbResults.filter((r) => !catalogImdbIds.has(r.imdbId)),
+      ...tmdbResults.filter((r) => !catalogTmdbIds.has(r.id)),
+    ];
+  }
 
-    return [...catalogResults, ...uniqueOmdbResults];
+  /** Combined search: catalog first, then OMDB; deduplicated by imdbId. */
+  async combinedSearch(searchQuery: string, mediaType: TitleMediaType): Promise<SearchResult[]> {
+    return this.search(searchQuery, mediaType, ['catalog', 'omdb']);
+  }
+
+  /** One title by its IMDb id, from OMDb (throws OMDb's own message when it has none). */
+  async lookupImdbId(imdbId: string): Promise<SearchResult> {
+    return searchResultFromOmdb(await this.getOMDBFullData(imdbId.trim()));
   }
 
   /**
@@ -213,32 +254,6 @@ class MediaAssignmentSearchService {
       console.error('TMDB search failed:', error);
       return [];
     }
-  }
-
-  /**
-   * Combined search: catalog first, then TMDB; deduplicated by tmdb id
-   */
-  async combinedSearchTmdb(
-    searchQuery: string,
-    mediaType: 'movie' | 'series'
-  ): Promise<SearchResult[]> {
-    const [catalogResults, tmdbResults] = await Promise.all([
-      this.searchCatalog(searchQuery, mediaType),
-      this.searchTMDB(searchQuery, mediaType),
-    ]);
-
-    const catalogTmdbIds = new Set(
-      catalogResults
-        .map((r) => {
-          const data = r.data as Record<string, unknown>;
-          const extIds = data?.externalIds as Record<string, unknown> | undefined;
-          return extIds?.tmdbId ? `tmdb-${extIds.tmdbId}` : null;
-        })
-        .filter(Boolean)
-    );
-
-    const uniqueTmdbResults = tmdbResults.filter((r) => !catalogTmdbIds.has(r.id));
-    return [...catalogResults, ...uniqueTmdbResults];
   }
 
   /**

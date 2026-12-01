@@ -2,7 +2,6 @@
 
 import React from 'react';
 import {
-  Autocomplete,
   Box,
   Button,
   Checkbox,
@@ -22,7 +21,9 @@ import {
 } from '@mui/material';
 import type { IngressQueueItem } from '@/service/ingress/IngressAutomationService';
 import type { SearchResult } from '@/service/library/MediaAssignmentSearchService';
+import TitleSearch from '@/components/search/TitleSearch';
 import {
+  ASSIGN_RESULTS_BATCH_SIZE,
   EpisodeAssignmentMapping,
   withEpisode,
   withEpisodeEnd,
@@ -33,20 +34,9 @@ import {
 type Props = {
   open: boolean;
   assigning: boolean;
-  assignSearching: boolean;
   assignTargetCount: number;
   assignMediaType: 'movie' | 'episode';
   onAssignMediaTypeChange: (value: 'movie' | 'episode') => void;
-  assignSearchMode: 'title' | 'imdb_id';
-  onAssignSearchModeChange: (mode: 'title' | 'imdb_id') => void;
-  assignSearchSource: 'omdb' | 'tmdb';
-  onAssignSearchSourceChange: (source: 'omdb' | 'tmdb') => void;
-  assignSearchQuery: string;
-  onAssignSearchQueryChange: (value: string) => void;
-  assignImdbQuery: string;
-  onAssignImdbQueryChange: (value: string) => void;
-  assignSearchResults: SearchResult[];
-  visibleAssignSearchResults: SearchResult[];
   selectedAssignResult: SearchResult | null;
   onSelectAssignResult: (value: SearchResult | null) => void;
   assignTargets: IngressQueueItem[];
@@ -54,9 +44,6 @@ type Props = {
   onEpisodeMappingChange: (itemId: string, mapping: EpisodeAssignmentMapping) => void;
   organizeAfterAssign: boolean;
   onOrganizeAfterAssignChange: (value: boolean) => void;
-  onSearch: () => void;
-  onImdbSearch: () => void;
-  onResultsScroll: (event: React.UIEvent<HTMLUListElement>) => void;
   onClose: () => void;
   onAssign: () => void;
 };
@@ -64,20 +51,9 @@ type Props = {
 const IngressManualAssignDialog: React.FC<Props> = ({
   open,
   assigning,
-  assignSearching,
   assignTargetCount,
   assignMediaType,
   onAssignMediaTypeChange,
-  assignSearchMode,
-  onAssignSearchModeChange,
-  assignSearchSource,
-  onAssignSearchSourceChange,
-  assignSearchQuery,
-  onAssignSearchQueryChange,
-  assignImdbQuery,
-  onAssignImdbQueryChange,
-  assignSearchResults,
-  visibleAssignSearchResults,
   selectedAssignResult,
   onSelectAssignResult,
   assignTargets,
@@ -85,9 +61,6 @@ const IngressManualAssignDialog: React.FC<Props> = ({
   onEpisodeMappingChange,
   organizeAfterAssign,
   onOrganizeAfterAssignChange,
-  onSearch,
-  onImdbSearch,
-  onResultsScroll,
   onClose,
   onAssign,
 }) => (
@@ -112,77 +85,16 @@ const IngressManualAssignDialog: React.FC<Props> = ({
           </Select>
         </FormControl>
 
-        <FormControl size="small" sx={{ maxWidth: 200 }}>
-          <InputLabel id="assign-search-mode-label">Search by</InputLabel>
-          <Select
-            labelId="assign-search-mode-label"
-            label="Search by"
-            value={assignSearchMode}
-            onChange={(event) => onAssignSearchModeChange(event.target.value as 'title' | 'imdb_id')}
-          >
-            <MenuItem value="title">Title</MenuItem>
-            <MenuItem value="imdb_id">IMDb ID</MenuItem>
-          </Select>
-        </FormControl>
-
-        {assignSearchMode === 'imdb_id' ? (
-          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-            <TextField
-              label="IMDb ID"
-              fullWidth
-              size="small"
-              value={assignImdbQuery}
-              placeholder="Example: tt1234567"
-              onChange={(event) => onAssignImdbQueryChange(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Enter' && assignImdbQuery.trim()) onImdbSearch(); }}
-            />
-            <Button variant="contained" onClick={onImdbSearch} disabled={assignSearching || !assignImdbQuery.trim()}>
-              {assignSearching ? 'Searching…' : 'Lookup'}
-            </Button>
-          </Box>
-        ) : (
-          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-            <FormControl size="small" sx={{ minWidth: 110 }}>
-              <InputLabel id="assign-source-label">Source</InputLabel>
-              <Select
-                labelId="assign-source-label"
-                label="Source"
-                value={assignSearchSource}
-                onChange={(event) => onAssignSearchSourceChange(event.target.value as 'omdb' | 'tmdb')}
-              >
-                <MenuItem value="omdb">OMDB</MenuItem>
-                <MenuItem value="tmdb">TMDB</MenuItem>
-              </Select>
-            </FormControl>
-            <TextField
-              label={assignMediaType === 'movie' ? 'Search movie' : 'Search series'}
-              fullWidth
-              size="small"
-              value={assignSearchQuery}
-              onChange={(event) => onAssignSearchQueryChange(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Enter' && assignSearchQuery.trim()) onSearch(); }}
-            />
-            <Button variant="contained" onClick={onSearch} disabled={assignSearching || !assignSearchQuery.trim()}>
-              {assignSearching ? 'Searching…' : 'Search'}
-            </Button>
-          </Box>
-        )}
-
-        <Autocomplete
-          options={visibleAssignSearchResults}
+        <TitleSearch
+          sources={['catalog']}
+          sourceChoices={['omdb', 'tmdb']}
+          allowImdbId
+          mediaType={assignMediaType === 'movie' ? 'movie' : 'series'}
+          label={assignMediaType === 'movie' ? 'Search movie' : 'Search series'}
+          pageSize={ASSIGN_RESULTS_BATCH_SIZE}
           value={selectedAssignResult}
-          onChange={(_, value) => onSelectAssignResult(value)}
-          getOptionLabel={(option) => `${option.title} (${option.year}) [${option.source}]`}
-          isOptionEqualToValue={(option, value) => option.id === value.id && option.source === value.source}
-          ListboxProps={{ onScroll: onResultsScroll }}
-          renderInput={(params) => <TextField {...params} label="Select title" size="small" />}
+          onChange={onSelectAssignResult}
         />
-
-        {assignSearchResults.length > visibleAssignSearchResults.length && (
-          <Typography variant="caption" color="text.secondary">
-            Showing {visibleAssignSearchResults.length} of {assignSearchResults.length} results. Scroll to the bottom to load more.
-          </Typography>
-        )}
 
         {assignMediaType === 'episode' && assignTargets.length > 0 && (
           <Box>

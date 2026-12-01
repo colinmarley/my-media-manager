@@ -1,5 +1,6 @@
 import { api } from '../api/apiClient';
-import { retrieveMediaDataById, retrieveMovieDataByTitle, retrieveShowDataByTitle, searchByText } from '@/service/omdb/OmdbService';
+import { retrieveMediaDataById, retrieveMovieDataByTitle, retrieveShowDataByTitle } from '@/service/omdb/OmdbService';
+import type { SearchResult } from '@/service/library/MediaAssignmentSearchService';
 import TmdbService from '@/service/tmdb/TmdbService';
 import { OmdbResponseFull } from '@/types/OmdbResponse.type';
 
@@ -471,47 +472,14 @@ const fetchBestOmdbData = async (result: ExternalSearchResult): Promise<{ omdbDa
   return { omdbData, tmdbId, imdbId: omdbData.imdbID };
 };
 
-export const searchExternalMetadataByImdbId = async (
-  imdbId: string,
-  mediaType: ImportMediaType
-): Promise<ExternalSearchResult[]> => {
-  const trimmed = imdbId.trim();
-  if (!trimmed) {
-    return [];
-  }
-
-  const omdbData = await retrieveMediaDataById(trimmed);
-  const result = mapOmdbResult(omdbData as unknown as Record<string, unknown>);
-  // Override mediaType with the caller's selection since OMDB may return 'game' etc.
-  result.mediaType = mediaType;
-  return [result];
-};
-
-export const searchExternalMetadata = async (
-  queryText: string,
-  mediaType: ImportMediaType,
-  source: ImportSource
-): Promise<ExternalSearchResult[]> => {
-  const trimmed = queryText.trim();
-  if (!trimmed) {
-    return [];
-  }
-
-  if (source === 'omdb') {
-    const results = await searchByText(trimmed);
-    return results
-      .map((entry) => mapOmdbResult(asRecord(entry)))
-      .filter((entry) => entry.mediaType === mediaType);
-  }
-
-  const tmdbPayload = mediaType === 'movie'
-    ? asRecord(await TmdbService.searchMovies(trimmed))
-    : asRecord(await TmdbService.searchTV(trimmed));
-
-  const tmdbResultsRaw = tmdbPayload['results'];
-  const tmdbResults = Array.isArray(tmdbResultsRaw) ? tmdbResultsRaw : [];
-
-  return tmdbResults.map((entry) => mapTmdbResult(asRecord(entry), mediaType));
+/**
+ * A TitleSearch pick (OMDb or TMDB) in the shape the save below takes. The type is the one the
+ * search was for: an IMDb id lookup can name a game or an episode.
+ */
+export const toExternalSearchResult = (result: SearchResult, mediaType: ImportMediaType): ExternalSearchResult => {
+  const raw = asRecord(result.data);
+  const mapped = result.source === 'tmdb' ? mapTmdbResult(raw, mediaType) : mapOmdbResult(raw);
+  return { ...mapped, mediaType };
 };
 
 export const saveExternalMetadataToCatalog = async (

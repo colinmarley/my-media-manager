@@ -49,12 +49,11 @@ import {
 import {
   ExternalSearchResult,
   ImportMediaType,
-  ImportSource,
   saveExternalMetadataToCatalog,
   SaveMetadataResult,
-  searchExternalMetadata,
-  searchExternalMetadataByImdbId,
+  toExternalSearchResult,
 } from '@/service/library/LibraryMetadataImportService';
+import TitleSearch from '@/components/search/TitleSearch';
 import MetadataConflictDialog from './_components/MetadataConflictDialog';
 import ManualAddTitle from './_components/ManualAddTitle';
 import DestFolderBrowser from './_components/DestFolderBrowser';
@@ -114,15 +113,10 @@ const TAB_VALUES = ['movie', 'series', 'documentary', 'live_performance', 'home_
 
 const MyLibraryPage = () => {
   const [selectedTab, setSelectedTab] = useState<TitlesTab>('movie');
-  const [searchSource, setSearchSource] = useState<ImportSource>('omdb');
   const [searchType, setSearchType] = useState<ImportMediaType>('movie');
   const [movieSubType, setMovieSubType] = useState<'live_performance' | 'home_video' | ''>('');
-  const [searchMode, setSearchMode] = useState<'title' | 'imdb_id'>('title');
-  const [searchText, setSearchText] = useState('');
-  const [searchLoading, setSearchLoading] = useState(false);
   const [saveLoadingId, setSaveLoadingId] = useState<string | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [searchResults, setSearchResults] = useState<ExternalSearchResult[]>([]);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [manualAdds, setManualAdds] = useState<(CatalogMovie | CatalogSeries)[]>([]);
   const [pendingConflict, setPendingConflict] = useState<SaveMetadataResult | null>(null);
@@ -230,27 +224,6 @@ const MyLibraryPage = () => {
     });
   };
 
-  const handleSearch = async () => {
-    setSearchError(null);
-    setImportStatus(null);
-    setSearchLoading(true);
-
-    try {
-      const results = searchMode === 'imdb_id'
-        ? await searchExternalMetadataByImdbId(searchText, searchType)
-        : await searchExternalMetadata(searchText, searchType, searchSource);
-      setSearchResults(results);
-      if (results.length === 0) {
-        setImportStatus('No matching titles found from the selected source.');
-      }
-    } catch (error) {
-      setSearchResults([]);
-      setSearchError(error instanceof Error ? error.message : 'Search failed.');
-    } finally {
-      setSearchLoading(false);
-    }
-  };
-
   const handleSaveResult = async (result: ExternalSearchResult) => {
     const candidateId = result.imdbId || result.tmdbId?.toString() || result.title;
     setSaveLoadingId(candidateId);
@@ -313,128 +286,92 @@ const MyLibraryPage = () => {
             Search OMDB or TMDB and save the match. Saved titles show up here and can be matched to files by ingest.
           </Typography>
 
-          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap', mb: 2 }}>
-            <TextField
-              label={searchMode === 'imdb_id' ? 'IMDb ID' : 'Search title'}
-              value={searchText}
-              onChange={(event) => setSearchText(event.target.value)}
-              placeholder={searchMode === 'imdb_id' ? 'tt1234567' : 'Battlestar Galactica'}
-              onKeyDown={(event) => { if (event.key === 'Enter' && searchText.trim()) handleSearch(); }}
-              sx={{ flex: '1 1 260px' }}
-              autoFocus
-            />
-            <FormControl sx={selectSx}>
-              <InputLabel id="library-mode-label">Search by</InputLabel>
-              <Select
-                labelId="library-mode-label"
-                label="Search by"
-                value={searchMode}
-                onChange={(event) => {
-                  setSearchMode(event.target.value as 'title' | 'imdb_id');
-                  setSearchText('');
-                  setSearchResults([]);
-                  setSearchError(null);
-                }}
-              >
-                <MenuItem value="title">Title</MenuItem>
-                <MenuItem value="imdb_id">IMDb ID</MenuItem>
-              </Select>
-            </FormControl>
-            {searchMode === 'title' && (
-              <FormControl sx={selectSx}>
-                <InputLabel id="library-source-label">Source</InputLabel>
-                <Select
-                  labelId="library-source-label"
-                  label="Source"
-                  value={searchSource}
-                  onChange={(event) => setSearchSource(event.target.value as ImportSource)}
-                >
-                  <MenuItem value="omdb">OMDB</MenuItem>
-                  <MenuItem value="tmdb">TMDB</MenuItem>
-                </Select>
-              </FormControl>
-            )}
-            <FormControl sx={selectSx}>
-              <InputLabel id="library-type-label">Type</InputLabel>
-              <Select
-                labelId="library-type-label"
-                label="Type"
-                value={searchType}
-                onChange={(event) => {
-                  setSearchType(event.target.value as ImportMediaType);
-                  setMovieSubType('');
-                }}
-              >
-                <MenuItem value="movie">Movie</MenuItem>
-                <MenuItem value="series">Show</MenuItem>
-              </Select>
-            </FormControl>
-            {searchType === 'movie' && (
-              <FormControl sx={{ minWidth: { xs: '100%', md: 170 } }}>
-                <InputLabel id="library-subtype-label">Subtype</InputLabel>
-                <Select
-                  labelId="library-subtype-label"
-                  label="Subtype"
-                  value={movieSubType}
-                  onChange={(event) => setMovieSubType(event.target.value as 'live_performance' | 'home_video' | '')}
-                >
-                  <MenuItem value="">None</MenuItem>
-                  <MenuItem value="live_performance">Live Performance</MenuItem>
-                  <MenuItem value="home_video">Home Video</MenuItem>
-                </Select>
-              </FormControl>
-            )}
-            <Button
-              variant="contained"
-              onClick={handleSearch}
-              disabled={searchLoading || !searchText.trim()}
-              startIcon={searchLoading ? <CircularProgress size={16} color="inherit" /> : <Search />}
-              sx={{ minHeight: 37, minWidth: 104 }}
-            >
-              Search
-            </Button>
-          </Stack>
-
-          {searchError && <Alert severity="error" sx={{ mb: 1.5 }}>{searchError}</Alert>}
-          {importStatus && <Alert severity="info" sx={{ mb: 1.5 }}>{importStatus}</Alert>}
-
-          {searchResults.length > 0 && (
-            <Box sx={{ ...gridSx, pt: 2, borderTop: 1, borderColor: 'divider' }}>
-              {searchResults.map((result) => {
-                const candidateId = result.imdbId || result.tmdbId?.toString() || result.title;
-                const poster = result.posterUrl && result.posterUrl !== 'N/A' ? result.posterUrl : null;
-                const saving = saveLoadingId === candidateId;
-
-                return (
-                  <Box key={`${result.source}-${candidateId}`}>
-                    <Box sx={posterFrameSx}>
-                      {poster ? (
-                        <Box component="img" src={poster} alt="" loading="lazy" sx={coverSx} />
-                      ) : (
-                        <PosterPlaceholder title={result.title} detail={result.year ? String(result.year) : undefined} />
-                      )}
-                    </Box>
-                    <Typography variant="subtitle2" component="h3" noWrap sx={{ mt: 1 }} title={result.title}>
-                      {result.title}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 1 }}>
-                      {[result.year || 'Year unknown', result.mediaType === 'movie' ? 'Movie' : 'Show', result.source.toUpperCase()].join(', ')}
-                    </Typography>
-                    <Button
-                      fullWidth
-                      size="small"
-                      variant="outlined"
-                      onClick={() => handleSaveResult(result)}
-                      disabled={saving}
-                      startIcon={saving ? <CircularProgress size={14} color="inherit" /> : null}
+          <TitleSearch
+            sources={[]}
+            sourceChoices={['omdb', 'tmdb']}
+            allowImdbId
+            autoFocus
+            mediaType={searchType}
+            label="Search title"
+            placeholder="Battlestar Galactica"
+            onSearchStart={() => { setSearchError(null); setImportStatus(null); }}
+            controls={(
+              <>
+                <FormControl size="small" sx={selectSx}>
+                  <InputLabel id="library-type-label">Type</InputLabel>
+                  <Select
+                    labelId="library-type-label"
+                    label="Type"
+                    value={searchType}
+                    onChange={(event) => {
+                      setSearchType(event.target.value as ImportMediaType);
+                      setMovieSubType('');
+                    }}
+                  >
+                    <MenuItem value="movie">Movie</MenuItem>
+                    <MenuItem value="series">Show</MenuItem>
+                  </Select>
+                </FormControl>
+                {searchType === 'movie' && (
+                  <FormControl size="small" sx={{ minWidth: { xs: '100%', md: 170 } }}>
+                    <InputLabel id="library-subtype-label">Subtype</InputLabel>
+                    <Select
+                      labelId="library-subtype-label"
+                      label="Subtype"
+                      value={movieSubType}
+                      onChange={(event) => setMovieSubType(event.target.value as 'live_performance' | 'home_video' | '')}
                     >
-                      Save to Library
-                    </Button>
-                  </Box>
-                );
-              })}
-            </Box>
-          )}
+                      <MenuItem value="">None</MenuItem>
+                      <MenuItem value="live_performance">Live Performance</MenuItem>
+                      <MenuItem value="home_video">Home Video</MenuItem>
+                    </Select>
+                  </FormControl>
+                )}
+              </>
+            )}
+            renderResults={(found) => (
+              <Box component="ul" aria-label="Search results" sx={{ ...gridSx, listStyle: 'none', m: 0, p: 0, pt: 2, borderTop: 1, borderColor: 'divider' }}>
+                {found.map((found1) => {
+                  const result = toExternalSearchResult(found1, searchType);
+                  const candidateId = result.imdbId || result.tmdbId?.toString() || result.title;
+                  const poster = result.posterUrl && result.posterUrl !== 'N/A' ? result.posterUrl : null;
+                  const saving = saveLoadingId === candidateId;
+
+                  return (
+                    <Box component="li" key={`${result.source}-${candidateId}`}>
+                      <Box sx={posterFrameSx}>
+                        {poster ? (
+                          <Box component="img" src={poster} alt="" loading="lazy" sx={coverSx} />
+                        ) : (
+                          <PosterPlaceholder title={result.title} detail={result.year ? String(result.year) : undefined} />
+                        )}
+                      </Box>
+                      <Typography variant="subtitle2" component="h3" noWrap sx={{ mt: 1 }} title={result.title}>
+                        {result.title}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 1 }}>
+                        {[result.year || 'Year unknown', result.mediaType === 'movie' ? 'Movie' : 'Show', result.source.toUpperCase()].join(', ')}
+                      </Typography>
+                      <Button
+                        fullWidth
+                        size="small"
+                        variant="outlined"
+                        onClick={() => handleSaveResult(result)}
+                        disabled={saving}
+                        aria-label={`Save ${result.title} to Library`}
+                        startIcon={saving ? <CircularProgress size={14} color="inherit" /> : null}
+                      >
+                        Save to Library
+                      </Button>
+                    </Box>
+                  );
+                })}
+              </Box>
+            )}
+          />
+
+          {searchError && <Alert severity="error" sx={{ my: 1.5 }}>{searchError}</Alert>}
+          {importStatus && <Alert severity="info" sx={{ my: 1.5 }}>{importStatus}</Alert>}
 
           <ManualAddTitle
             defaultKind={searchType === 'series' ? 'series' : movieSubType || 'movie'}

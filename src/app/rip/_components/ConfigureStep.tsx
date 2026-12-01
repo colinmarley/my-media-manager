@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Autocomplete, Box, Button, Chip, CircularProgress, Divider,
+  Alert, Box, Button, Chip, CircularProgress, Divider,
   FormControl, InputLabel, MenuItem,
   Paper, Select, Stack,
   TextField, ToggleButton, ToggleButtonGroup, Typography,
@@ -19,12 +19,26 @@ import { getMediaFiles } from '@/service/library/MediaFilesService';
 import {
   analyzeTitles, assignedEpisodeNumbers, autoAssignEpisodes, buildStartJobRequest, DEFAULT_EXTRA_TYPE,
   defaultsToExtra, discTypeFromScan, epCode, episodeValue, formatEpisodeNumbers, heldEpisodeNumbers,
-  isPreselected, POSTER_BASE, rangeEnd, SHORT_CLIP_SECONDS, startJobBlocker,
+  isPreselected, rangeEnd, SHORT_CLIP_SECONDS, startJobBlocker,
   suggestedRangeEnd, titleHintLabel, titleHintNote,
 } from './discRipperUtils';
 import ExtrasTypeSelector from './ExtrasTypeSelector';
 import DiscCatalogLinkPanel from './DiscCatalogLinkPanel';
 import OutputNamesPreview from './OutputNamesPreview';
+import TitleSearch from '@/components/search/TitleSearch';
+import type { SearchResult } from '@/service/library/MediaAssignmentSearchService';
+
+/** A TMDB search result as the rest of this step uses it. */
+const toTmdbResult = (result: SearchResult): TmdbResult => {
+  const raw = result.data as { id?: number; poster_path?: string | null };
+  return {
+    tmdbId: Number(raw.id),
+    type: result.type === 'series' ? 'tv' : 'movie',
+    name: result.title,
+    year: parseInt(result.year, 10) || 0,
+    posterPath: raw.poster_path ?? null,
+  };
+};
 
 export default function ConfigureStep({
   titles,
@@ -41,12 +55,8 @@ export default function ConfigureStep({
   suggestedDiscId?: string;
   onSubmit: (req: StartJobRequest) => void;
 }) {
-  // Search
-  const [searchInput, setSearchInput] = useState('');
-  const [searchValue, setSearchValue] = useState<TmdbResult | null>(null);
-  const [searchResults, setSearchResults] = useState<TmdbResult[]>([]);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The TMDB pick
+  const [searchValue, setSearchValue] = useState<SearchResult | null>(null);
 
   // TMDB data
   const [tmdbSeriesId, setTmdbSeriesId] = useState<number | null>(null);
@@ -139,49 +149,6 @@ export default function ConfigureStep({
     }
   }, [mediaType, preselected, titles, titleHints]);
 
-  // ── Search ────────────────────────────────────────────────────────────────
-
-  const doSearch = useCallback(async (q: string, type: 'show' | 'movie') => {
-    if (!q.trim()) { setSearchResults([]); return; }
-    setSearchLoading(true);
-    try {
-      let raw;
-      if (type === 'show') {
-        raw = await TmdbService.searchTV(q);
-        const results: TmdbResult[] = (raw.results ?? []).slice(0, 8).map((r: {
-          id: number; name?: string; first_air_date?: string; poster_path: string | null;
-        }) => ({
-          tmdbId: r.id, type: 'tv' as const,
-          name: r.name ?? '',
-          year: r.first_air_date ? parseInt(r.first_air_date) : 0,
-          posterPath: r.poster_path,
-        }));
-        setSearchResults(results);
-      } else {
-        raw = await TmdbService.searchMovies(q);
-        const results: TmdbResult[] = (raw.results ?? []).slice(0, 8).map((r: {
-          id: number; title?: string; release_date?: string; poster_path: string | null;
-        }) => ({
-          tmdbId: r.id, type: 'movie' as const,
-          name: r.title ?? '',
-          year: r.release_date ? parseInt(r.release_date) : 0,
-          posterPath: r.poster_path,
-        }));
-        setSearchResults(results);
-      }
-    } catch {
-      setSearchResults([]);
-    } finally {
-      setSearchLoading(false);
-    }
-  }, []);
-
-  const handleSearchInput = (value: string) => {
-    setSearchInput(value);
-    if (searchTimer.current) clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(() => doSearch(value, mediaType), 400);
-  };
-
   // ── TMDB selection ────────────────────────────────────────────────────────
 
   const fingerprint = discInfo?.fingerprint ?? null;
@@ -228,8 +195,9 @@ export default function ConfigureStep({
     }
   }, [titles, contentTypes, loadHeldEpisodes]);
 
-  const handleSelectResult = async (result: TmdbResult | null) => {
-    setSearchValue(result);
+  const handleSelectResult = async (picked: SearchResult | null) => {
+    setSearchValue(picked);
+    const result = picked ? toTmdbResult(picked) : null;
     setTmdbSeasons([]);
     setEpisodes([]);
     setAssignments({});
@@ -291,9 +259,7 @@ export default function ConfigureStep({
 
   const handleMediaTypeChange = (type: 'show' | 'movie') => {
     setMediaType(type);
-    setSearchInput('');
     setSearchValue(null);
-    setSearchResults([]);
     setTmdbSeasons([]);
     setEpisodes([]);
     setAssignments({});
@@ -446,57 +412,20 @@ export default function ConfigureStep({
           </Box>
         </Stack>
 
-        <Autocomplete
-          value={searchValue}
-          inputValue={searchInput}
-          options={searchResults}
-          loading={searchLoading}
-          getOptionLabel={(opt) => `${opt.name} (${opt.year || '?'})`}
-          isOptionEqualToValue={(a, b) => a.tmdbId === b.tmdbId}
-          filterOptions={(x) => x}
-          onInputChange={(_, value, reason) => {
-            if (reason === 'input') handleSearchInput(value);
-            else setSearchInput(value);
-          }}
-          onChange={(_, value) => handleSelectResult(value)}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              label={mediaType === 'show' ? 'Search show on TMDB' : 'Search movie on TMDB'}
-              size="small"
-              slotProps={{
-                input: {
-                  ...params.InputProps,
-                  endAdornment: (
-                    <>
-                      {searchLoading && <CircularProgress size={16} />}
-                      {params.InputProps.endAdornment}
-                    </>
-                  ),
-                },
-              }}
-            />
-          )}
-          renderOption={(props, option) => {
-            const { key, ...rest } = props as typeof props & { key: React.Key };
-            return (
-              <li key={key} {...rest}>
-                <Stack direction="row" spacing={1.5} alignItems="flex-start" sx={{ py: 0.25 }}>
-                  {option.posterPath
-                    ? <Box component="img" src={`${POSTER_BASE}${option.posterPath}`} alt=""
-                        sx={{ width: 32, height: 48, objectFit: 'cover', borderRadius: 0.5, flexShrink: 0 }} />
-                    : <Box sx={{ width: 32, height: 48, bgcolor: 'divider', borderRadius: 0.5, flexShrink: 0 }} />
-                  }
-                  <Box>
-                    <Typography variant="body2" fontWeight={500}>{option.name}</Typography>
-                    <Typography variant="caption" color="text.secondary">{option.year || '—'}</Typography>
-                  </Box>
-                </Stack>
-              </li>
-            );
-          }}
-          sx={{ mb: 2 }}
-        />
+        <Box sx={{ mb: 2 }}>
+          {/* A new type starts a new search: the key clears the old one. */}
+          <TitleSearch
+            key={mediaType}
+            sources={['tmdb']}
+            mediaType={mediaType === 'show' ? 'series' : 'movie'}
+            label={mediaType === 'show' ? 'Search show on TMDB' : 'Search movie on TMDB'}
+            searchAsYouType={400}
+            limit={8}
+            closeOnPick
+            value={searchValue}
+            onChange={(picked) => void handleSelectResult(picked)}
+          />
+        </Box>
 
         <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
           <TextField
