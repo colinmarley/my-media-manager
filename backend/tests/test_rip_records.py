@@ -43,7 +43,7 @@ def _payload(status: str = "delivered", **overrides) -> dict:
         "schema_version": 1,
         "job_id": JOB,
         "status": status,
-        "ripper_host": "ai-workstation",
+        "ripper_host": "media-server",
         "rip_started_at": "2026-11-22T20:00:00Z",
         "rip_finished_at": "2026-11-22T21:10:00Z",
         "delivered_at": "2026-11-22T21:12:00Z" if title_status == "delivered" else None,

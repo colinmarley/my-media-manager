@@ -8,7 +8,7 @@ The request is built exactly like backend/services/ingest_ai_classifier.py on
 feat/jev-ingest-decisions (one state per folder, one choice question per file).
 
   python bench.py --groups groups.jsonl --provider heuristic --out results/heuristic.jsonl
-  python bench.py --groups groups.jsonl --provider systemone --url http://jevlab-onejev:8101/v1 \
+  python bench.py --groups groups.jsonl --provider systemone --url http://<decider-host>:8101/v1 \
       --model jev-latest --name onejev-9b --out results/onejev-9b.jsonl
   python bench.py --report results/*.jsonl
 """
