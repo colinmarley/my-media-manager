@@ -233,7 +233,13 @@ async def create_folder(request: CreateFolderRequest, req: Request):
             data=result,
             timestamp=str(int(time.time()))
         )
-        
+
+    except PathSecurityError as e:
+        raise HTTPException(status_code=403, detail={
+            "type": "PathSecurityError",
+            "message": str(e),
+            "code": "INVALID_PATH"
+        })
     except Exception as e:
         raise HTTPException(status_code=400, detail={
             "type": "FileOperationError",

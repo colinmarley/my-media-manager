@@ -64,6 +64,12 @@ class _IngressEventHandler(FileSystemEventHandler):
         if not event.is_directory:
             self.watcher_service.on_file_modified(event.src_path)
 
+    def on_moved(self, event: FileSystemEvent) -> None:
+        # A rename inside a watched folder (a download finishing as
+        # "x.mkv.part" -> "x.mkv") is a move event, not a create.
+        if not event.is_directory:
+            self.watcher_service.on_file_moved(event.src_path, getattr(event, "dest_path", "") or "")
+
 
 class FileWatcherService:
     """Monitors ingress folders and queues stable media files for processing."""
@@ -214,6 +220,15 @@ class FileWatcherService:
     def on_file_modified(self, file_path: str) -> bool:
         """Handle file modification events from watchdog."""
         return self._register_file_event(file_path, "modified")
+
+    def on_file_moved(self, src_path: str, dest_path: str) -> bool:
+        """Handle a rename/move: forget the old path, track the new one."""
+        if src_path:
+            with self.lock:
+                self.pending_files.pop(os.path.abspath(src_path), None)
+        if not dest_path:
+            return False
+        return self._register_file_event(dest_path, "moved")
 
     def is_file_stable(self, file_path: str) -> bool:
         """Check whether a detected file has stopped changing."""
@@ -477,13 +492,21 @@ class FileWatcherService:
 
         return normalized_paths
 
+    @staticmethod
+    def _is_under(path_lower: str, root_lower: str) -> bool:
+        """Whether a (lower-cased, absolute) path is the root or inside it. A
+        sibling that merely starts with the root's name ("ingest2" next to
+        "ingest") is not."""
+        if path_lower == root_lower:
+            return True
+        return path_lower.startswith(root_lower.rstrip("\\/") + os.sep)
+
     def _get_ingress_root(self, file_path: str) -> str:
         normalized_path = os.path.abspath(file_path)
         normalized_path_lower = normalized_path.lower()
 
         for ingress_path in self.watched_paths:
-            ingress_path_lower = ingress_path.lower()
-            if normalized_path_lower.startswith(ingress_path_lower):
+            if self._is_under(normalized_path_lower, ingress_path.lower()):
                 return ingress_path
 
         return os.path.dirname(normalized_path)
@@ -500,7 +523,7 @@ class FileWatcherService:
         if self.watched_paths:
             normalized_path_lower = os.path.abspath(file_path).lower()
             watched_path_matches = any(
-                normalized_path_lower.startswith(ingress_path.lower())
+                self._is_under(normalized_path_lower, ingress_path.lower())
                 for ingress_path in self.watched_paths
             )
             if not watched_path_matches:
