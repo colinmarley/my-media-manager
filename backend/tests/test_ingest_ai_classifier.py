@@ -266,10 +266,10 @@ def _settings(monkeypatch, **values):
 
 
 def test_a_local_decider_needs_no_api_key(monkeypatch):
-    _settings(monkeypatch, ingest_ai_base_url="http://ai-workstation:8130/v1")
+    _settings(monkeypatch, ingest_ai_base_url="http://media-server:8130/v1")
     classifier = IngestAIClassifier.from_settings()
     assert classifier is not None
-    assert classifier.client.base_url == "http://ai-workstation:8130/v1"
+    assert classifier.client.base_url == "http://media-server:8130/v1"
 
 
 def test_hosted_jev_without_a_key_is_not_configured(monkeypatch):
