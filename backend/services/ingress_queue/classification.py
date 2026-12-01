@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy import select
 
 from db.models import IngressQueueItem as DBIngressQueueItem
-from services.content_verifier import claim_of, is_current
+from services.content_verifier import is_current
 from services.ingress_queue import models
 from services.ingress_queue.models import (
     QUEUE_COMPLETED,
@@ -152,52 +152,6 @@ class ClassificationMixin(QueueBase):
         )
         return results
 
-    async def get_ai_agreement_report(self, limit: int = 5000) -> Dict[str, Any]:
-        """Compare stored AI labels with the manual corrections made in review.
-
-        Every manual override is a case where the heuristic got it wrong (or the
-        user changed their mind), so "agreed" counts corrections the AI had
-        already proposed, i.e. clicks assist mode would have saved.
-        """
-        history = await self.get_processing_history_persisted(limit=limit)
-        latest: Dict[str, Dict[str, Any]] = {}
-        for event in history:
-            if event.get("event") != "classification_updated" or not event.get("classification_override"):
-                continue
-            latest[str(event.get("item_id"))] = event
-
-        min_confidence = self.ai_classifier.min_confidence if self.ai_classifier else None
-        cases: List[Dict[str, Any]] = []
-        for event in latest.values():
-            ai_label = event.get("ai_label")
-            ai_confidence = event.get("ai_confidence")
-            if ai_label is None:
-                ai = (event.get("parsed_info") or {}).get("ai_classification") or {}
-                ai_label, ai_confidence = ai.get("label"), ai.get("confidence")
-            cases.append({
-                "item_id": event.get("item_id"),
-                "file_name": event.get("file_name"),
-                "human_label": event.get("classification_override"),
-                "ai_label": ai_label,
-                "ai_confidence": ai_confidence,
-                "agreed": ai_label == event.get("classification_override") if ai_label else None,
-            })
-
-        with_ai = [c for c in cases if c["ai_label"]]
-        confident = [
-            c for c in with_ai
-            if min_confidence is not None and (c["ai_confidence"] or 0) >= min_confidence
-        ]
-        return {
-            "manual_corrections": len(cases),
-            "corrections_with_ai_label": len(with_ai),
-            "ai_agreed": sum(1 for c in with_ai if c["agreed"]),
-            "confident_ai_labels": len(confident),
-            "confident_ai_agreed": sum(1 for c in confident if c["agreed"]),
-            "min_confidence": min_confidence,
-            "cases": cases,
-        }
-
     # ------------------------------------------------------------------
     # Content verification (services/content_verifier.py): advisory only
     # ------------------------------------------------------------------
@@ -295,41 +249,3 @@ class ClassificationMixin(QueueBase):
             if await asyncio.to_thread(os.path.exists, row["file_path"]):
                 picked.append(row["id"])
         return picked
-
-    async def get_content_verify_report(self) -> Dict[str, Any]:
-        """Verdicts so far, and how each compares with what a reviewer later did.
-
-        "kept" means the item was completed with the match that was judged; "changed" means the
-        match is different now. A veto on a kept match is a false alarm; a confirm on a changed
-        one is a miss.
-        """
-        rows = await self._queue_rows(
-            (DBIngressQueueItem.id, DBIngressQueueItem.file_name, DBIngressQueueItem.status,
-             DBIngressQueueItem.parsed_info, DBIngressQueueItem.best_match),
-            DBIngressQueueItem.parsed_info.has_key("content_verification"),  # noqa: W601 (JSONB operator)
-            20000,
-        )
-        verdicts: Dict[str, Dict[str, int]] = {}
-        cases: List[Dict[str, Any]] = []
-        for row_id, file_name, status, parsed_info, best_match in rows:
-            result = (parsed_info or {}).get("content_verification") or {}
-            verdict = result.get("verdict")
-            if not verdict:
-                continue
-            current = claim_of({"best_match": best_match or {}, "parsed_info": parsed_info or {}})
-            if current != result.get("claim"):
-                outcome = "changed"
-            elif status == QUEUE_COMPLETED:
-                outcome = "kept"
-            else:
-                outcome = "open"
-            bucket = verdicts.setdefault(verdict, {"total": 0, "kept": 0, "changed": 0, "open": 0})
-            bucket["total"] += 1
-            bucket[outcome] += 1
-            if outcome != "open" or verdict in ("veto", "suggest"):
-                cases.append({
-                    "item_id": str(row_id), "file_name": file_name, "status": status, "verdict": verdict,
-                    "outcome": outcome, "claim": result.get("claim"), "current": current,
-                    "suggested": result.get("suggested"), "evidence": result.get("evidence"),
-                })
-        return {"verified": sum(b["total"] for b in verdicts.values()), "verdicts": verdicts, "cases": cases[:500]}

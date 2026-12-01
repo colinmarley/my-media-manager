@@ -257,27 +257,6 @@ def test_refresh_ai_classification_failure_is_recorded_not_raised(tmp_path, monk
     assert service.processing_history[-1]["event"] == "ai_classification_failed"
 
 
-def test_ai_report_counts_corrections_the_ai_already_proposed(tmp_path, monkeypatch):
-    service = _service("shadow", tmp_path, monkeypatch)
-    service.processing_history = [
-        {"event": "classification_updated", "item_id": "1", "file_name": "a.mkv",
-         "classification_override": "alternate_version", "ai_label": "alternate_version", "ai_confidence": 0.9},
-        {"event": "classification_updated", "item_id": "2", "file_name": "b.mkv",
-         "classification_override": "special_feature", "ai_label": "main_feature", "ai_confidence": 0.8},
-        {"event": "classification_updated", "item_id": "3", "file_name": "c.mkv",
-         "classification_override": "special_feature", "ai_label": None, "ai_confidence": None},
-        {"event": "classification_updated", "item_id": "4", "file_name": "d.mkv",
-         "classification_override": None},
-    ]
-
-    report = asyncio.run(service.get_ai_agreement_report())
-
-    assert report["manual_corrections"] == 3
-    assert report["corrections_with_ai_label"] == 2
-    assert report["ai_agreed"] == 1
-    assert report["confident_ai_agreed"] == 1
-
-
 def _settings(monkeypatch, **values):
     defaults = {"ingest_ai_mode": "shadow", "ingest_ai_api_key": "", "ingest_ai_base_url": "https://api.typesafe.ai/v1",
                 "ingest_ai_model": "jev-latest", "ingest_ai_min_confidence": 0.7, "ingest_ai_timeout_seconds": 60.0}
