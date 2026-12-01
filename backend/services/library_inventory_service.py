@@ -884,8 +884,10 @@ async def run_inventory_loop(
     interval_minutes: Optional[int] = None,
     initial_delay_seconds: float = 60.0,
 ):
-    """Scan shortly after startup, then once per interval, until cancelled."""
-    interval_seconds = max(1, interval_minutes or settings.inventory_interval_minutes) * 60
+    """Scan shortly after startup, then once per interval, until cancelled.
+
+    The interval is read after every scan, so a change in Settings > Server applies to the next wait.
+    """
     await asyncio.sleep(initial_delay_seconds)
     while True:
         try:
@@ -898,4 +900,4 @@ async def run_inventory_loop(
             pass
         except Exception as exc:  # pylint: disable=broad-except
             logger.error("Inventory loop failed", error=str(exc))
-        await asyncio.sleep(interval_seconds)
+        await asyncio.sleep(max(1, interval_minutes or settings.inventory_interval_minutes) * 60)

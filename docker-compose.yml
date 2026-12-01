@@ -109,9 +109,8 @@ services:
         NEXT_OUTPUT: standalone
         NEXT_IGNORE_LINT: "true"
         NEXT_IGNORE_TYPE_ERRORS: "true"
-        # Browser-side keys are baked into the client bundle at build time.
-        NEXT_PUBLIC_OMDB_API_KEY: ${NEXT_PUBLIC_OMDB_API_KEY:-}
-        NEXT_PUBLIC_TMDB_API_KEY: ${NEXT_PUBLIC_TMDB_API_KEY:-}
+        # No metadata keys here: OMDb and TMDB lookups go through the backend, which reads
+        # MEDIA_LIBRARY_OMDB_API_KEY / MEDIA_LIBRARY_TMDB_API_KEY.
     container_name: media-manager-frontend
     restart: unless-stopped
     labels:
