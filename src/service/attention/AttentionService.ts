@@ -28,6 +28,7 @@ export const ATTENTION_KIND_KEYS: AttentionKind[] = [
   'unprobed',
   'upgrade_candidate',
   'unripped_disc',
+  'possible_duplicate',
 ];
 
 /** True when the server has no To-Do list yet (the route answers 404 / 405). */

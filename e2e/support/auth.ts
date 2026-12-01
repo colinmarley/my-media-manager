@@ -10,7 +10,11 @@ import { Page, expect } from '@playwright/test';
 export async function login(page: Page) {
   const password = process.env.E2E_PASSWORD ?? 'C0d!ngC@rdsC0ff33';
   await page.goto('/login');
-  await page.getByLabel('Passphrase').fill(password);
+  // A failed fill() prints its value in Playwright's call log, so report the
+  // failure without it.
+  await page.getByLabel('Passphrase').fill(password).catch(() => {
+    throw new Error('Could not fill the passphrase field on /login (is this page already signed in?)');
+  });
   // Scoped to the form so a "Sign In" control elsewhere on the page can never
   // match ambiguously (the app shell is hidden on /login today).
   await page.locator('form').getByRole('button', { name: /sign in/i }).click();
