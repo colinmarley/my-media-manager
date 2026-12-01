@@ -254,7 +254,7 @@ def test_specials_number_past_disk_and_past_organized_items(tmp_path, monkeypatc
     (folder / 'Special Feature 1.mkv').write_bytes(b'x')
 
     service = IngressQueueService()
-    monkeypatch.setattr('services.ingress_queue_service._get_file_duration', lambda path: 7_000_000)
+    monkeypatch.setattr('services.ingress_queue.models._get_file_duration', lambda path: 7_000_000)
     # Organized in this run but, say, still being copied: number 2 is taken.
     done = _add_reviewed(service, tmp_path, 'Some Movie (2010)', 'Some Movie (2010) extra.mkv', 500_000)
     done.status = QUEUE_COMPLETED
@@ -367,7 +367,7 @@ def test_restart_keeps_the_organized_movie_as_anchor_for_its_extras(tmp_path, mo
         [main_row],  # completed rows in the open items' folders
     ]
     service = IngressQueueService(db_session_factory=lambda: _SequencedSession(results))
-    monkeypatch.setattr('services.ingress_queue_service._get_file_duration', lambda path: 7_000_000)
+    monkeypatch.setattr('services.ingress_queue.models._get_file_duration', lambda path: 7_000_000)
 
     assert asyncio.run(service.restore_from_db()) == 1
     assert service.items_by_id['main'].status == QUEUE_COMPLETED

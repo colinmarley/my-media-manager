@@ -14,6 +14,7 @@ import pytest
 
 from services import auto_matcher_service as ams
 from services import ingress_queue_service as iqs
+from services.ingress_queue import models as iq_models
 from services.auto_matcher_service import AutoMatcherService
 from services.disc_track_mapper import DiscTrackMapper, TrackFile, track_stem_key
 from services.ingress_queue_service import QUEUE_NEEDS_REVIEW, IngressQueueService
@@ -247,7 +248,7 @@ def _make_set(tmp_path, folder: str, minutes: Dict[str, float], monkeypatch):
         path = set_dir / f"{stem}.mkv"
         path.write_bytes(b"x")
         durations[os.path.abspath(path)] = m * 60000.0
-    monkeypatch.setattr(iqs, "_get_file_duration", lambda p: durations.get(os.path.abspath(p)))
+    monkeypatch.setattr(iq_models, "_get_file_duration", lambda p: durations.get(os.path.abspath(p)))
     monkeypatch.setattr(iqs.settings, "jellyfin_dest_base", os.fspath(tmp_path / "jellyfin"))
     return ingress_root, set_dir
 
