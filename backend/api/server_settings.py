@@ -74,6 +74,9 @@ def _read_only_rows() -> List[Dict[str, Any]]:
     return [
         {"key": "disc_ripper_url", "label": "Disc ripper address", "value": _address(settings.disc_ripper_url), "note": note},
         {"key": "localai_url", "label": "Vision model address", "value": _address(settings.localai_url), "note": note},
+        {"key": "jellyfin_url", "label": "Jellyfin address", "value": _address(settings.jellyfin_url), "note": note},
+        {"key": "jellyfin_public_url", "label": "Jellyfin address for browsers",
+         "value": _address(settings.jellyfin_public_url), "note": note},
     ]
 
 
@@ -88,6 +91,7 @@ async def _secret_rows(db: AsyncSession) -> List[Dict[str, Any]]:
          "set": bool(settings.ripper_service_token), "onStatusTab": False},
         {"key": "localai_api_key", "label": "Vision model key", "set": bool(settings.localai_api_key), "onStatusTab": False},
         {"key": "ingest_ai_api_key", "label": "Decision model key", "set": bool(settings.ingest_ai_api_key), "onStatusTab": False},
+        {"key": "jellyfin_api_key", "label": "Jellyfin key", "set": bool(settings.jellyfin_api_key), "onStatusTab": False},
     ]
 
 
