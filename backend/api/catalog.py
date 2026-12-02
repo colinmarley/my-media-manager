@@ -14,7 +14,7 @@ import uuid
 from dataclasses import dataclass
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, delete, update, or_, func
+from sqlalchemy import select, delete, update, or_, and_, func, literal, union
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from typing import Any, Literal
 
@@ -24,7 +24,7 @@ from api.mobile_auth import require_ripper_access
 from services.catalog_stats import RECENT_DAYS_DEFAULT, build_catalog_stats
 from config.settings import settings
 from services import loans as loan_service
-from services import deleted_records, media_file_index, release_coverage, storage_paths
+from services import deleted_records, jellyfin, media_file_index, release_coverage, storage_paths
 from utils.logging import logger
 
 # main.py includes this router behind a sign-in (web session or phone token).
@@ -500,12 +500,14 @@ def _catalog_order(model, sort: str | None) -> list:
     return [model.title, model.id]
 
 
-async def _catalog_rows(db: AsyncSession, model, params: CatalogListParams, response: Response) -> list:
-    if not params.active:
+async def _catalog_rows(db: AsyncSession, model, params: CatalogListParams, response: Response,
+                        extra_where=None) -> list:
+    if not params.active and extra_where is None:
         result = await db.execute(select(model).order_by(model.title))
         return result.scalars().all()
 
-    where = _catalog_filter(model, params.q)
+    clauses = [c for c in (_catalog_filter(model, params.q), extra_where) if c is not None]
+    where = and_(*clauses) if clauses else None
     stmt = select(model)
     if where is not None:
         stmt = stmt.where(where)
@@ -524,6 +526,84 @@ async def _catalog_rows(db: AsyncSession, model, params: CatalogListParams, resp
 
 
 # ---------------------------------------------------------------------------
+# Owned copies: how many discs and tapes hold a title
+#
+# Every movie and series the catalog returns carries ``ownedCopies``, the
+# number of distinct discs plus distinct tapes that hold it. A disc or tape
+# counts when any of the links discs_and_tapes_for_media follows points at the
+# title: disc_media_links / tape_media_links, a release (disc_sets) whose
+# release_contents name the title (each of its discs counts), or the legacy
+# raw_data.mediaId. So ownedCopies always equals len(discs) + len(tapes) of
+# GET /api/catalog/media/{type}/{id}/discs.
+#
+# It is computed, not stored: one grouped query per request, never one per title.
+# ---------------------------------------------------------------------------
+
+OWNED_FILTER_DESCRIPTION = (
+    "true: only titles with at least one disc or tape (ownedCopies > 0); false: only titles with none. "
+    "Counts toward the X-Total-Count total."
+)
+
+
+def owned_copies_subquery(media_type: str):
+    """``(media_id, owned)`` for every title of ``media_type`` (``movie`` | ``series``) held
+    by at least one disc or tape. UNION (not UNION ALL) drops an item reached two ways."""
+    holdings = union(
+        select(DiscMediaLink.media_id.label("media_id"), literal("disc").label("kind"),
+               DiscMediaLink.disc_id.label("item_id"))
+        .where(DiscMediaLink.media_type == media_type),
+        select(TapeMediaLink.media_id, literal("tape"), TapeMediaLink.tape_id)
+        .where(TapeMediaLink.media_type == media_type),
+        select(ReleaseContent.media_id, literal("disc"), Disc.id)
+        .join(Disc, Disc.set_id == ReleaseContent.release_id)
+        .where(ReleaseContent.media_type == media_type),
+        # Legacy scalar link (reassign-discs). Like discs_and_tapes_for_media it carries no type.
+        select(Disc.raw_data["mediaId"].astext, literal("disc"), Disc.id)
+        .where(Disc.raw_data["mediaId"].astext.isnot(None)),
+        select(Tape.raw_data["mediaId"].astext, literal("tape"), Tape.id)
+        .where(Tape.raw_data["mediaId"].astext.isnot(None)),
+    ).subquery("holdings")
+    return (
+        select(holdings.c.media_id.label("media_id"), func.count().label("owned"))
+        .group_by(holdings.c.media_id)
+        .subquery("owned_copies")
+    )
+
+
+def _owned_filter(model, media_type: str, owned: bool | None):
+    """WHERE clause for ``?owned=``: None adds nothing."""
+    if owned is None:
+        return None
+    owned_ids = select(owned_copies_subquery(media_type).c.media_id)
+    return model.id.in_(owned_ids) if owned else model.id.not_in(owned_ids)
+
+
+async def owned_copies(db: AsyncSession, media_type: str, ids: list[str] | None = None) -> dict[str, int]:
+    """``{title id: owned copies}`` in one grouped query; titles with none are left out.
+    ``ids`` limits it to those titles (a page); None counts them all (the full list)."""
+    counts = owned_copies_subquery(media_type)
+    stmt = select(counts.c.media_id, counts.c.owned)
+    if ids is not None:
+        if not ids:
+            return {}
+        stmt = stmt.where(counts.c.media_id.in_(ids))
+    return {media_id: int(owned) for media_id, owned in (await db.execute(stmt)).all()}
+
+
+async def _title_list(db: AsyncSession, model, media_type: str, params: CatalogListParams,
+                      owned: bool | None, response: Response) -> list[dict]:
+    rows = await _catalog_rows(db, model, params, response, _owned_filter(model, media_type, owned))
+    # A page asks for its own titles only; the full list counts everything in the same one query.
+    counts = await owned_copies(db, media_type, [row.id for row in rows] if params.limit is not None else None)
+    return [{**_row_to_dict(row), "ownedCopies": counts.get(row.id, 0)} for row in rows]
+
+
+async def _title_with_owned(db: AsyncSession, media_type: str, row) -> dict:
+    counts = await owned_copies(db, media_type, [row.id])
+    return {**_row_to_dict(row), "ownedCopies": counts.get(row.id, 0)}
+
+
+# ---------------------------------------------------------------------------
 # Movies
 # ---------------------------------------------------------------------------
 
@@ -531,9 +611,10 @@ async def _catalog_rows(db: AsyncSession, model, params: CatalogListParams, resp
 async def list_movies(
     response: Response,
     params: CatalogListParams = Depends(catalog_list_params),
+    owned: bool | None = Query(None, description=OWNED_FILTER_DESCRIPTION),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict]:
-    return [_row_to_dict(row) for row in await _catalog_rows(db, Movie, params, response)]
+    return await _title_list(db, Movie, "movie", params, owned, response)
 
 
 @router.get("/movies/lookup")
@@ -561,7 +642,15 @@ async def get_movie(movie_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     row = result.scalar_one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Movie not found")
-    return _row_to_dict(row)
+    return await _title_with_owned(db, "movie", row)
+
+
+@router.get("/movies/{movie_id}/jellyfin")
+async def get_movie_jellyfin(movie_id: str, db: AsyncSession = Depends(get_db)) -> dict:
+    row = (await db.execute(select(Movie).where(Movie.id == movie_id))).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Movie not found")
+    return await jellyfin.link_for_title("movie", row)
 
 
 def apply_movie_body(row, body: dict[str, Any]) -> None:
@@ -713,9 +802,10 @@ async def delete_movie(movie_id: str, db: AsyncSession = Depends(get_db)) -> dic
 async def list_series(
     response: Response,
     params: CatalogListParams = Depends(catalog_list_params),
+    owned: bool | None = Query(None, description=OWNED_FILTER_DESCRIPTION),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict]:
-    return [_row_to_dict(row) for row in await _catalog_rows(db, Series, params, response)]
+    return await _title_list(db, Series, "series", params, owned, response)
 
 
 @router.get("/series/lookup")
@@ -743,7 +833,15 @@ async def get_series(series_id: str, db: AsyncSession = Depends(get_db)) -> dict
     row = result.scalar_one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Series not found")
-    return _row_to_dict(row)
+    return await _title_with_owned(db, "series", row)
+
+
+@router.get("/series/{series_id}/jellyfin")
+async def get_series_jellyfin(series_id: str, db: AsyncSession = Depends(get_db)) -> dict:
+    row = (await db.execute(select(Series).where(Series.id == series_id))).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Series not found")
+    return await jellyfin.link_for_title("series", row)
 
 
 def apply_series_body(row, body: dict[str, Any]) -> None:

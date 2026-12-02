@@ -70,6 +70,12 @@ services:
       # Shared secret with disc-ripper-service (same value on its host). Empty:
       # the ripper-facing routes stay open and a startup warning says so.
       RIPPER_SERVICE_TOKEN: ${RIPPER_SERVICE_TOKEN:-}
+      # Jellyfin (optional) for the phone's "Watch in Jellyfin" button: the API
+      # address, the address a LAN browser opens (empty: JELLYFIN_URL), and an
+      # API key for item lookups. The key is never returned by any route.
+      JELLYFIN_URL: ${JELLYFIN_URL:-}
+      JELLYFIN_PUBLIC_URL: ${JELLYFIN_PUBLIC_URL:-}
+      JELLYFIN_API_KEY: ${JELLYFIN_API_KEY:-}
       # One-time login seed for an empty auth table (ignored once a hash exists).
       APP_DEFAULT_PASSWORD: ${APP_DEFAULT_PASSWORD:-}
       # Set false to skip the entrypoint's `alembic upgrade head`.

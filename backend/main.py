@@ -42,6 +42,7 @@ from api.extras import router as extras_router
 from api.tape_ingest import router as tape_ingest_router
 from api.tape_settings import apply_saved_tape_settings, router as tape_settings_router
 from api.server_settings import router as server_settings_router
+from api.server_info import router as server_info_router
 from services import server_settings
 from api.mobile_auth import require_any_auth, router as mobile_auth_router, warn_if_ripper_routes_open
 from api.media_images import router as media_images_router
@@ -648,6 +649,7 @@ app.include_router(extras_router, dependencies=SIGNED_IN)
 app.include_router(tape_ingest_router, dependencies=SIGNED_IN)
 app.include_router(tape_settings_router, dependencies=SIGNED_IN)
 app.include_router(server_settings_router)
+app.include_router(server_info_router)
 app.include_router(mobile_auth_router)
 app.include_router(media_images_router)
 app.include_router(metadata_search_router)

@@ -291,6 +291,25 @@ class LibrarySettings(BaseSettings):
         repr=False,
     )
 
+    # Jellyfin (optional), for the phone app's "Watch in Jellyfin" button
+    # (GET /api/server-info, GET /api/catalog/{movies|series}/{id}/jellyfin).
+    # jellyfin_url: where this backend reaches Jellyfin's API (may be a docker-internal name).
+    # jellyfin_public_url: what a browser on the LAN opens; empty means jellyfin_url.
+    # jellyfin_api_key: lets the backend look up a title's Jellyfin item id. Never returned.
+    jellyfin_url: str = Field(
+        default="",
+        validation_alias=AliasChoices("JELLYFIN_URL", "MEDIA_LIBRARY_JELLYFIN_URL"),
+    )
+    jellyfin_public_url: str = Field(
+        default="",
+        validation_alias=AliasChoices("JELLYFIN_PUBLIC_URL", "MEDIA_LIBRARY_JELLYFIN_PUBLIC_URL"),
+    )
+    jellyfin_api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("JELLYFIN_API_KEY", "MEDIA_LIBRARY_JELLYFIN_API_KEY"),
+        repr=False,
+    )
+
 
     # Tape ingest
     tape_ingest_ingress_folder: str = Field(

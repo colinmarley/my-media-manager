@@ -195,6 +195,9 @@ See `.env.example` (and the root `.env.example` for the Docker deploy) for the f
 | `MEDIA_LIBRARY_OMDB_API_KEY` | From https://www.omdbapi.com |
 | `MEDIA_LIBRARY_TMDB_API_KEY` | From https://www.themoviedb.org |
 | `JELLYFIN_DEST_BASE` | Destination root for organized media (e.g. `/ark/media/jellyfin`) |
+| `JELLYFIN_URL` | Jellyfin address the backend calls for item lookups, e.g. `http://jellyfin:8096` (optional) |
+| `JELLYFIN_PUBLIC_URL` | Jellyfin address a browser on the LAN opens; returned by `GET /api/server-info` (empty: `JELLYFIN_URL`) |
+| `JELLYFIN_API_KEY` | Jellyfin API key (Dashboard > API Keys) so `GET /api/catalog/{movies,series}/{id}/jellyfin` can find the item; never returned |
 | `MEDIA_LIBRARY_INGRESS_DEFAULT_PATHS` | Watched ingress folders (e.g. `["/ark/media/ingest"]`) |
 | `NAS_HOST` | NAS hostname or IP (optional) |
 | `MEDIA_LIBRARY_NAS_MOUNT_CHECK_PATH` | NAS mount health-check path (e.g. `/ark/media`) |
