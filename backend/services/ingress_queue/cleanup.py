@@ -7,6 +7,8 @@ its files are organized.
 """
 
 import asyncio
+import fnmatch
+import json
 import os
 import re
 import shutil
@@ -420,6 +422,39 @@ class CleanupMixin(QueueBase):
                 return
 
     @staticmethod
+    def _rip_delivery_in_progress(root_path: str) -> bool:
+        """Whether disc-ripper-service is still delivering into root_path.
+
+        The ripper copies each file to ``.<name>.<hex8>.partial`` and renames it when
+        the copy is done, and keeps its ``_rip_manifest.<job8>.json`` at status
+        ``delivering`` until the last file is in. Sweeping the folder in between
+        takes the copy away from under it and fails the rip (Generation Kill,
+        2026-12-03: the half-delivered E02 ended up in the library as a .partial).
+        """
+        from services.rip_records import MANIFEST_GLOB
+
+        for current_root, _dirs, files in os.walk(root_path):
+            for name in files:
+                if name.lower().endswith(".partial"):
+                    return True
+                if not fnmatch.fnmatch(name, MANIFEST_GLOB):
+                    continue
+                try:
+                    with open(os.path.join(current_root, name), encoding="utf-8") as handle:
+                        status = json.load(handle).get("status")
+                except (OSError, ValueError, AttributeError):
+                    continue
+                if status == "delivering":
+                    return True
+        return False
+
+    def _rip_paths_expected_under(self, root_path: str) -> bool:
+        """Whether a registered rip still has files to deliver under root_path."""
+        with self.lock:
+            expected = list(self.rip_expected_paths)
+        return any(self._is_within_path(path, root_path) for path in expected)
+
+    @staticmethod
     def _contains_files(root_path: str) -> bool:
         """Return True if any file exists under root_path."""
         for _, _, files in os.walk(root_path):
@@ -549,6 +584,16 @@ class CleanupMixin(QueueBase):
             return
 
         try:
+            if self._rip_paths_expected_under(source_root_abs) or self._rip_delivery_in_progress(source_root_abs):
+                # The next organized file from this rip finalizes the folder again.
+                logger.info(
+                    "Leaving ingress source folder in place while a rip is still delivering",
+                    item_id=item.id,
+                    source_root=source_root_abs,
+                )
+                return
+
+
             if not self._contains_files(source_root_abs):
                 removed_count = self._prune_empty_tree(source_root_abs)
                 if removed_count:
