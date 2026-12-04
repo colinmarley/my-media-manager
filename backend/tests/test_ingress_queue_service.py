@@ -148,6 +148,68 @@ def test_finalize_source_folder_moves_non_video_leftovers_to_target(tmp_path):
     assert not source_root.exists()
 
 
+def _ripped_show_layout(tmp_path):
+    """A show folder after the ripper delivered E01 and organizing moved it away."""
+    ingress_root = tmp_path / 'ingest'
+    source_root = ingress_root / 'Generation Kill (2008) [imdbid-tt0995832]'
+    season_dir = source_root / 'Season 01'
+    season_dir.mkdir(parents=True)
+    target_root = tmp_path / 'tv' / 'Generation Kill (2008) [imdbid-tt0995832]'
+    (target_root / 'Season 01').mkdir(parents=True)
+
+    service = IngressQueueService()
+    item = IngressQueueItem(
+        id='e01',
+        file_path=os.fspath(season_dir / 'Generation Kill S01E01 - Get Some.mkv'),
+        file_name='Generation Kill S01E01 - Get Some.mkv',
+        ingress_path=os.fspath(ingress_root),
+        file_size=123,
+        detected_at=0.0,
+        queued_at=0.0,
+        status=QUEUE_COMPLETED,
+        priority=5,
+        proposed_path=os.fspath(target_root / 'Season 01' / 'Generation Kill S01E01 Get Some.mkv'),
+    )
+    service.items_by_id[item.id] = item
+    service.item_order.append(item.id)
+    return service, item, source_root, season_dir, target_root
+
+
+def test_finalize_source_folder_leaves_a_ripper_partial_copy_alone(tmp_path):
+    service, item, source_root, season_dir, target_root = _ripped_show_layout(tmp_path)
+    partial = season_dir / '.Generation Kill S01E02 - The Cradle of Civilization.fcbf2f33.partial'
+    partial.write_bytes(b'half a copy')
+
+    asyncio.run(service._finalize_source_folder(item))
+
+    assert partial.exists()
+    assert not (target_root / 'Season 01' / partial.name).exists()
+
+
+def test_finalize_source_folder_waits_for_a_delivering_manifest(tmp_path):
+    service, item, source_root, _season_dir, target_root = _ripped_show_layout(tmp_path)
+    manifest = source_root / '_rip_manifest.7a30fb9a.json'
+    manifest.write_text('{"job_id": "7a30fb9a", "status": "delivering"}', encoding='utf-8')
+
+    asyncio.run(service._finalize_source_folder(item))
+    assert manifest.exists()
+
+    # Once the ripper marks the rip delivered, the leftovers are merged as before.
+    manifest.write_text('{"job_id": "7a30fb9a", "status": "delivered"}', encoding='utf-8')
+    asyncio.run(service._finalize_source_folder(item))
+    assert (target_root / manifest.name).exists()
+    assert not source_root.exists()
+
+
+def test_finalize_source_folder_waits_for_expected_rip_paths(tmp_path):
+    service, item, source_root, season_dir, _target_root = _ripped_show_layout(tmp_path)
+    service.expect_rip_paths([os.fspath(season_dir / 'Generation Kill S01E02 - The Cradle of Civilization.mkv')])
+
+    asyncio.run(service._finalize_source_folder(item))
+
+    assert season_dir.exists()
+
+
 def test_finalize_source_folder_does_not_move_when_sibling_items_need_review(tmp_path):
     ingress_root = tmp_path / 'ingest'
     source_root = ingress_root / 'Burlesque (2010)'
