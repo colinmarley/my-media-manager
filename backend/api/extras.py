@@ -34,7 +34,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.database import get_db
 from db.models import AssignmentExtraFile, MediaFile
-from api.auth import require_session
+# The phone app reviews rips too: these routes take the web session or a phone's token.
+from api.mobile_auth import require_any_auth
 from services import contact_sheet, existing_episodes, extra_preview, storage_paths
 from services.extras_taxonomy import CATEGORIES, CATEGORY_LABELS, CATEGORY_TO_FOLDER
 
@@ -159,7 +160,7 @@ async def list_categories() -> list[str]:
     return CATEGORIES
 
 
-@router.get("/category-info", dependencies=[Depends(require_session)])
+@router.get("/category-info", dependencies=[Depends(require_any_auth)])
 async def list_category_info() -> List[Dict[str, str]]:
     """Each extras type with its label and the Jellyfin folder it is filed in, in review order."""
     return [
@@ -202,7 +203,7 @@ def _held_file(req: Request, extra_id: str) -> str:
     return path
 
 
-@router.get("/{extra_id}/contact-sheet", dependencies=[Depends(require_session)])
+@router.get("/{extra_id}/contact-sheet", dependencies=[Depends(require_any_auth)])
 async def get_contact_sheet(extra_id: str, req: Request) -> FileResponse:
     """A JPEG of twelve evenly spaced frames from a held title (made on first request, then cached)."""
     view = _held_view(req, extra_id)
@@ -217,7 +218,7 @@ async def get_contact_sheet(extra_id: str, req: Request) -> FileResponse:
     return FileResponse(sheet, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
 
 
-@router.get("/{extra_id}/playback-info", dependencies=[Depends(require_session)])
+@router.get("/{extra_id}/playback-info", dependencies=[Depends(require_any_auth)])
 async def get_playback_info(extra_id: str, req: Request) -> dict:
     """The held title's length and audio tracks, so the player can jump anywhere and switch to a commentary."""
     return await asyncio.to_thread(extra_preview.playback_info, _held_file(req, extra_id))
@@ -252,7 +253,7 @@ class _ClosingStreamingResponse(StreamingResponse):
                 await aclose()
 
 
-@router.get("/{extra_id}/preview", dependencies=[Depends(require_session)])
+@router.get("/{extra_id}/preview", dependencies=[Depends(require_any_auth)])
 async def get_preview(
     extra_id: str,
     req: Request,
@@ -349,7 +350,7 @@ async def _update_held_extra(queue_service: Any, extra_id: str, body: RipReviewU
     return result
 
 
-@router.patch("/{extra_id}", dependencies=[Depends(require_session)])
+@router.patch("/{extra_id}", dependencies=[Depends(require_any_auth)])
 async def update_extra(
     extra_id: str, body: RipReviewUpdate, req: Request, db: AsyncSession = Depends(get_db)
 ) -> dict:
@@ -398,7 +399,7 @@ class ConfirmRequest(BaseModel):
     ids: List[str]
 
 
-@router.post("/confirm", dependencies=[Depends(require_session)])
+@router.post("/confirm", dependencies=[Depends(require_any_auth)])
 async def confirm_held(body: ConfirmRequest, req: Request) -> Dict[str, Any]:
     """Confirm each held title as it stands and file it, one at a time in list order.
 
