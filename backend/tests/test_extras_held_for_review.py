@@ -641,6 +641,8 @@ def test_an_extra_becomes_an_episode_and_back_in_review(tmp_path):
     assert "extras_category" not in episode.parsed_info
     assert episode.proposed_path == f"{SHOW_DIR}/Season 01/{SHOW_FOLDER} S01E03 Fight or Flight.mkv"
     assert service.is_held_rip_title(episode)
+    # The reason shown on the row follows the switch: it no longer calls the title an extra.
+    assert episode.parsed_info["review_reason"] == rip_records.EPISODE_HOLD_REASON
 
     # Matched again (a retry), the reviewer's decision beats the declaration.
     episode.status = "pending"
@@ -651,6 +653,7 @@ def test_an_extra_becomes_an_episode_and_back_in_review(tmp_path):
     assert extra.classification_override == "special_feature"
     assert "episode" not in extra.parsed_info and "episode" not in extra.best_match
     assert extra.proposed_path == f"{SHOW_DIR}/deleted scenes/Deleted Scene.mkv"
+    assert extra.parsed_info["review_reason"] == rip_records.EXTRA_HOLD_REASON
     with pytest.raises(ValueError):
         asyncio.run(service.update_rip_review(item.id, kind="extra", scope="season", season=-1))
 
