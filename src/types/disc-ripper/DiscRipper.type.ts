@@ -248,6 +248,7 @@ export const EXTRAS_CATEGORIES = [
 
 export type ExtrasCategory = typeof EXTRAS_CATEGORIES[number];
 
+/** The one table of extras type names in the web app. The backend's GET /api/media/extras/category-info wins where it answers. */
 export const EXTRAS_CATEGORY_LABELS: Record<ExtrasCategory, string> = {
   behind_the_scenes: 'Behind the Scenes',
   deleted_scene: 'Deleted Scene',
@@ -261,3 +262,27 @@ export const EXTRAS_CATEGORY_LABELS: Record<ExtrasCategory, string> = {
   blooper: 'Blooper',
   other: 'Other',
 };
+
+/**
+ * The Jellyfin subfolder each type is filed in (backend services/extras_taxonomy.py
+ * CATEGORY_TO_FOLDER). Jellyfin has no bloopers folder, so a blooper goes in "other".
+ */
+export const EXTRAS_CATEGORY_FOLDERS: Record<ExtrasCategory, string> = {
+  behind_the_scenes: 'behind the scenes',
+  deleted_scene: 'deleted scenes',
+  interview: 'interviews',
+  featurette: 'featurettes',
+  trailer: 'trailers',
+  scene: 'scenes',
+  sample: 'samples',
+  short: 'shorts',
+  clip: 'clips',
+  blooper: 'other',
+  other: 'other',
+};
+
+/** The label of an extras type; the slug itself for a type this app does not know. */
+export function extrasCategoryLabel(category: string | null | undefined): string {
+  if (!category) return '';
+  return EXTRAS_CATEGORY_LABELS[category as ExtrasCategory] ?? category;
+}

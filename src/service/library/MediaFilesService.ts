@@ -107,14 +107,27 @@ export async function removeMissingFileRecord(fileId: string): Promise<{ deleted
   return api.delete<{ deleted: string }>(`/api/catalog/media-files/${enc(fileId)}`);
 }
 
+/** What an extra should become: its type, its name (the title Jellyfin shows) and, for a show, where it belongs. */
+export interface ExtraChange {
+  category: string;
+  /** Left out: the server's default name. */
+  name?: string;
+  scope?: 'series' | 'season';
+  season?: number;
+}
+
 /**
- * Previews (dryRun) or applies a new type for an extra: the file is renamed in its folder to the
- * next free name for that type. The server refuses files that are missing or not extras.
+ * Previews (dryRun) or applies an extra's type, name and place: the file moves into the Jellyfin
+ * folder of its type (for a show, at series level or in a season), with its .nfo and subtitles.
+ * Works for an extra, and turns an episode or an unclassified file of a show into one. The server
+ * refuses with a readable reason (name taken, nothing would change, file missing).
  */
-export async function changeExtraType(fileId: string, category: string, dryRun: boolean): Promise<ExtraTypeResult> {
+export async function changeExtraType(fileId: string, change: ExtraChange, dryRun: boolean): Promise<ExtraTypeResult> {
   return api.post<ExtraTypeResult>(
     `/api/catalog/media-files/${enc(fileId)}/extra-type?dryRun=${dryRun ? 'true' : 'false'}`,
-    { category },
+    change,
+    // Applying moves the file on disk.
+    dryRun ? undefined : { timeoutMs: 0 },
   );
 }
 

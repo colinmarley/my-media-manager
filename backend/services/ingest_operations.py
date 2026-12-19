@@ -518,6 +518,24 @@ class MoveUndoService:
             await log.finish(op["id"], undone_at=_now())
             undone.append(op)
 
+        if not failures:
+            # Folders the change created (an extras folder, say), newest first, when nothing else is in them.
+            folders = [
+                op for op in rows
+                if op.get("op") == OP_MKDIR and op.get("status") == STATUS_DONE and not op.get("undone_at")
+            ]
+            for op in reversed(folders):
+                folder = str(op.get("dst") or "")
+                try:
+                    if folder and os.path.isdir(folder):
+                        if os.listdir(folder):
+                            continue  # holds files that were not ours
+                        os.rmdir(folder)
+                except OSError as exc:
+                    logger.warning("Could not remove a folder while undoing a move", path=folder, error=str(exc))
+                    continue
+                await log.finish(op["id"], undone_at=_now())
+
         await self._restore_rows(undone)
         return {
             "success": not failures,

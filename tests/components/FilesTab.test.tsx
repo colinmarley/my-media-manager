@@ -226,26 +226,57 @@ describe('FilesTab', () => {
     expect(onRemoveRecord).toHaveBeenCalledWith(MISSING);
   });
 
-  it('offers Change type only on an extra that is on disk', () => {
-    const onChangeExtraType = vi.fn();
+  it('offers Edit extra only on an extra that is on disk', () => {
+    const onEditExtra = vi.fn();
     const goneExtra = file({ id: 'gone-extra', fileName: 'Big Movie-scene.mkv', role: 'extra', isAvailable: false });
-    renderTab({ ...MOVIE_GROUPS, extras: [BARE, goneExtra] }, handlers({ onChangeExtraType }));
+    renderTab({ ...MOVIE_GROUPS, extras: [BARE, goneExtra] }, handlers({ onEditExtra }));
 
     for (const name of ['Big Movie (1995).mkv', 'Big Movie-scene.mkv']) {
       fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }));
-      expect(screen.queryByRole('menuitem', { name: 'Change type…' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Edit extra…' })).not.toBeInTheDocument();
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     }
 
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Big Movie - Trailer.mp4' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Change type…' }));
-    expect(onChangeExtraType).toHaveBeenCalledWith(BARE);
+    expect(screen.queryByRole('menuitem', { name: 'Make this an extra…' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit extra…' }));
+    expect(onEditExtra).toHaveBeenCalledWith(BARE);
   });
 
-  it('hides Change type when the page gives no handler for it', () => {
+  it('hides Edit extra when the page gives no handler for it', () => {
     renderTab(MOVIE_GROUPS, handlers());
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Big Movie - Trailer.mp4' }));
-    expect(screen.queryByRole('menuitem', { name: 'Change type…' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Edit extra…' })).not.toBeInTheDocument();
+  });
+
+  it('offers Make this an extra on a show\'s episode or unclassified file, not on an extra', () => {
+    const onMakeExtra = vi.fn();
+    const onEditExtra = vi.fn();
+    const loose = file({ id: 'loose', fileName: 'Show - Gag reel.mkv', role: 'other', seasonNumber: 1 });
+    const extra = file({ id: 'ex', fileName: 'Alternate opening.mkv', role: 'extra', seasonNumber: 1, relativePath: 'TV Shows/Show/Season 01/deleted scenes/Alternate opening.mkv' });
+    const groups = { ...SHOW_GROUPS, seasons: [{ ...SHOW_GROUPS.seasons[0], extras: [extra], other: [loose] }, SHOW_GROUPS.seasons[1]] };
+    renderTab(groups, handlers({ onMakeExtra, onEditExtra }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Show - S01E01.mkv' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Make this an extra…' }));
+    expect(onMakeExtra).toHaveBeenCalledWith(SHOW_GROUPS.seasons[0].episodes[0]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Show - Gag reel.mkv' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Make this an extra…' }));
+    expect(onMakeExtra).toHaveBeenCalledWith(loose);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Alternate opening.mkv' }));
+    expect(screen.queryByRole('menuitem', { name: 'Make this an extra…' })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Edit extra…' })).toBeInTheDocument();
+  });
+
+  it('shows an extra\'s type, read from its Jellyfin folder or its older-style name', () => {
+    const inFolder = file({ id: 'ds', fileName: 'Alternate ending.mkv', role: 'extra', relativePath: 'Movies/Big Movie (1995)/deleted scenes/Alternate ending.mkv' });
+    const suffixed = file({ id: 'sx', fileName: 'Big Movie (1995) 2-featurette.mkv', role: 'extra' });
+    renderTab({ ...MOVIE_GROUPS, extras: [BARE, inFolder, suffixed] });
+    expect(within(row('Alternate ending.mkv')).getByText('Extra · Deleted Scene')).toBeInTheDocument();
+    expect(within(row('Big Movie (1995) 2-featurette.mkv')).getByText('Extra · Featurette')).toBeInTheDocument();
+    expect(within(row('Big Movie - Trailer.mp4')).getByText('Extra')).toBeInTheDocument();
   });
 
   it('explains an empty inventory, offers a scan and shows the folder fallback', () => {

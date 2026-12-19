@@ -9,7 +9,7 @@ For the base movie/show ingest naming rules (folder structure, `[imdbid-...]`
 tagging, filename collision handling), see
 [`JELLYFIN_MEDIA_ORGANIZATION.md`](./JELLYFIN_MEDIA_ORGANIZATION.md) — this
 document doesn't repeat those, it covers what that one doesn't: extras
-categorization and the disc-ripper-service side of naming.
+and the disc-ripper-service side of naming.
 
 ## Pipeline Overview
 
@@ -24,20 +24,19 @@ _build_dest_name()          ──────►    ingest watcher detects file
         │ bind mount                    parses filename, matches
         │                               TMDB/OMDB, scores confidence
         ▼                                       │
-  filename carries                              ▼
-  the ONLY signal              AssignmentOrchestrator.auto_assign()
-  disc-ripper-service          creates MediaAssignment + MediaFile rows
-  can send —                            │
-  no HTTP push exists                   ▼
-  for content type          FileOrganizationService.organize_assignment()
+  rip record (PUT /api/rips/{id}                ▼
+  or _rip_manifest.*.json)     AssignmentOrchestrator.auto_assign()
+  says what each file is;      creates MediaAssignment + MediaFile rows
+  the filename repeats it               │
+                                        ▼
+                            FileOrganizationService.organize_assignment()
                              moves file into Jellyfin folder structure
 ```
 
-There is no API call from disc-ripper-service to my-media-manager's ingest
-pipeline for naming/classification — delivery is filesystem-only. The
-**filename itself** is the only channel available to communicate a title's
-role (main feature, trailer, deleted scene, etc.) across that boundary. This
-is why the suffix convention below has to match exactly on both sides.
+Files are delivered through the filesystem. What each file is travels in its
+rip record (see below); the file name carries it too, for files that arrive
+without one, which is why the suffix convention below has to match on both
+sides.
 
 ## disc-ripper-service naming (`backend/services/job_manager.py::_build_dest_name`)
 
@@ -67,63 +66,81 @@ ripper without the endpoint, or one that does not answer, leaves a
 Folder placement: `_ingest_folder_name()` builds
 `{Title} ({Year}) [imdbid-ttXXXXXXX]` (movies) or the same without the
 episode suffix, with `Season {NN}` appended for shows. Extras land in the
-**same folder as the main feature** at delivery time — my-media-manager's
-extras classifier is what sorts them into a subfolder later (see below).
+**same folder as the main feature** at delivery time; my-media-manager files
+them into their type folder (see below).
+
+The ripper also reports what it ripped (`PUT /api/rips/{job_id}`, or the
+`_rip_manifest.*.json` next to the files): for each file its disc title,
+season / episode and content type. The ingest queue matches a file with a rip
+record from that record, not from its name (`services/rip_records.py`).
 
 ## Extras Taxonomy (`my-media-manager/backend/services/extras_taxonomy.py`)
 
-Single source of truth for both repos' extras handling — this module is the
-one place the category list, folder names, and filename-suffix tokens are
-defined. If you add a category, update the `CONTENT_TYPE_SUFFIX` dict in
-disc-ripper-service's `job_manager.py` to match.
+Single source of truth for extras handling: the category list, labels, the
+Jellyfin folder of each category and the ripper's suffix tokens. If you add a
+category, update the `CONTENT_TYPE_SUFFIX` dict in disc-ripper-service's
+`job_manager.py` to match.
 
-| Category slug | On-disk Jellyfin folder | Filename suffix token |
-|---|---|---|
-| `behind_the_scenes` | `behind the scenes` | `-behindthescenes` |
-| `deleted_scene` | `deleted scenes` | `-deletedscene` |
-| `interview` | `interviews` | `-interview` |
-| `featurette` | `featurettes` | `-featurette` |
-| `trailer` | `trailers` | `-trailer` |
-| `scene` | `scenes` | `-scene` |
-| `sample` | `samples` | `-sample` |
-| `short` | `shorts` | `-short` |
-| `clip` | `clips` | `-clip` |
-| `blooper` | `bloopers` | `-blooper` |
-| `other` | `other` | `-other` |
+| Category slug | Label (default file name) | Jellyfin folder | Ripper suffix |
+|---|---|---|---|
+| `behind_the_scenes` | Behind the Scenes | `behind the scenes` | `-behindthescenes` |
+| `deleted_scene` | Deleted Scene | `deleted scenes` | `-deletedscene` |
+| `interview` | Interview | `interviews` | `-interview` |
+| `featurette` | Featurette | `featurettes` | `-featurette` |
+| `trailer` | Trailer | `trailers` | `-trailer` |
+| `scene` | Scene | `scenes` | `-scene` |
+| `sample` | Sample | `samples` | `-sample` |
+| `short` | Short | `shorts` | `-short` |
+| `clip` | Clip | `clips` | `-clip` |
+| `blooper` | Blooper | `other` (Jellyfin has no bloopers folder) | `-blooper` |
+| `other` | Other | `other` | `-other` |
 
-The suffix regex (`classify_extra_from_stem` in `extras_taxonomy.py`) matches
-the token at the **very end** of the filename stem, preceded by a space,
-dot, underscore, or dash. This is why disc-ripper-service's numbering scheme
-puts the disambiguating number *before* the dash-suffix
-(`Title (Year) 2-trailer.mkv`, not `Title (Year)-trailer2.mkv`) — the token
-has to stay exactly at the end to auto-classify.
+### How extras are filed
 
-### Where classification happens
+Jellyfin reads these folders inside a movie folder, a series folder and a
+season folder (there are no per-episode extras). The file name inside is free
+and is what Jellyfin shows as the extra's title, so the library files an extra
+as `<extras folder>/<name>.ext` (`extras_taxonomy.extra_relative_dir`):
 
-1. **At rip time** (disc-ripper-service): the user explicitly picks a
-   category per title via `ExtrasTypeSelector`. This is the most reliable
-   source — `source="inferred-from-ripper"` once it reaches the review queue.
-2. **At ingest time** (`jellyfin_movie_organizer.py` /
-   `jellyfin_show_organizer.py`, via the shared `classify_extra_from_stem`):
-   filename-suffix pattern matching, same table as above.
-3. **Manual review** (`/admin` → Extras Review tab, `api/extras.py`): every
-   auto-suggested category (from either path above) requires human
-   confirmation before the file is actually moved into its extras subfolder
-   — see `AssignmentExtraFile.confirmed` and
-   `file_organization_service.py::_get_source_files`, which only includes
-   confirmed extras when organizing an assignment.
+```
+Movies/Heat (1995) [imdbid-tt0113277]/featurettes/Making Of.mkv
+TV Shows/Lost (2004) [imdbid-tt0411008]/Season 01/deleted scenes/Deleted Scene 2.mkv
+TV Shows/Lost (2004) [imdbid-tt0411008]/behind the scenes/Cast Interviews.mkv
+```
 
-**Known gap:** ingest-time auto-detection currently only classifies files
-during the *manual* Jellyfin-reorganize pass
-(`jellyfin_movie_organizer.py`/`jellyfin_show_organizer.py`), not
-automatically as part of the live ingress queue processing
-(`services/ingress_queue/matching.py`). A file ripped without an explicit content type
-still lands as a generic `Special Feature N` at ingest time and needs a
-manual reorganize pass to get properly classified. Wiring automatic
-classification into the ingress queue itself is tracked separately (see the
-repo's task list / `AssignmentExtraFile` follow-up work) — it's a real
-architecture change to the live pipeline, not a naming-convention fix, which
-is why it's called out here rather than silently assumed to work.
+`<name>` is the name a person typed (`parsed_info.extras_name`; a real
+`custom_name` from the rip is the starting value), else the category label.
+Names are numbered per folder, case-insensitively, against the files on disk
+and the other files of the same pass: `Featurette`, `Featurette 2`, ...
+A show's extra goes to its season folder (`extras_scope = "season"`, the
+season from the rip) or, with no season or `extras_scope = "series"`, to the
+series folder. The organizer moves the ripper's same-stem sidecars (`.nfo`,
+subtitles) with the file under the new name and writes no episode `.nfo` for
+it. The suffix names (`Title (Year) 2-clip.mkv`) are only the ripper's
+delivery names now; older library files named that way are still read as
+extras (`library_path_parser`, `split_suffixed_stem`).
+
+### The rip review (Inbox > Extras to confirm, `api/extras.py`)
+
+The rip page picks an extra's type and assigns episodes by running time,
+without the video. So a ripped extra (`ingress_hold_rip_extras`) and a TV
+disc's episode (`ingress_hold_rip_episodes`), both on by default and
+toggled in Settings > Server, wait in the queue (`needs_review`) until a
+person confirms them in the review. There they can turn an extra into an
+episode or back, change its type, name, season or series level, or the
+episode's numbers and title; each change re-proposes the library path, and
+confirming files the item. A title ripped without an episode assignment, or
+held for read errors, is listed there too. A movie's main feature is not held.
+
+An extra already in the library is changed with
+`POST /api/catalog/media-files/{id}/extra-type` (`services/extra_type_change.py`):
+it moves to the folder of the new type, name and season inside its title
+folder, with its sidecars, recorded so Activity can undo it. An episode or
+unclassified file of a title folder can be made an extra the same way.
+
+The older `AssignmentExtraFile` review rows (`AssignmentExtraFile.confirmed`,
+`file_organization_service.py::_get_source_files`) are still listed after the
+held rip titles.
 
 ## Physical Media Linking
 

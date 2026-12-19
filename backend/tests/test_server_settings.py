@@ -93,6 +93,8 @@ def _row(report, key):
     ("session_length_hours", True),
     ("ingress_hold_rip_extras", "yes"),
     ("ingress_hold_rip_extras", 1),
+    ("ingress_hold_rip_episodes", "no"),
+    ("ingress_hold_rip_episodes", 0),
     ("omdb_api_key", "x"),
     ("database_url", "postgresql://x"),
 ])
@@ -109,6 +111,7 @@ def test_out_of_range_or_unknown_values_are_refused(key, value):
     ("inventory_interval_minutes", 10080),
     ("session_length_hours", 1),
     ("ingress_hold_rip_extras", False),
+    ("ingress_hold_rip_episodes", False),
 ])
 def test_values_in_range_are_taken(key, value):
     assert server_settings.validate(key, value) == value
@@ -157,6 +160,21 @@ def test_saved_values_are_applied_at_startup_and_bad_ones_skipped(monkeypatch):
     assert applied == {"ingress_hold_rip_extras": False}
     assert settings.ingress_hold_rip_extras is False
     assert settings.inventory_interval_minutes == 360
+
+
+def test_the_episode_hold_is_a_toggle_beside_the_extras_one(monkeypatch):
+    keys = [s.key for s in server_settings.SERVER_SETTINGS]
+    assert keys.index("ingress_hold_rip_episodes") == keys.index("ingress_hold_rip_extras") + 1
+    setting = server_settings.BY_KEY["ingress_hold_rip_episodes"]
+    assert (setting.group, setting.kind) == ("Inbox", "bool")
+    assert type(settings).model_fields["ingress_hold_rip_episodes"].default is True
+    monkeypatch.setattr(settings, "ingress_hold_rip_episodes", True)
+    db = FakeDb()
+    asyncio.run(server_settings.save(db, {"ingress_hold_rip_episodes": False}))
+    assert settings.ingress_hold_rip_episodes is False
+    assert db.stored() == {"ingress_hold_rip_episodes": False}
+    asyncio.run(server_settings.save(db, {"ingress_hold_rip_episodes": None}))
+    assert settings.ingress_hold_rip_episodes is True
 
 
 def test_sweep_timer_off_at_startup_needs_a_restart_to_start(monkeypatch):

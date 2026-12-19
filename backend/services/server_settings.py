@@ -98,7 +98,12 @@ SERVER_SETTINGS: List[ServerSetting] = [
     ),
     ServerSetting(
         "ingress_hold_rip_extras", "Hold ripped extras for review", "Inbox",
-        "A ripped extra waits in Extras Review (frames and a type picker) instead of going straight to the library.",
+        "A ripped extra waits in the rip review (frames and a type picker) instead of going straight to the library.",
+        "bool", "At once.",
+    ),
+    ServerSetting(
+        "ingress_hold_rip_episodes", "Hold ripped episodes for review", "Inbox",
+        "A TV disc's ripped episode waits in the rip review until its episode is confirmed, instead of going straight to the library.",
         "bool", "At once.",
     ),
     ServerSetting(

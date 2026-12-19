@@ -46,6 +46,9 @@ class LibrarySettings(BaseSettings):
     # A ripped extra's type is picked on the rip page without seeing the video. With this on, such
     # a file waits in Extras Review (frames + type picker) instead of going straight to the library.
     ingress_hold_rip_extras: bool = True
+    # The same for a TV disc's episodes: each waits in the review until a person confirms the
+    # episode it was assigned (the rip page assigns them by running time, without the video).
+    ingress_hold_rip_episodes: bool = True
     ingress_stability_poll_interval_seconds: int = 2
     # Polling is required for SMB/NFS shares (inotify doesn't work over the network).
     # Network paths are auto-detected at runtime; this flag forces polling unconditionally.
