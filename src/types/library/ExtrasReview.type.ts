@@ -46,6 +46,11 @@ export interface PendingExtra {
   discId?: string | null;
   /** Where confirming will file it, relative to the library, with forward slashes. */
   proposedPath?: string | null;
+  /**
+   * Held episodes: files already in the library for the same episode (library-relative paths).
+   * Confirming does not replace them; the new file is filed beside them.
+   */
+  existingCopies?: string[];
   discTitleIndex?: number | null;
   hasContactSheet?: boolean;
   /** After a save or confirm: the queue item's status ('completed', or 'failed' with `error`). */

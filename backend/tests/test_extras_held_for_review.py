@@ -785,6 +785,48 @@ async def test_the_api_lists_and_edits_a_held_episode(app, tmp_path):
         service._claimed_ids.discard(item.id)
 
 
+async def test_a_held_episode_already_in_the_library_is_reported(app, tmp_path, library):
+    service, _ = _service(tmp_path, {"Burn Notice S01E05.mkv": _show_episode()}, SHOW, subfolder="Season 01")
+    item = await service.process_next_item()
+    season = library / SHOW_DIR / "Season 01"
+    season.mkdir(parents=True)
+    async with _client(app, service) as ac:
+        (row,) = (await ac.get("/api/media/extras/pending")).json()
+        assert row["existingCopies"] == []
+
+        # An earlier rip of the same episode, a double episode that covers it, and files that
+        # do not: another episode, the episode's subtitles, the same number in another season.
+        for name in (f"{SHOW_FOLDER} S01E05 Family Business.mkv", "burn.notice.s01e04-e05.mp4",
+                     f"{SHOW_FOLDER} S01E15.mkv", f"{SHOW_FOLDER} S01E05 Family Business.srt",
+                     f"{SHOW_FOLDER} S02E05.mkv"):
+            (season / name).write_bytes(b"x")
+        (row,) = (await ac.get("/api/media/extras/pending")).json()
+        assert row["existingCopies"] == [
+            f"{SHOW_DIR}/Season 01/{SHOW_FOLDER} S01E05 Family Business.mkv",
+            f"{SHOW_DIR}/Season 01/burn.notice.s01e04-e05.mp4",
+        ]
+
+        # The answer to an edit carries it too, for the episode the title now is.
+        moved = (await ac.patch(f"/api/media/extras/{item.id}", json={"episode": 15, "episodeTitle": None})).json()
+        assert moved["existingCopies"] == [f"{SHOW_DIR}/Season 01/{SHOW_FOLDER} S01E15.mkv"]
+        free = (await ac.patch(f"/api/media/extras/{item.id}", json={"episode": 6})).json()
+        assert free["existingCopies"] == []
+
+        # An extra is never reported: it is filed under its own name in a type folder.
+        extra = (await ac.patch(f"/api/media/extras/{item.id}", json={"kind": "extra", "category": "clip"})).json()
+        assert extra["existingCopies"] == []
+
+
+def test_episodes_in_a_file_name():
+    from services.existing_episodes import episodes_in_name
+
+    assert episodes_in_name("Show (2007) S01E07E08 Double.mkv") == {1: {7, 8}}
+    assert episodes_in_name("show.s02e03-e05.mkv") == {2: {3, 4, 5}}
+    assert episodes_in_name("Show S01E07-1080p.mkv") == {1: {7}}
+    assert episodes_in_name("Show S01E05 and S01E06.mkv") == {1: {5, 6}}
+    assert episodes_in_name("Making of.mkv") == {}
+
+
 async def test_category_info_lists_label_and_folder_in_order(app, tmp_path):
     service, _ = await _held(tmp_path)
     async with _client(app, service) as ac:

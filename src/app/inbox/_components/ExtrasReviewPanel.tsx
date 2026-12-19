@@ -133,6 +133,9 @@ export default function ExtrasReviewPanel() {
           const confirming = confirmingGroups.has(group.key);
           const busy = confirming || ids.some((id) => savingIds.has(id));
           const notice = groupNotices[group.key];
+          const alreadyThere = group.items.filter(
+            (i) => i.kind === 'episode' && (i.existingCopies?.length ?? 0) > 0,
+          ).length;
           return (
             <Box component="section" key={group.key} aria-label={group.label}>
               <Stack
@@ -147,6 +150,11 @@ export default function ExtrasReviewPanel() {
                   <Typography variant="caption" color="text.secondary">
                     {group.items.length === 1 ? '1 title' : `${group.items.length} titles`} from one disc, in disc order
                   </Typography>
+                  {alreadyThere > 0 && (
+                    <Typography variant="caption" color="warning.main" component="div">
+                      {alreadyThere === 1 ? '1 episode is' : `${alreadyThere} episodes are`} already in the library
+                    </Typography>
+                  )}
                 </Box>
                 <Button
                   variant="outlined"
