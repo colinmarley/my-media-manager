@@ -246,7 +246,7 @@ def app():
 
 
 def _client(app, service):
-    from api.auth import require_session
+    from api.mobile_auth import require_any_auth
     from db.database import get_db
 
     async def override_db():
@@ -256,9 +256,26 @@ def _client(app, service):
         return MagicMock()
 
     app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[require_session] = override_auth
+    app.dependency_overrides[require_any_auth] = override_auth
     app.state.ingress_queue_service = service
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+
+def test_the_review_routes_take_a_phone_token_as_well_as_the_web_session():
+    """The phone app reviews rips too: no route here may insist on the web session cookie."""
+    from api import extras
+    from api.auth import require_session
+    from api.mobile_auth import require_any_auth
+
+    guarded = {}
+    for route in extras.router.routes:
+        calls = [dependency.call for dependency in route.dependant.dependencies]
+        assert require_session not in calls, route.path
+        guarded[(route.path, tuple(sorted(route.methods)))] = require_any_auth in calls
+    for path, methods in [("/api/media/extras/{extra_id}", ("PATCH",)), ("/api/media/extras/confirm", ("POST",)),
+                          ("/api/media/extras/category-info", ("GET",)),
+                          ("/api/media/extras/{extra_id}/contact-sheet", ("GET",))]:
+        assert guarded[(path, methods)], path
 
 
 async def _held(tmp_path):
