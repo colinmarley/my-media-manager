@@ -106,3 +106,60 @@ def test_classify_category_uncategorized_folder_returns_none():
     # CATEGORY slug (see _UNCATEGORIZED_EXTRA_FOLDERS) — still needs review.
     assert classify_extra_category_from_stem("extras") is None
     assert classify_extra_category_from_stem("theme-music") is None
+
+
+# -- the type-folder layout ---------------------------------------------------
+
+import pytest
+
+from services.extras_taxonomy import (
+    CATEGORY_LABELS,
+    clean_extra_name,
+    default_extra_name,
+    extra_relative_dir,
+    numbered_name,
+)
+from services.library_path_parser import parse_library_relative
+
+
+def test_every_category_has_a_label():
+    assert list(CATEGORY_LABELS) == CATEGORIES
+    assert default_extra_name("deleted_scene") == "Deleted Scene"
+    assert default_extra_name(None) == "Extra"
+
+
+def test_extra_folders_at_movie_series_and_season_level():
+    assert extra_relative_dir("Movies/Heat (1995)", "featurette") == "Movies/Heat (1995)/featurettes"
+    assert extra_relative_dir("TV Shows/Lost (2004)", "interview") == "TV Shows/Lost (2004)/interviews"
+    assert extra_relative_dir("TV Shows/Lost (2004)", "deleted_scene", 2) == "TV Shows/Lost (2004)/Season 02/deleted scenes"
+    assert extra_relative_dir("TV Shows/Lost (2004)/", "blooper", 0) == "TV Shows/Lost (2004)/Specials/other"
+    with pytest.raises(ValueError):
+        extra_relative_dir("Movies/Heat (1995)", "nonsense")
+
+
+@pytest.mark.parametrize("category", CATEGORIES)
+@pytest.mark.parametrize("title_dir, season, media_type, expected_season", [
+    ("Movies/Heat (1995) [imdbid-tt0113277]", None, "movie", None),
+    ("Documentaries/Free Solo (2018)", None, "documentary", None),
+    ("TV Shows/Lost (2004) [imdbid-tt0411008]", None, "series", None),
+    ("TV Shows/Lost (2004) [imdbid-tt0411008]", 3, "series", 3),
+    ("TV Shows/Lost (2004) [imdbid-tt0411008]", 0, "series", 0),
+])
+def test_every_extras_path_reads_back_as_an_extra(category, title_dir, season, media_type, expected_season):
+    # A free name, even one that looks like an episode code, stays an extra in its folder.
+    for name in (default_extra_name(category), "Lost S01E01 Pilot Commentary", "Making Of 2"):
+        parsed = parse_library_relative(f"{extra_relative_dir(title_dir, category, season)}/{name}.mkv")
+        expected_category = "other" if category == "blooper" else category
+        assert (parsed["media_type"], parsed["role"], parsed["extra_category"]) == (media_type, "extra", expected_category)
+        assert (parsed["season_number"], parsed["episode_number"]) == (expected_season, None)
+
+
+def test_names_are_cleaned_and_numbered():
+    assert clean_extra_name("  Making: Of?  ") == "Making Of"
+    assert clean_extra_name("Pilot / Commentary.mkv", ".mkv") == "Pilot - Commentary"
+    assert clean_extra_name("...Gag Reel...") == "Gag Reel"
+    for bad in ("", "  ", "?*:", ".", "x" * 151):
+        with pytest.raises(ValueError):
+            clean_extra_name(bad)
+    assert numbered_name("Featurette", []) == "Featurette"
+    assert numbered_name("Featurette", ["featurette", "FEATURETTE 2"]) == "Featurette 3"

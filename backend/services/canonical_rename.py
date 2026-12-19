@@ -19,12 +19,12 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from services import canonical_path, media_file_index, storage_paths
 import uuid
 
-from services.ingest_operations import OP_MOVE, ORIGIN_RENAME, OperationLog, OperationRecorder
+from services.ingest_operations import OP_MKDIR, OP_MOVE, ORIGIN_RENAME, OperationLog, OperationRecorder
 from utils.logging import logger
 
 SIDECAR_EXTENSIONS = (".nfo", ".srt", ".vtt", ".ass", ".ssa", ".sub", ".idx", ".sup", ".smi")
@@ -202,6 +202,27 @@ def _size(path: str) -> Optional[int]:
         return None
 
 
+async def _make_recorded_dirs(directory: str, recorder: Any) -> None:
+    """Create the missing levels of ``directory`` top down, one recorded mkdir each."""
+    missing: List[str] = []
+    current = os.path.normpath(directory)
+    while current and not os.path.isdir(current):
+        missing.append(current)
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    for folder in reversed(missing):
+        path = media_file_index.normalize_path(folder)
+        op_id = await recorder.before(OP_MKDIR, dst=path)
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except Exception as exc:
+            await recorder.failed(op_id, str(exc))
+            raise
+        await recorder.done(op_id)
+
+
 async def apply(session: Any, plan_obj: RenamePlan, file_manager: Any) -> Dict[str, Any]:
     """Move the file and its sidecars and relocate their rows. Returns ``{operations, sidecarErrors, row}``."""
     if plan_obj.conflict:
@@ -220,8 +241,15 @@ async def move_with_sidecars(
     target_path: str,
     sidecars: List[Tuple[str, str]],
     file_manager: Any,
+    on_moved: Optional[Callable[[str, str], None]] = None,
 ) -> Dict[str, Any]:
     """Move a file and its sidecars, record the moves and relocate the rows (``row`` keeps its id).
+
+    A destination folder that does not exist yet is created level by level,
+    each recorded as a ``mkdir`` of the same batch so an undo removes it again.
+    ``on_moved(src, dst)`` runs right after each move and before it is recorded
+    as done, so a file it edits (an nfo title) is recorded at its new size and
+    the undo's size check still holds.
 
     Returns ``{operations, sidecarErrors, row, moved}``; ``moved`` is the
     ``(src, dst)`` pairs that did move. A failed main move raises
@@ -234,6 +262,10 @@ async def move_with_sidecars(
     )
     operations: List[str] = []
     sidecar_errors: List[str] = []
+    try:
+        await _make_recorded_dirs(os.path.dirname(target_path), recorder)
+    except Exception as exc:  # pylint: disable=broad-except
+        raise RenameRefused(500, "RENAME_FAILED", f"Could not create the folder for the file: {exc}") from exc
     moves = [(current_path, target_path, True)] + [(s, d, False) for s, d in sidecars]
     moved: List[Tuple[str, str]] = []
     for src, dst, is_main in moves:
@@ -247,7 +279,12 @@ async def move_with_sidecars(
                 raise RenameRefused(500, "RENAME_FAILED", f"Could not rename the file: {exc}") from exc
             sidecar_errors.append(f"{os.path.basename(src)}: {exc}")
             continue
-        await recorder.done(op_id, dst=dst, size=size)
+        if on_moved is not None:
+            try:
+                on_moved(src, dst)
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.warning("Post-move step failed", path=dst, error=str(exc))
+        await recorder.done(op_id, dst=dst, size=_size(dst))
         operations.append(op_id)
         moved.append((src, dst))
 

@@ -4,6 +4,12 @@
  */
 import { formatChannelLayout } from '@/utils/format';
 import type { StatusTone } from '@/theme/tokens';
+import {
+  EXTRAS_CATEGORIES,
+  EXTRAS_CATEGORY_FOLDERS,
+  ExtrasCategory,
+  extrasCategoryLabel,
+} from '@/types/disc-ripper/DiscRipper.type';
 import { MediaFile, MediaFileGroups, SourceKind } from '@/types/library/MediaFile.type';
 
 const clean = (value: string | null | undefined): string | null => {
@@ -83,30 +89,42 @@ export function roleLabel(file: MediaFile): string {
   return ROLE_LABELS[file.role ?? ''] ?? 'Unclassified';
 }
 
-const EXTRA_SUFFIX_LABELS: Record<string, string> = {
-  behindthescenes: 'Behind the Scenes',
-  deletedscene: 'Deleted Scene',
-  interview: 'Interview',
-  featurette: 'Featurette',
-  trailer: 'Trailer',
-  scene: 'Scene',
-  sample: 'Sample',
-  short: 'Short',
-  clip: 'Clip',
-  blooper: 'Blooper',
-  other: 'Other',
+// The file-name suffix of each type is its slug without underscores ("-deletedscene").
+const EXTRA_SUFFIX_CATEGORIES: Record<string, ExtrasCategory> = Object.fromEntries(
+  EXTRAS_CATEGORIES.map((category) => [category.replace(/_/g, ''), category]),
+);
+
+// A type folder ("deleted scenes") back to its type. "other" holds bloopers too: it reads as Other.
+const EXTRA_FOLDER_CATEGORIES: Record<string, string> = {
+  ...Object.fromEntries(
+    EXTRAS_CATEGORIES.filter((c) => c !== 'blooper').map((category) => [EXTRAS_CATEGORY_FOLDERS[category], category]),
+  ),
+  bloopers: 'blooper',
 };
 
 /**
+ * An extra's type (extras category slug), or null. The server's `extraCategory` when the payload
+ * has it; otherwise the Jellyfin type folder the file sits in ("deleted scenes/Pilot.mkv");
+ * otherwise the suffix of an older-style name ("Title (Year) 2-deletedscene.mkv").
+ */
+export function extraCategoryOf(file: MediaFile): string | null {
+  if (file.role !== 'extra') return null;
+  if (clean(file.extraCategory)) return clean(file.extraCategory);
+  const path = file.relativePath || file.filePath || '';
+  const parent = path.split(/[\\/]/).slice(-2, -1)[0]?.trim().toLowerCase();
+  if (parent && EXTRA_FOLDER_CATEGORIES[parent]) return EXTRA_FOLDER_CATEGORIES[parent];
+  const suffix = /-([a-z]+)\.[a-z0-9]+$/i.exec(file.fileName ?? '')?.[1]?.toLowerCase();
+  return suffix ? EXTRA_SUFFIX_CATEGORIES[suffix] ?? null : null;
+}
+
+/**
  * What a file is, for a list that mixes episodes and extras: "S06E11", "Extra · Deleted Scene".
- * An extra's type is read off its file name ("Title (Year) 2-deletedscene.mkv"). A file with no
- * role yet falls back to what the scanner detected.
+ * A file with no role yet falls back to what the scanner detected.
  */
 export function fileKindLabel(file: MediaFile): string {
   if (file.role === 'extra') {
-    const suffix = /-([a-z]+)\.[a-z0-9]+$/i.exec(file.fileName ?? '')?.[1]?.toLowerCase();
-    const type = suffix ? EXTRA_SUFFIX_LABELS[suffix] : undefined;
-    return type ? `Extra · ${type}` : 'Extra';
+    const category = extraCategoryOf(file);
+    return category ? `Extra · ${extrasCategoryLabel(category)}` : 'Extra';
   }
   if (file.role) return roleLabel(file);
   return file.detectedMediaType ?? '—';

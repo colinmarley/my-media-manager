@@ -139,3 +139,15 @@ describe('fileKindLabel', () => {
     expect(fileKindLabel(file({ role: null, detectedMediaType: null, fileName: 'x.mkv' }))).toBe('—');
   });
 });
+
+describe('extraCategoryOf', () => {
+  it('reads the type from the server, then the Jellyfin folder, then the older-style name', async () => {
+    const { extraCategoryOf } = await import('@/service/library/mediaFileModel');
+    expect(extraCategoryOf(file({ role: 'extra', extraCategory: 'interview', fileName: 'x-trailer.mkv' }))).toBe('interview');
+    expect(extraCategoryOf(file({ role: 'extra', fileName: 'Alternate opening.mkv', relativePath: 'TV Shows/Show/Season 01/deleted scenes/Alternate opening.mkv' }))).toBe('deleted_scene');
+    expect(extraCategoryOf(file({ role: 'extra', fileName: 'Gag reel.mkv', filePath: '/lib/Movies/Heat (1995)/bloopers/Gag reel.mkv' }))).toBe('blooper');
+    expect(extraCategoryOf(file({ role: 'extra', fileName: 'Heat (1995) 2-behindthescenes.mkv' }))).toBe('behind_the_scenes');
+    expect(extraCategoryOf(file({ role: 'extra', fileName: 'Making Of.mkv', relativePath: 'Movies/Heat (1995)/Making Of.mkv' }))).toBeNull();
+    expect(extraCategoryOf(file({ role: 'episode', fileName: 'x-trailer.mkv' }))).toBeNull();
+  });
+});

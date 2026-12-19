@@ -122,6 +122,7 @@ class MatchingMixin(QueueBase):
                     keep_classification=existing_override in VALID_CLASSIFICATION_OVERRIDES,
                     previous=candidate.parsed_info,
                     hold_extras=settings.ingress_hold_rip_extras,
+                    hold_episodes=settings.ingress_hold_rip_episodes,
                 )
                 declared_class = parsed_info.get("classification_override")
                 if declared_class in VALID_CLASSIFICATION_OVERRIDES:

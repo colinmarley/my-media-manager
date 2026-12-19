@@ -16,7 +16,7 @@ each other in places. It provides two related but distinct vocabularies:
 """
 
 import re
-from typing import Dict, Iterable, Optional, Set
+from typing import Any, Dict, Iterable, Optional, Set
 
 # Canonical category slugs, in the order they should be offered in review UIs.
 CATEGORIES = [
@@ -47,6 +47,22 @@ CATEGORY_TO_FOLDER: Dict[str, str] = {
     # read as an episode. It is filed with the other extras Jellyfin knows.
     "blooper": "other",
     "other": "other",
+}
+
+# What a person reads for each category, and the default file name of an extra of that
+# type in its folder ("Deleted Scene", "Deleted Scene 2", ...).
+CATEGORY_LABELS: Dict[str, str] = {
+    "behind_the_scenes": "Behind the Scenes",
+    "deleted_scene": "Deleted Scene",
+    "interview": "Interview",
+    "featurette": "Featurette",
+    "trailer": "Trailer",
+    "scene": "Scene",
+    "sample": "Sample",
+    "short": "Short",
+    "clip": "Clip",
+    "blooper": "Blooper",
+    "other": "Other",
 }
 
 # "other" maps back to "other", not "blooper" (later entries win). A "bloopers" folder or a
@@ -257,3 +273,67 @@ def suffixed_stem(base: str, category: str, number: Optional[int] = None) -> str
     if number is None or number <= 1:
         return f"{base}-{suffix}"
     return f"{base} {number}-{suffix}"
+
+
+# ---------------------------------------------------------------------------
+# Extras filed in type folders (how the library files them now)
+# ---------------------------------------------------------------------------
+# Jellyfin reads an extras folder ("deleted scenes", "featurettes", ...) inside
+# a movie folder, a series folder or a season folder; the file name inside is
+# free and is what Jellyfin shows as the extra's title:
+#
+#   Movies/<Title (Year) [imdbid-tt…]>/featurettes/Making Of.mkv
+#   TV Shows/<Show (Year) [imdbid-tt…]>/Season 01/deleted scenes/Deleted Scene 2.mkv
+#   TV Shows/<Show (Year) [imdbid-tt…]>/behind the scenes/Cast Interviews.mkv
+
+MAX_EXTRA_NAME_LENGTH = 150
+
+
+def clean_extra_name(name: Any, extension: Optional[str] = None) -> str:
+    """``name`` made safe as a file name (no extension): invalid characters dropped,
+    spaces collapsed, no leading or trailing dots / spaces. A trailing ``extension``
+    typed with it is dropped. Raises ValueError when nothing is left or it is too long."""
+    from services.path_builder import PathBuilder
+
+    text = str(name or "").strip()
+    if extension and text.lower().endswith(extension.lower()) and len(text) > len(extension):
+        text = text[: -len(extension)]
+    cleaned = PathBuilder.sanitize(text).strip(" .")
+    if not cleaned:
+        raise ValueError("The name is empty once characters a file name cannot hold are removed")
+    if len(cleaned) > MAX_EXTRA_NAME_LENGTH:
+        raise ValueError(f"The name is longer than {MAX_EXTRA_NAME_LENGTH} characters")
+    return cleaned
+
+
+def default_extra_name(category: Optional[str]) -> str:
+    """The default name of an extra of ``category`` ("Deleted Scene"); "Extra" for no type."""
+    return CATEGORY_LABELS.get(category or "", "Extra")
+
+
+def numbered_name(base: str, taken: Iterable[str]) -> str:
+    """``base``, else ``base 2``, ``base 3``...: the first whose lower-cased form is not in ``taken``."""
+    used = {str(value).lower() for value in taken}
+    number = 1
+    while True:
+        candidate = base if number == 1 else f"{base} {number}"
+        if candidate.lower() not in used:
+            return candidate
+        number += 1
+
+
+def extra_relative_dir(title_dir: str, category: str, season: Optional[int] = None) -> str:
+    """The extras folder of ``category`` under ``title_dir`` (``<Category>/<title folder>``).
+
+    ``season`` (shows only) puts it in that season's folder (``Season 01``, ``Specials``);
+    None puts it at the title (movie or series) level. Raises ValueError for an unknown category.
+    """
+    from services.path_builder import ROLE_EPISODE, PathBuilder
+
+    folder = CATEGORY_TO_FOLDER.get(category)
+    if folder is None:
+        raise ValueError(f"Unknown extras category: {category}")
+    base = str(title_dir).replace("\\", "/").rstrip("/")
+    if season is not None:
+        base = f"{base}/{PathBuilder.season_folder(int(season), ROLE_EPISODE)}"
+    return f"{base}/{folder}"

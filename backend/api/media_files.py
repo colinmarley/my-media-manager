@@ -14,8 +14,9 @@ Every file of a library title, with its technical metadata and source disc / tap
   — the file's canonical name (dry run, the default) or the rename itself
   (services/canonical_rename.py).
 - ``POST /api/catalog/media-files/{file_id}/extra-type?dryRun=true|false``
-  ``{category}`` — the new name of an extra for another type (dry run, the
-  default) or the rename itself (services/extra_type_change.py).
+  ``{category, name?, scope?, season?}`` — where an extra goes for another
+  type, name or season (dry run, the default) or the move itself
+  (services/extra_type_change.py).
 - ``DELETE /api/catalog/media-files/{file_id}`` — forget the record of a file
   that is gone from disk. Refused (409) while the file is still there.
 
@@ -31,10 +32,10 @@ from __future__ import annotations
 
 import os
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -385,6 +386,12 @@ async def remove_missing_file_record(file_id: str, db: AsyncSession = Depends(ge
 
 class ExtraTypeRequest(BaseModel):
     category: str
+    # The file name to use (no extension); omitted or empty: the type's default name
+    # ("Featurette", "Featurette 2"...) for a file named by rule, else its current name.
+    name: Optional[str] = None
+    # Shows only: "series" level, or "season" (``season``, else the file's current season).
+    scope: Optional[Literal["series", "season"]] = None
+    season: Optional[int] = Field(default=None, ge=0)
 
 
 @router.post("/media-files/{file_id}/extra-type")
@@ -395,21 +402,26 @@ async def change_extra_type(
     dry_run: bool = Query(True, alias="dryRun"),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
-    """Change the type of an extra that is already in the library.
+    """Change the type, name or place of an extra in the library (or make a file of a title folder one).
 
-    The type is the file name's suffix, so this renames the file in its
-    folder to the next free name for the new type (``Title (Year)-blooper``,
-    then ``Title (Year) 2-blooper``, ...). Sidecars sharing the stem move with
-    it and a moved ``.nfo`` gets the new name as its title. The record keeps
-    its id, disc / tape link and assignment. Refused (409 / 422) for a file
-    that is missing, not an extra, outside the library, typed by its folder
-    instead of its name, already of that type, or for an unknown category.
+    The file moves to the Jellyfin extras folder of its type inside its
+    current title folder: the movie folder, the series folder, or a season
+    folder (``extras_taxonomy.extra_relative_dir``), under ``name`` or a
+    default name. Sidecars sharing the stem move with it and a moved ``.nfo``
+    gets the new name as its title; the moves (and any folder created) are
+    recorded together, so Activity can undo them. The record keeps its id,
+    disc / tape link and assignment, and its role / season follow the new
+    path. Refused (409 / 422) for a file that is missing, outside the library
+    or a title folder, a title's main file or version, an unknown category, a
+    name that is taken, or when nothing would change.
     """
     from services import attention_service, canonical_rename, extra_type_change, storage_paths
 
     row = await _file_or_404(db, file_id)
     try:
-        plan = await extra_type_change.plan(db, row, body.category.strip())
+        plan = await extra_type_change.plan(
+            db, row, body.category.strip(), name=body.name, scope=body.scope, season=body.season,
+        )
     except canonical_rename.RenameRefused as exc:
         raise _file_error(exc.status, exc.code, exc.message) from exc
 
@@ -448,6 +460,9 @@ async def change_extra_type(
         "sidecarErrors": sidecar_errors,
         "operations": operations,
         "nfoTitleUpdated": nfo_title_updated,
+        "name": plan.name,
+        "scope": plan.scope,
+        "season": plan.season,
         "file": await file_dto(db, row),
     }
 

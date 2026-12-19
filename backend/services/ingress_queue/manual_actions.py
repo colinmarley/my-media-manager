@@ -137,24 +137,319 @@ class ManualActionsMixin(QueueBase):
         )
         return item
 
-    @staticmethod
-    def is_held_extra(item: IngressQueueItem) -> bool:
-        """A ripped extra waiting in review for a person to confirm its type."""
-        parsed_info = item.parsed_info or {}
-        return (
-            item.status == QUEUE_NEEDS_REVIEW
-            and bool(parsed_info.get("extras_category") or (parsed_info.get("rip") or {}).get("content_type"))
-            and parsed_info.get("classification_override") == "special_feature"
-            and isinstance(parsed_info.get("rip"), dict)
-            and not parsed_info.get("extras_confirmed")
-        )
+    # ------------------------------------------------------------------
+    # The rip review: ripped extras and episodes waiting for a person
+    # ------------------------------------------------------------------
 
-    def held_extras(self) -> List[Dict[str, Any]]:
-        """The ripped extras waiting for their type to be confirmed, newest first."""
+    @staticmethod
+    def rip_title_is_show(item: IngressQueueItem) -> bool:
+        """The ripped title belongs to a TV show."""
+        parsed_info = item.parsed_info or {}
+        rip = parsed_info.get("rip") if isinstance(parsed_info.get("rip"), dict) else {}
+        if rip.get("media_type"):
+            return rip.get("media_type") == "show"
+        match_type = str((item.best_match or {}).get("media_type") or "").lower()
+        return parsed_info.get("media_type") == "episode" or match_type in ("episode", "series")
+
+    @staticmethod
+    def rip_title_kind(item: IngressQueueItem) -> Optional[str]:
+        """``extra`` (filed as a special feature), ``episode`` (a show's other titles) or None."""
+        parsed_info = item.parsed_info or {}
+        override = item.classification_override or parsed_info.get("classification_override")
+        if override == "special_feature":
+            return "extra"
+        if ManualActionsMixin.rip_title_is_show(item):
+            return "episode"
+        return None
+
+    @staticmethod
+    def is_held_rip_title(item: IngressQueueItem) -> bool:
+        """A ripped extra or show title waiting in review for a person to confirm it.
+
+        A movie's main feature is never listed here (it has nothing to confirm in this review).
+        """
+        from services import rip_records
+
+        parsed_info = item.parsed_info or {}
+        rip = parsed_info.get("rip")
+        if item.status != QUEUE_NEEDS_REVIEW or not isinstance(rip, dict) or rip_records.is_confirmed(parsed_info):
+            return False
+        is_extra = (
+            bool(parsed_info.get("extras_category") or rip.get("content_type"))
+            and parsed_info.get("classification_override") == "special_feature"
+        )
+        return is_extra or ManualActionsMixin.rip_title_is_show(item)
+
+    # The older names, for callers that only knew extras.
+    is_held_extra = is_held_rip_title
+
+    def held_rip_titles(self) -> List[Dict[str, Any]]:
+        """The ripped titles waiting in review: newest rip first, each rip's titles in disc order."""
         with self.lock:
             items = [self.items_by_id[item_id] for item_id in self.item_order]
-            held = [self._item_view(item) for item in items if self.is_held_extra(item)]
-        return sorted(held, key=lambda view: view.get("detected_at") or 0, reverse=True)
+            held = [self._item_view(item) for item in items if self.is_held_rip_title(item)]
+
+        def rip_of(view: Dict[str, Any]) -> Dict[str, Any]:
+            rip = (view.get("parsed_info") or {}).get("rip")
+            return rip if isinstance(rip, dict) else {}
+
+        newest: Dict[str, float] = {}
+        for view in held:
+            rip_id = str(rip_of(view).get("rip_id") or "")
+            newest[rip_id] = max(newest.get(rip_id, 0.0), float(view.get("detected_at") or 0))
+
+        def order(view: Dict[str, Any]) -> Tuple[Any, ...]:
+            rip = rip_of(view)
+            rip_id = str(rip.get("rip_id") or "")
+            index = rip.get("title_index")
+            return (
+                -newest.get(rip_id, 0.0),
+                rip_id,
+                index if isinstance(index, int) else 1 << 30,
+                str(view.get("file_name") or "").lower(),
+            )
+
+        return sorted(held, key=order)
+
+    held_extras = held_rip_titles
+
+    @staticmethod
+    def _int_or_error(value: Any, what: str, minimum: int = 0) -> int:
+        if isinstance(value, bool):
+            raise ValueError(f"The {what} must be a whole number")
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"The {what} must be a whole number") from None
+        if number != value and not (isinstance(value, str) and value.strip().isdigit()):
+            raise ValueError(f"The {what} must be a whole number")
+        if number < minimum:
+            raise ValueError(f"The {what} cannot be below {minimum}")
+        return number
+
+    @staticmethod
+    def _set_episode_numbers(
+        parsed_info: Dict[str, Any],
+        season: Any,
+        episode: Any,
+        episode_end: Any,
+        end_given: bool,
+    ) -> Optional[int]:
+        """Write an episode assignment into ``parsed_info`` (in place); returns the last episode kept.
+
+        ``season`` / ``episode`` replace the stored ones when not None. The last episode of a
+        multi-episode file: an explicit value (``end_given``, None included) is the reviewer's;
+        otherwise the end already stored is kept only while the episode is still the same.
+        """
+        episode_before = parsed_info.get("episode")
+        parsed_info.pop("unknown_episode", None)
+        if season is not None:
+            parsed_info["season"] = season
+        if episode is not None:
+            parsed_info["episode"] = episode
+        current = parsed_info.get("episode")
+        if end_given:
+            end = episode_end
+        elif current == episode_before:
+            end = parsed_info.get("episode_end")
+        else:
+            end = None
+        if not isinstance(end, int) or not isinstance(current, int) or end <= current:
+            end = None
+        if end is None:
+            parsed_info.pop("episode_end", None)
+        else:
+            parsed_info["episode_end"] = end
+        return end
+
+    async def update_rip_review(
+        self,
+        item_id: str,
+        *,
+        kind: Optional[str] = None,
+        category: Optional[str] = None,
+        name: Optional[str] = None,
+        scope: Optional[str] = None,
+        season: Any = None,
+        episode: Any = None,
+        episode_end: Any = None,
+        episode_title: Optional[str] = None,
+        confirmed: bool = False,
+        episode_end_given: Optional[bool] = None,
+    ) -> Optional[IngressQueueItem]:
+        """Change what a ripped title is filed as, and optionally confirm it.
+
+        ``kind`` turns the title into an ``extra`` (with its type ``category``, file ``name`` and,
+        for a show, ``scope`` / ``season``) or an ``episode`` of its show (``season``, ``episode``,
+        ``episode_end``, ``episode_title``). Without ``kind`` the other fields change the title as
+        it is. ``confirmed`` marks it as checked by a person, which ends the hold; the caller then
+        files it. Every change re-proposes the library path. ``episode_end_given`` says whether an
+        ``episode_end`` of None means "no last episode"; by default an end not given is kept while
+        the episode stays the same (as in ``manual_assign_item``).
+
+        Returns None for an unknown item; raises ValueError (plain message) for bad input and
+        QueueItemBusy while another action holds the item.
+        """
+        from services import rip_records
+        from services.extras_taxonomy import CATEGORIES, clean_extra_name
+
+        if kind not in (None, "extra", "episode"):
+            raise ValueError(f"Unknown kind '{kind}': use 'extra' or 'episode'")
+        if category is not None and category != "" and category not in CATEGORIES:
+            raise ValueError(f"Unknown category: {category}")
+        if scope is not None and scope not in ("season", "series"):
+            raise ValueError(f"Unknown scope '{scope}': use 'season' or 'series'")
+        season = None if season is None else self._int_or_error(season, "season")
+        episode = None if episode is None else self._int_or_error(episode, "episode number")
+        episode_end = None if episode_end is None else self._int_or_error(episode_end, "last episode number")
+
+        await self.hydrate_item(item_id)
+        with self.lock:
+            item = self.items_by_id.get(item_id)
+            if item is None:
+                return None
+            self.claim_locked(item)
+            stale_keys = self._item_proposal_keys(item)
+
+        try:
+            with self.lock:
+                changes = self._apply_rip_review(
+                    item, kind, category, name, scope, season, episode, episode_end, episode_title, confirmed,
+                    episode_end_given if episode_end_given is not None else episode_end is not None,
+                    CATEGORIES, clean_extra_name, rip_records,
+                )
+
+            if item.media_duration_ms is None and item.best_match:
+                item.media_duration_ms = models._get_file_duration(item.file_path)
+            await self._store_proposals(stale_keys | self._item_proposal_keys(item), skip_persist={item.id})
+            await self._persist_queue_item(item)
+            await self._record_history_event(item, "rip_review_updated", changes)
+        finally:
+            self.release_claim(item)
+        return item
+
+    def _apply_rip_review(
+        self,
+        item: IngressQueueItem,
+        kind: Optional[str],
+        category: Optional[str],
+        name: Optional[str],
+        scope: Optional[str],
+        season: Optional[int],
+        episode: Optional[int],
+        episode_end: Optional[int],
+        episode_title: Optional[str],
+        confirmed: bool,
+        end_given: bool,
+        categories: List[str],
+        clean_extra_name: Any,
+        rip_records: Any,
+    ) -> Dict[str, Any]:
+        """The in-memory part of :meth:`update_rip_review` (caller holds the lock). Returns the changes."""
+        parsed_info = dict(item.parsed_info or {})
+        best_match = dict(item.best_match) if isinstance(item.best_match, dict) and item.best_match else None
+        is_show = self.rip_title_is_show(item)
+        current = self.rip_title_kind(item)
+        target = kind or current
+        changes: Dict[str, Any] = {"kind": target, "confirmed": bool(confirmed)}
+
+        if target == "extra":
+            if category:
+                parsed_info["extras_category"] = category
+                changes["category"] = category
+            if name is not None:
+                if str(name).strip() == "":
+                    parsed_info.pop("extras_name", None)
+                    changes["name"] = None
+                else:
+                    extension = os.path.splitext(item.file_name or "")[1]
+                    parsed_info["extras_name"] = clean_extra_name(name, extension)
+                    changes["name"] = parsed_info["extras_name"]
+            if is_show:
+                if season is not None:
+                    parsed_info["season"] = season
+                    changes["season"] = season
+                if scope is not None:
+                    parsed_info["extras_scope"] = scope
+                    changes["scope"] = scope
+                if parsed_info.get("extras_scope") not in ("season", "series"):
+                    parsed_info["extras_scope"] = "season" if parsed_info.get("season") is not None else "series"
+                if parsed_info["extras_scope"] == "season" and parsed_info.get("season") is None:
+                    raise ValueError("A season-level extra needs a season number")
+            elif scope == "season" or season is not None:
+                raise ValueError("A movie's extra has no season")
+            if confirmed and parsed_info.get("extras_category") not in categories:
+                raise ValueError("Choose the extra's type before confirming it")
+
+            parsed_info["classification_override"] = override = "special_feature"
+            for key in ("episode", "episode_end", "episode_title", "unknown_episode"):
+                parsed_info.pop(key, None)
+            if best_match is not None:
+                for key in ("episode", "episode_end", "episode_title", "unknown_episode_number"):
+                    best_match.pop(key, None)
+                if is_show:
+                    best_match["season"] = parsed_info.get("season")
+            review: Dict[str, Any] = {"kind": "extra"}
+            if is_show:
+                review["season"] = parsed_info.get("season")
+            if confirmed:
+                parsed_info["extras_confirmed"] = True
+        elif target == "episode":
+            if not is_show:
+                raise ValueError("Only a TV show's title can be an episode")
+            parsed_info.pop("classification_override", None)
+            override = None
+            for key in ("extras_category", "extras_name", "extras_scope", "extras_confirmed"):
+                parsed_info.pop(key, None)
+            parsed_info["media_type"] = "episode"
+            end = self._set_episode_numbers(parsed_info, season, episode, episode_end, end_given)
+            if episode_title is not None:
+                title = str(episode_title).strip()
+                if title:
+                    parsed_info["episode_title"] = title
+                else:
+                    parsed_info.pop("episode_title", None)
+            if confirmed and (parsed_info.get("season") is None or parsed_info.get("episode") is None):
+                raise ValueError("Give the season and episode number before confirming this episode")
+            changes.update({
+                "season": parsed_info.get("season"), "episode": parsed_info.get("episode"),
+                "episode_end": end, "episode_title": parsed_info.get("episode_title"),
+            })
+            if best_match is not None:
+                best_match.pop("unknown_episode_number", None)
+                if str(best_match.get("media_type") or "").lower() not in ("episode", "series"):
+                    best_match["media_type"] = "episode"
+                best_match["season"] = parsed_info.get("season")
+                best_match["episode"] = parsed_info.get("episode")
+                best_match["episode_end"] = end
+                if parsed_info.get("episode_title"):
+                    best_match["episode_title"] = parsed_info["episode_title"]
+                else:
+                    best_match.pop("episode_title", None)
+            review = {
+                "kind": "episode",
+                "season": parsed_info.get("season"),
+                "episode": parsed_info.get("episode"),
+                "episode_end": end,
+                "episode_title": parsed_info.get("episode_title"),
+            }
+        else:
+            raise ValueError("This title is neither an extra nor a TV episode, so there is nothing to review here")
+
+        parsed_info["rip_review"] = review
+        if confirmed:
+            parsed_info["rip_confirmed"] = True
+            # A reviewer decided where this file goes: the hold has done its job.
+            parsed_info.pop(HOLD_REASON_KEY, None)
+            parsed_info.pop("review_reason", None)
+        item.parsed_info = parsed_info
+        item.classification_override = override
+        if target == "episode":
+            item.unknown_episode_label = None
+        if best_match is not None:
+            item.best_match = best_match
+        self._proposal_matches.pop(item.id, None)
+        return changes
 
     async def set_extras_category(
         self,
@@ -162,8 +457,8 @@ class ManualActionsMixin(QueueBase):
         category: Optional[str],
         confirmed: bool = False,
     ) -> Optional[IngressQueueItem]:
-        """Set the type of a held extra and re-propose its library name; ``confirmed`` also
-        marks the type as checked by a person, so the item is no longer held for it.
+        """Set the type of a held extra and re-propose its library path; ``confirmed`` also
+        marks it as checked by a person, so the item is no longer held for it.
 
         Raises ValueError for an unknown category, or when confirming an extra with no type.
         """
@@ -171,28 +466,7 @@ class ManualActionsMixin(QueueBase):
 
         if category is not None and category not in CATEGORIES:
             raise ValueError(f"Unknown category: {category}")
-        await self.hydrate_item(item_id)
-        with self.lock:
-            item = self.items_by_id.get(item_id)
-            if item is None:
-                return None
-            parsed_info = dict(item.parsed_info or {})
-            if category:
-                parsed_info["extras_category"] = category
-            if confirmed:
-                if parsed_info.get("extras_category") not in CATEGORIES:
-                    raise ValueError("Cannot confirm an extra with no category set")
-                parsed_info["extras_confirmed"] = True
-            item.parsed_info = parsed_info
-
-        await self._store_proposals(self._item_proposal_keys(item), skip_persist={item.id})
-        await self._persist_queue_item(item)
-        await self._record_history_event(
-            item,
-            "extras_category_updated",
-            {"extras_category": (item.parsed_info or {}).get("extras_category"), "confirmed": confirmed},
-        )
-        return item
+        return await self.update_rip_review(item_id, kind="extra", category=category, confirmed=confirmed)
 
     async def mark_complete(
         self,
@@ -452,7 +726,6 @@ class ManualActionsMixin(QueueBase):
         }
 
         parsed_info = dict(item.parsed_info or {})
-        parsed_episode_before = parsed_info.get("episode")
         parsed_info["media_type"] = normalized_media_type
         # A reviewer decided where this file goes: the hold has done its job.
         parsed_info.pop(HOLD_REASON_KEY, None)
@@ -460,33 +733,20 @@ class ManualActionsMixin(QueueBase):
             if unknown_episode:
                 parsed_info.pop("season", None)
                 parsed_info.pop("episode", None)
-                parsed_info["unknown_episode"] = True
-            else:
-                parsed_info.pop("unknown_episode", None)
-                if match_payload.get("season") is not None:
-                    parsed_info["season"] = match_payload.get("season")
-                if match_payload.get("episode") is not None:
-                    parsed_info["episode"] = match_payload.get("episode")
-            # The last episode of a multi-episode file. An explicit value (or an
-            # explicit None) is the reviewer's; when the caller says nothing, the
-            # end read from the name is kept only if the episode is still the same.
-            episode = parsed_info.get("episode")
-            if "episode_end" in match_payload:
-                episode_end = match_payload.get("episode_end")
-            elif episode == parsed_episode_before:
-                episode_end = parsed_info.get("episode_end")
-            else:
-                episode_end = None
-            if (
-                unknown_episode
-                or not isinstance(episode_end, int) or not isinstance(episode, int)
-                or episode_end <= episode
-            ):
-                episode_end = None
-            if episode_end is None:
                 parsed_info.pop("episode_end", None)
+                parsed_info["unknown_episode"] = True
+                episode_end = None
             else:
-                parsed_info["episode_end"] = episode_end
+                # The last episode of a multi-episode file. An explicit value (or an
+                # explicit None) is the reviewer's; when the caller says nothing, the
+                # end read from the name is kept only if the episode is still the same.
+                episode_end = self._set_episode_numbers(
+                    parsed_info,
+                    match_payload.get("season"),
+                    match_payload.get("episode"),
+                    match_payload.get("episode_end"),
+                    "episode_end" in match_payload,
+                )
             best_match["episode_end"] = episode_end
         else:
             parsed_info.pop("episode_end", None)

@@ -31,8 +31,8 @@ export const PAGE_HELP: Record<HelpPage, HelpItem[]> = {
       secondary: 'Group by folder lists the files folder by folder, so a whole disc or season can be accepted at once.',
     },
     {
-      primary: 'Confirm the extras',
-      secondary: 'Bonus material such as trailers, deleted scenes and interviews waits under Extras to confirm until you say what kind of extra each file is.',
+      primary: 'Confirm what was ripped',
+      secondary: 'Episodes and extras from a disc rip wait under Rips to confirm. Check each episode number, or the type and name of each extra, then confirm to file it.',
     },
   ],
   rip: [

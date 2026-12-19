@@ -1,4 +1,5 @@
-"""POST /api/catalog/media-files/{id}/extra-type: changing the type of an extra on a tmp_path library."""
+"""POST /api/catalog/media-files/{id}/extra-type: changing the type, name or place of an extra on a
+tmp_path library. The extra goes to the Jellyfin folder of its type, under a free name."""
 
 import os
 from datetime import datetime, timezone
@@ -81,10 +82,10 @@ def _scene(root, **fields):
     return _row(root, SCENE, **fields)
 
 
-async def _post(app, session, category, *, dry_run=None, file_id="f1"):
+async def _post(app, session, category, *, dry_run=None, file_id="f1", **extra):
     params = {} if dry_run is None else {"dryRun": "true" if dry_run else "false"}
     async with _client(app, session) as ac:
-        return await ac.post(URL.format(file_id), params=params, json={"category": category})
+        return await ac.post(URL.format(file_id), params=params, json={"category": category, **extra})
 
 
 def _listing(root, rel=SEASON):
@@ -121,7 +122,11 @@ def test_every_category_has_a_suffix_the_library_parser_reads_back():
 
 # -- the endpoint ----------------------------------------------------------
 
-async def test_renames_the_file_moves_its_sidecars_and_keeps_the_record(app, library):
+SHOW = "TV Shows/Burn Notice (2007)"
+MOVIE = "Movies/Inception (2010)"
+
+
+async def test_moves_a_suffix_named_extra_into_its_type_folder_with_its_sidecars(app, library):
     row = _scene(library)
     extra = AssignmentExtraFile(id="x1", assignment_id="a1", media_file_id="f1", category="scene", source="inferred")
     session = FakeSession([row, extra])
@@ -131,70 +136,149 @@ async def test_renames_the_file_moves_its_sidecars_and_keeps_the_record(app, lib
     assert resp.status_code == 200, resp.text
     body = resp.json()
 
-    new_name = "Burn Notice (2007)-featurette.mkv"
-    assert _listing(library) == sorted([
-        new_name, "Burn Notice (2007)-featurette.nfo", "Burn Notice (2007)-featurette.en.srt",
-        "Burn Notice (2007) 80-scene.nfo",
-    ])
-    assert (library / SEASON / new_name).read_bytes() == b"video"
-    assert (library / SEASON / "Burn Notice (2007)-featurette.nfo").read_bytes() == (
-        b"<movie>\n  <title>Burn Notice-featurette</title>\n</movie>\n")
+    folder = f"{SEASON}/featurettes"
+    assert _listing(library, folder) == ["Featurette.en.srt", "Featurette.mkv", "Featurette.nfo"]
+    assert _listing(library) == ["Burn Notice (2007) 80-scene.nfo", "featurettes"]  # a different stem stays
+    assert (library / folder / "Featurette.mkv").read_bytes() == b"video"
+    assert (library / folder / "Featurette.nfo").read_bytes() == b"<movie>\n  <title>Featurette</title>\n</movie>\n"
 
     assert body["applied"] is True and body["sidecarErrors"] == [] and body["nfoTitleUpdated"] is True
-    assert body["currentName"] == "Burn Notice (2007) 8-scene.mkv" and body["newName"] == new_name
+    assert body["currentName"] == "Burn Notice (2007) 8-scene.mkv" and body["newName"] == "Featurette.mkv"
     assert body["currentCategory"] == "scene" and body["category"] == "featurette"
-    assert body["currentRelativePath"] == SCENE and body["newRelativePath"] == f"{SEASON}/{new_name}"
+    assert (body["name"], body["scope"], body["season"]) == ("Featurette", "season", 1)
+    assert body["currentRelativePath"] == SCENE and body["newRelativePath"] == f"{folder}/Featurette.mkv"
     assert len(body["sidecars"]) == 2
 
     # Same record: id, disc link, title link and assignment survive; the path fields follow the file.
     assert row.id == "f1" and body["fileId"] == "f1" and body["file"]["id"] == "f1"
     assert row.disc_id == "d1" and row.series_id == "s1" and row.assignment_status == "assigned"
-    assert row.file_name == new_name and row.relative_path == f"{SEASON}/{new_name}"
-    assert row.file_path == body["newPath"] and row.file_path.endswith(row.relative_path)
-    assert row.role == "extra" and row.season_number == 1
-    assert body["file"]["fileName"] == new_name and body["file"]["discId"] == "d1"
+    assert row.relative_path == f"{folder}/Featurette.mkv" and row.file_path == body["newPath"]
+    assert (row.role, row.season_number, row.episode_number) == ("extra", 1, None)
     assert extra.category == "featurette" and extra.source == "manual"
 
     ops = session.all_of(IngestOperation)
-    assert len(ops) == 3 and {o.status for o in ops} == {"done"} and {o.op for o in ops} == {"move"}
-    assert sorted(body["operations"]) == sorted(o.id for o in ops)
+    assert sorted(o.op for o in ops) == ["mkdir", "move", "move", "move"] and {o.status for o in ops} == {"done"}
+    assert len({o.batch_id for o in ops}) == 1
+    assert sorted(body["operations"]) == sorted(o.id for o in ops if o.op == "move")
     assert attention_service.summary_cache.is_stale()
 
 
-async def test_takes_the_next_number_when_the_plain_name_is_taken(app, library):
+async def test_undo_puts_the_files_back_and_removes_the_new_folder(app, library):
+    from services.canonical_rename import _SharedSession
+    from services.filesystem_manager import FileSystemManager
+    from services.ingest_operations import MoveUndoService
+
     row = _scene(library)
-    _put(library, f"{SEASON}/Burn Notice (2007)-other.mkv")
-    # "2-other" is free on disk but another record holds it, and "3-other" has a stray nfo.
-    held = _row(library, f"{SEASON}/Burn Notice (2007) 2-other.mkv", id_="f2")
-    _put(library, f"{SEASON}/Burn Notice (2007) 3-other.nfo")
+    session = FakeSession([row])
+    before = _listing(library)
+    resp = await _post(app, session, "deleted_scene", dry_run=False, name="Sam's Bar")
+    assert resp.status_code == 200, resp.text
+    assert (library / SEASON / "deleted scenes" / "Sam's Bar.mkv").is_file()
+
+    (batch,) = {o.batch_id for o in session.all_of(IngestOperation)}
+    result = await MoveUndoService(_SharedSession(session), FileSystemManager()).undo(batch_id=batch)
+    assert result["success"] and result["filesRestored"] == 3
+    assert _listing(library) == before  # the "deleted scenes" folder is gone again
+    assert (library / SCENE).read_bytes() == b"video"
+    assert row.relative_path == SCENE and row.role == "extra"
+    assert all(o.undone_at is not None for o in session.all_of(IngestOperation))
+
+
+async def test_a_default_name_is_numbered_but_a_typed_one_that_is_taken_is_refused(app, library):
+    row = _scene(library)
+    folder = f"{SEASON}/other"
+    _put(library, f"{folder}/Blooper.mkv")
+    held = _row(library, f"{folder}/Blooper 2.mkv", id_="f2")  # free on disk, held by a record
+    _put(library, f"{folder}/Blooper 3.nfo")                    # a stray sidecar takes the name too
     session = FakeSession([row, held])
 
-    preview = await _post(app, session, "other")
+    preview = await _post(app, session, "blooper")
     assert preview.status_code == 200, preview.text
-    assert preview.json()["newName"] == "Burn Notice (2007) 4-other.mkv"
+    assert preview.json()["newRelativePath"] == f"{folder}/Blooper 4.mkv"
 
-    resp = await _post(app, session, "other", dry_run=False)
+    for name, clash in (("blooper", "Blooper.mkv"), ("Blooper 2", "Blooper 2.mkv"), ("Blooper 3", "Blooper 3.nfo")):
+        resp = await _post(app, session, "blooper", name=name, dry_run=False)
+        assert resp.status_code == 409, resp.text
+        assert resp.json()["detail"]["code"] == "NAME_TAKEN" and clash in resp.json()["detail"]["message"]
+    assert session.all_of(IngestOperation) == []
+
+    resp = await _post(app, session, "blooper", name="  Gag: Reel? ", dry_run=False)
     assert resp.status_code == 200, resp.text
-    assert row.file_name == "Burn Notice (2007) 4-other.mkv"
-    assert (library / SEASON / "Burn Notice (2007) 4-other.mkv").read_bytes() == b"video"
-    assert (library / SEASON / "Burn Notice (2007) 4-other.nfo").read_text() == (
-        "<movie>\n  <title>Burn Notice 4-other</title>\n</movie>\n")
-    assert (library / SEASON / "Burn Notice (2007)-other.mkv").read_bytes() == b"x"  # untouched
-    assert held.file_name == "Burn Notice (2007) 2-other.mkv"
+    assert row.relative_path == f"{folder}/Gag Reel.mkv"
 
 
-async def test_a_first_of_its_type_file_becomes_the_first_of_the_new_type(app, library):
-    rel = f"{SEASON}/Burn Notice (2007)-blooper.mkv"
+async def test_a_folder_named_extra_keeps_its_name_in_the_new_folder(app, library):
+    rel = f"{MOVIE}/featurettes/Making Of.mkv"
     _put(library, rel)
-    _put(library, rel.replace(".mkv", ".nfo"), b"<movie><title>My own title</title></movie>")
-    session = FakeSession([_row(library, rel)])
+    row = _row(library, rel)
+    session = FakeSession([row])
+
     resp = await _post(app, session, "behind_the_scenes", dry_run=False)
     assert resp.status_code == 200, resp.text
-    assert resp.json()["newName"] == "Burn Notice (2007)-behindthescenes.mkv"
-    # A title somebody wrote is not replaced.
-    assert resp.json()["nfoTitleUpdated"] is False
-    assert (library / SEASON / "Burn Notice (2007)-behindthescenes.nfo").read_bytes() == (
-        b"<movie><title>My own title</title></movie>")
+    body = resp.json()
+    assert body["currentCategory"] == "featurette"
+    assert body["newRelativePath"] == f"{MOVIE}/behind the scenes/Making Of.mkv"
+    assert (body["scope"], body["season"]) == (None, None)
+    assert row.role == "extra" and not (library / MOVIE / "featurettes" / "Making Of.mkv").exists()
+
+    # Nothing to change: same folder, same name.
+    resp = await _post(app, session, "behind_the_scenes")
+    assert resp.status_code == 409 and resp.json()["detail"]["code"] == "NOTHING_TO_CHANGE"
+    # A rename inside the folder is a change; a name that only differs in case too.
+    resp = await _post(app, session, "behind_the_scenes", name="Making Of the Dream", dry_run=False)
+    assert resp.status_code == 200 and row.file_name == "Making Of the Dream.mkv"
+    # A movie's extra has no season.
+    resp = await _post(app, session, "trailer", scope="season", season=1)
+    assert resp.status_code == 422 and resp.json()["detail"]["code"] == "BAD_PLACE"
+
+
+async def test_a_default_label_name_follows_the_new_type(app, library):
+    rel = f"{MOVIE}/featurettes/Featurette 2.mkv"
+    _put(library, rel)
+    session = FakeSession([_row(library, rel)])
+    resp = await _post(app, session, "interview")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["newRelativePath"] == f"{MOVIE}/interviews/Interview.mkv"
+
+
+async def test_a_special_feature_becomes_a_typed_extra(app, library):
+    rel = f"{MOVIE}/Special Feature 2.mkv"
+    _put(library, rel)
+    row = _row(library, rel)
+    session = FakeSession([row])
+    resp = await _post(app, session, "trailer", dry_run=False)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["currentCategory"] is None
+    assert row.relative_path == f"{MOVIE}/trailers/Trailer.mkv" and row.role == "extra"
+
+
+async def test_a_misfiled_episode_becomes_an_extra_of_its_season_or_the_series(app, library):
+    rel = f"{SEASON}/Burn Notice (2007) S01E05 Family Business.mkv"
+    _put(library, rel)
+    row = _row(library, rel, role="episode", season_number=1, episode_number=5)
+    session = FakeSession([row])
+
+    preview = await _post(app, session, "deleted_scene")
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["newRelativePath"] == f"{SEASON}/deleted scenes/Burn Notice (2007) S01E05 Family Business.mkv"
+    assert preview.json()["currentCategory"] is None
+
+    resp = await _post(app, session, "deleted_scene", scope="series", name="Family Business (Extended)", dry_run=False)
+    assert resp.status_code == 200, resp.text
+    assert (resp.json()["scope"], resp.json()["season"]) == ("series", None)
+    assert row.relative_path == f"{SHOW}/deleted scenes/Family Business (Extended).mkv"
+    assert (row.role, row.season_number, row.episode_number) == ("extra", None, None)
+
+    # Back into a season, by number.
+    resp = await _post(app, session, "deleted_scene", season=2, dry_run=False)
+    assert resp.status_code == 200, resp.text
+    assert row.relative_path == f"{SHOW}/Season 02/deleted scenes/Family Business (Extended).mkv"
+    assert (row.role, row.season_number) == ("extra", 2)
+    # A series-level file asked for "season" scope without a number has none to use.
+    resp = await _post(app, session, "deleted_scene", scope="series", dry_run=False)
+    assert resp.status_code == 200
+    resp = await _post(app, session, "deleted_scene", scope="season")
+    assert resp.status_code == 422 and resp.json()["detail"]["code"] == "BAD_PLACE"
 
 
 async def test_dry_run_is_the_default_and_changes_nothing(app, library):
@@ -207,19 +291,18 @@ async def test_dry_run_is_the_default_and_changes_nothing(app, library):
         body = resp.json()
         assert body["applied"] is False and body["operations"] == [] and body["nfoTitleUpdated"] is False
         assert body["currentName"] == "Burn Notice (2007) 8-scene.mkv"
-        assert body["newName"] == "Burn Notice (2007)-clip.mkv"
-        assert sorted(os.path.basename(s["to"]) for s in body["sidecars"]) == [
-            "Burn Notice (2007)-clip.en.srt", "Burn Notice (2007)-clip.nfo"]
+        assert body["newRelativePath"] == f"{SEASON}/clips/Clip.mkv"
+        assert sorted(os.path.basename(s["to"]) for s in body["sidecars"]) == ["Clip.en.srt", "Clip.nfo"]
         assert body["file"]["fileName"] == "Burn Notice (2007) 8-scene.mkv"
     assert _listing(library) == before
     assert row.relative_path == SCENE and session.commits == 0
     assert session.all_of(IngestOperation) == []
 
 
-async def _refused(app, session, category, status, code, root=None):
+async def _refused(app, session, category, status, code, root=None, **extra):
     before = _listing(root) if root is not None else None
     for dry_run in (True, False):
-        resp = await _post(app, session, category, dry_run=dry_run)
+        resp = await _post(app, session, category, dry_run=dry_run, **extra)
         assert resp.status_code == status, resp.text
         assert resp.json()["detail"]["code"] == code
         assert resp.json()["detail"]["message"]
@@ -234,12 +317,14 @@ async def test_refuses_an_unknown_category(app, library):
     await _refused(app, session, "", 422, "UNKNOWN_CATEGORY", library)
 
 
-async def test_refuses_the_type_the_file_already_has(app, library):
-    await _refused(app, FakeSession([_scene(library)]), "scene", 409, "SAME_TYPE", library)
+async def test_refuses_a_bad_name(app, library):
+    session = FakeSession([_scene(library)])
+    await _refused(app, session, "clip", 422, "BAD_NAME", library, name="?*:")
+    await _refused(app, session, "clip", 422, "BAD_NAME", library, name="x" * 151)
 
 
-async def test_refuses_a_file_that_is_not_an_extra(app, library):
-    for role in ("episode", "main", "other", None):
+async def test_refuses_a_main_file_or_a_version(app, library):
+    for role in ("main", "version", None):
         await _refused(app, FakeSession([_scene(library, role=role)]), "blooper", 422, "NOT_AN_EXTRA", library)
 
 
@@ -252,25 +337,16 @@ async def test_refuses_a_file_that_is_missing(app, library):
     await _refused(app, FakeSession([gone]), "blooper", 409, "FILE_MISSING", library)
 
 
-async def test_refuses_a_file_outside_the_library(app, library, tmp_path_factory):
+async def test_refuses_a_file_outside_the_library_or_a_title_folder(app, library, tmp_path_factory):
     elsewhere = tmp_path_factory.mktemp("ingest")
     _put(elsewhere, "Burn Notice (2007) 8-scene.mkv")
     row = _row(elsewhere, "Burn Notice (2007) 8-scene.mkv", location="ingest")
     await _refused(app, FakeSession([row]), "blooper", 422, "NOT_IN_LIBRARY")
     assert os.listdir(elsewhere) == ["Burn Notice (2007) 8-scene.mkv"]
 
-
-async def test_refuses_an_extra_typed_by_its_folder(app, library):
-    # No type suffix in the name: the "featurettes" folder is what makes it a featurette.
-    plain = "Movies/Inception (2010)/featurettes/Making Of.mkv"
-    _put(library, plain)
-    await _refused(app, FakeSession([_row(library, plain)]), "blooper", 422, "TYPE_NOT_IN_NAME")
-    # A suffix inside an extras folder would not change what Jellyfin shows either.
-    suffixed = "Movies/Inception (2010)/featurettes/Inception (2010)-scene.mkv"
-    _put(library, suffixed)
-    await _refused(app, FakeSession([_row(library, suffixed)]), "blooper", 422, "TYPE_NOT_IN_NAME")
-    assert sorted(os.listdir(library / "Movies/Inception (2010)/featurettes")) == [
-        "Inception (2010)-scene.mkv", "Making Of.mkv"]
+    loose = "Movies/Loose-trailer.mkv"
+    _put(library, loose)
+    await _refused(app, FakeSession([_row(library, loose)]), "blooper", 422, "NOT_IN_TITLE_FOLDER")
 
 
 async def test_unknown_file_is_404_and_auth_is_required(app, library):

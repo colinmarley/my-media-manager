@@ -67,6 +67,9 @@ export interface MediaFile {
   disc?: MediaFileSourceSummary | null;
   tape?: MediaFileSourceSummary | null;
 
+  /** An extra's type (extras category slug), when the server reports it. */
+  extraCategory?: string | null;
+
   // Arrive with a later backend PR.
   needsReview?: boolean;
   reviewNote?: string | null;
@@ -140,6 +143,11 @@ export interface ExtraTypeResult {
   sidecarErrors: string[];
   nfoTitleUpdated: boolean;
   file: MediaFile | null;
+  /** The name the extra gets, without extension: the title Jellyfin shows. */
+  name?: string | null;
+  /** For a show: filed with the whole series or with one season. */
+  scope?: 'series' | 'season' | null;
+  season?: number | null;
 }
 
 /** GET /api/library/inventory/status */

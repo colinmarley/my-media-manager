@@ -342,8 +342,19 @@ async def import_manifests(db: Any, roots: Optional[Iterable[str]] = None) -> Di
 
 # Content types that are neither the feature nor an episode.
 _NOT_EXTRAS = (None, "", "main_feature", "episode")
-# Why a ripped extra waits for a person (see ``apply_declaration``).
-EXTRA_HOLD_REASON = "extra from a rip: confirm its type in Extras Review before it is filed"
+# Why a ripped extra / episode waits for a person (see ``apply_declaration``).
+EXTRA_HOLD_REASON = "extra from a rip: confirm its type and name in review before it is filed"
+EPISODE_HOLD_REASON = "episode from a rip: confirm it in review before it is filed"
+# A ripper's placeholder name for an extra it was given no name for.
+_PLACEHOLDER_NAME_RE = re.compile(r"^\s*special\s*feature\s*\d+\s*$", re.IGNORECASE)
+
+
+def is_confirmed(parsed_info: Optional[Dict[str, Any]]) -> bool:
+    """A person confirmed this ripped title in review (``extras_confirmed`` is the older key)."""
+    info = parsed_info or {}
+    return bool(info.get("rip_confirmed") or info.get("extras_confirmed"))
+
+
 # How far a file's measured duration may differ from what the ripper measured.
 DURATION_TOLERANCE = 0.02
 
@@ -427,6 +438,7 @@ def apply_declaration(
     keep_classification: bool = False,
     previous: Optional[Dict[str, Any]] = None,
     hold_extras: bool = False,
+    hold_episodes: bool = False,
 ) -> Optional[str]:
     """Put what the rip declared into ``parsed_info`` (in place).
 
@@ -436,23 +448,43 @@ def apply_declaration(
     it stands. ``keep_classification`` leaves a reviewer's own
     main/special/alternate choice alone.
 
-    A declared extra gets ``extras_category`` (its type): the one a reviewer
-    already chose (``previous``, the item's earlier parsed_info), else the type
-    picked on the rip page. With ``hold_extras`` it is held for review until a
-    reviewer confirms that type, because the rip page's pick was made without
-    seeing the video.
+    A declared extra gets ``extras_category`` (its type), ``extras_name`` (the
+    name it is filed under; none means the type's default) and, for a show,
+    ``extras_scope`` (``season`` or ``series`` level): what a reviewer already
+    chose (``previous``, the item's earlier parsed_info), else what the rip
+    page said. With ``hold_extras`` it is held for review until a reviewer
+    confirms it, because the rip page's pick was made without seeing the
+    video. ``hold_episodes`` does the same for a show's episode assignment.
+    What a reviewer decided in that review (``rip_review``: extra or episode,
+    and which episode) beats the declaration when the file is matched again.
     """
-    from services.extras_taxonomy import CATEGORIES
+    from services.extras_taxonomy import CATEGORIES, clean_extra_name
 
+    earlier = previous or {}
     content_type = declaration.get("content_type")
     is_show = declaration.get("media_type") == "show"
     is_extra = content_type not in _NOT_EXTRAS
+    confirmed = is_confirmed(earlier)
+    review = earlier.get("rip_review") if isinstance(earlier.get("rip_review"), dict) else {}
+    if review.get("kind") == "extra":
+        is_extra = True
+    elif review.get("kind") == "episode" and is_show:
+        is_extra = False
+        declaration = {
+            **declaration,
+            "season": review.get("season"),
+            "episode": review.get("episode"),
+            "episode_end": review.get("episode_end"),
+            "episode_name": review.get("episode_title"),
+            "custom_name": None,
+        }
 
     parsed_info["rip"] = {
         "rip_id": declaration.get("rip_id"),
         "disc_id": declaration.get("disc_id"),
         "title_index": declaration.get("title_index"),
         "content_type": content_type,
+        "media_type": declaration.get("media_type"),
         "read_errors": declaration.get("read_errors") or 0,
     }
     if declaration.get("imdb_id"):
@@ -466,14 +498,46 @@ def apply_declaration(
         parsed_info["year"] = declaration["year"]
 
     reason: Optional[str] = None
+    if confirmed:
+        parsed_info["rip_confirmed"] = True
+    if review:
+        parsed_info["rip_review"] = dict(review)
     if is_extra:
-        earlier = previous or {}
         category = earlier.get("extras_category")
         if category not in CATEGORIES:
             category = content_type if content_type in CATEGORIES else None
         if category:
             parsed_info["extras_category"] = category
-        if earlier.get("extras_confirmed"):
+        name = earlier.get("extras_name")
+        if not name:
+            custom = (declaration.get("custom_name") or "").strip()
+            if custom and not _PLACEHOLDER_NAME_RE.match(custom) and not _CUSTOM_EPISODE_RE.match(custom):
+                try:
+                    name = clean_extra_name(custom)
+                except ValueError:
+                    name = None
+        if name:
+            parsed_info["extras_name"] = name
+        # An extra is no episode, whatever its file name says.
+        for key in ("episode", "episode_end", "episode_title"):
+            parsed_info.pop(key, None)
+        if is_show:
+            # The file name of an extra reads as a movie's ("Show (2007)-featurette"). Left at
+            # that, the organizer filed it as a movie: a movie.nfo beside the show's episodes.
+            parsed_info["media_type"] = "episode"
+            if review.get("season") is not None:
+                parsed_info["season"] = review["season"]
+            elif parsed_info.get("season") is None:
+                season = declaration.get("season")
+                if season is None:
+                    season = declaration.get("rip_season")
+                if season is not None:
+                    parsed_info["season"] = season
+            scope = earlier.get("extras_scope")
+            if scope not in ("season", "series"):
+                scope = "season" if parsed_info.get("season") is not None else "series"
+            parsed_info["extras_scope"] = scope
+        if confirmed:
             parsed_info["extras_confirmed"] = True
         elif hold_extras:
             reason = EXTRA_HOLD_REASON
@@ -501,6 +565,10 @@ def apply_declaration(
             )
             if declaration.get("episode_name"):
                 parsed_info["episode_title"] = declaration["episode_name"]
+            elif review.get("kind") == "episode":
+                parsed_info.pop("episode_title", None)
+            if hold_episodes and not confirmed:
+                reason = EPISODE_HOLD_REASON
         else:
             # The ripper numbers an unassigned title by its position on the disc.
             reason = "ripped without an episode assignment: the episode number in the name is only its position on the disc"

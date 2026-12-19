@@ -43,6 +43,29 @@ def _is_extra_path(path: str) -> bool:
     return extras_taxonomy.split_suffixed_stem(stem) is not None
 
 
+def _content_root(target_path: str) -> str:
+    """The movie / season / series folder a destination folder belongs to: an extras
+    folder ("featurettes", "deleted scenes"…) is a level below what it is an extra of."""
+    from services import extras_taxonomy
+
+    trimmed = target_path.rstrip("/").rstrip(os.sep)
+    if os.path.basename(trimmed).strip().lower() in extras_taxonomy.EXTRA_FOLDER_NAMES:
+        return os.path.dirname(trimmed)
+    return trimmed
+
+
+def _series_root(target_path: str) -> str:
+    """The series folder of an episode destination: its season folder's parent, or the
+    folder itself for a series-level extras folder."""
+    from services.library_path_parser import season_from_folder
+
+    trimmed = target_path.rstrip("/").rstrip(os.sep)
+    content = _content_root(trimmed)
+    if content == trimmed or season_from_folder(os.path.basename(content)) is not None:
+        return os.path.dirname(content)
+    return content
+
+
 class FileOrganizationService:
     """Organizes files into Jellyfin-compliant folder structures."""
 
@@ -231,7 +254,7 @@ class FileOrganizationService:
                 result["catalogId"] = await self._upsert_catalog_jellyfin_info(
                     media_type=media_type,
                     media_id=assignment.get("mediaId"),
-                    folder_path=target_path,
+                    folder_path=_content_root(target_path),
                     organized_at=datetime.utcnow().isoformat(),
                     media=media,
                     file_count=result.get("filesMoved"),
@@ -504,6 +527,8 @@ class FileOrganizationService:
                         move_result["error"] = f"Moved but the operation record could not be completed: {exc}"
                     if op_id:
                         move_result["operationId"] = op_id
+                if move_result["success"] and planned_destination and _is_extra_path(destination):
+                    move_result["sidecars"] = await self._move_extra_sidecars(source_file, destination, recorder)
                 return move_result
             else:
                 error_msg = result.get("error", "Unknown error")
@@ -532,6 +557,48 @@ class FileOrganizationService:
                 "source": source_file,
                 "error": str(e),
             }
+
+    async def _move_extra_sidecars(
+        self,
+        source_file: str,
+        destination: str,
+        recorder: Optional[OperationRecorder],
+    ) -> List[Dict[str, Any]]:
+        """Move the files next to an extra that share its stem (the ripper's ``.nfo``, subtitles)
+        to its new place under its new stem; a moved ``.nfo`` whose title was the old name gets
+        the new one. Left for the source-folder cleanup otherwise, they would land in the title
+        folder under a name that belongs to nothing. A sidecar that cannot move stays where it is
+        and never stops the plan; one whose new name is taken is left alone.
+        """
+        from services.canonical_rename import find_sidecars
+        from services.extra_type_change import retitle_nfo
+
+        results: List[Dict[str, Any]] = []
+        old_stem = os.path.splitext(os.path.basename(source_file))[0]
+        new_stem = os.path.splitext(os.path.basename(destination))[0]
+        for src, dst in find_sidecars(source_file, destination):
+            if os.path.lexists(dst):
+                results.append({"success": False, "source": src, "destination": dst, "error": "name taken"})
+                continue
+            op_id = None
+            try:
+                if recorder:
+                    op_id = await recorder.before(OP_MOVE, src=src, dst=dst, planned_dst=dst, size_before=self._file_size(src))
+                outcome = self.filesystem_manager.move_file(src, dst)
+                if isinstance(outcome, dict) and outcome.get("success") is False:
+                    raise RuntimeError(outcome.get("error") or "move failed")
+                if dst.lower().endswith(".nfo"):
+                    retitle_nfo(dst, old_stem, new_stem)
+                if recorder:
+                    # Recorded after the retitle, so undo finds the size it left.
+                    await recorder.done(op_id, dst=dst, size=self._file_size(dst))
+                results.append({"success": True, "source": src, "destination": dst})
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.warning("Could not move an extra's sidecar", source=src, destination=dst, error=str(exc))
+                if recorder and op_id:
+                    await recorder.failed(op_id, str(exc))
+                results.append({"success": False, "source": src, "destination": dst, "error": str(exc)})
+        return results
 
     @staticmethod
     def _file_size(path: str) -> Optional[int]:
@@ -860,12 +927,13 @@ class FileOrganizationService:
 
         try:
             if media_type in ("movie", "documentary", "live_performance"):
-                movie_nfo_path = os.path.join(target_path, "movie.nfo")
+                # An extra filed in "<title>/featurettes/" still describes the title folder.
+                movie_nfo_path = os.path.join(_content_root(target_path), "movie.nfo")
                 if await self._write_nfo_if_missing(movie_nfo_path, self._build_movie_nfo(media), recorder):
                     created.append(movie_nfo_path)
 
             elif media_type == "episode":
-                series_dir = os.path.dirname(target_path.rstrip("/"))
+                series_dir = _series_root(target_path)
 
                 tvshow_nfo_path = os.path.join(series_dir, "tvshow.nfo")
                 if await self._write_nfo_if_missing(tvshow_nfo_path, self._build_tvshow_nfo(media), recorder):

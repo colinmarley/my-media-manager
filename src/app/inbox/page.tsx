@@ -14,7 +14,10 @@ import { PAGE_PURPOSE } from '@/components/shell/navConfig';
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader';
 import useExtrasReviewStore from '@/store/useExtrasReviewStore';
 
-/** How the files are listed. "extras" comes from the URL (`?view=extras`); the other two are remembered. */
+/**
+ * How the files are listed. "extras" (Rips to confirm) comes from the URL (`?view=extras`, kept
+ * from when it held extras only); the other two are remembered.
+ */
 type ListView = 'list' | 'folders';
 type InboxView = ListView | 'extras';
 const VIEW_STORAGE_KEY = 'inbox.view';
@@ -42,7 +45,7 @@ function InboxPage() {
     setListView(readStoredView());
   }, []);
 
-  // The count on the "Extras to confirm" button; the panel itself reloads when it opens.
+  // The count on the "Rips to confirm" button; the panel itself reloads when it opens.
   useEffect(() => {
     void loadExtras();
   }, [loadExtras]);
@@ -89,7 +92,7 @@ function InboxPage() {
           <ToggleButton value="folders"><FolderOutlined fontSize="small" sx={{ mr: 0.75 }} />Group by folder</ToggleButton>
           <ToggleButton value={EXTRAS_VIEW}>
             <FolderSpecialOutlined fontSize="small" sx={{ mr: 0.75 }} />
-            Extras to confirm{extrasCount > 0 ? ` (${extrasCount.toLocaleString()})` : ''}
+            Rips to confirm{extrasCount > 0 ? ` (${extrasCount.toLocaleString()})` : ''}
           </ToggleButton>
         </ToggleButtonGroup>
       </Box>

@@ -67,9 +67,14 @@ const FileRowMenu = ({ file, actions }: Props) => {
         <MenuItem onClick={pick(() => actions.onRename([file]))} disabled={actions.renameUnavailable}>
           <ListItemText secondary={actions.renameUnavailable ? NOT_YET : undefined}>Rename to canonical…</ListItemText>
         </MenuItem>
-        {actions.onChangeExtraType && file.role === 'extra' && !isMissing(file) && (
-          <MenuItem onClick={pick(() => actions.onChangeExtraType!(file))}>
-            <ListItemText>Change type…</ListItemText>
+        {actions.onEditExtra && file.role === 'extra' && !isMissing(file) && (
+          <MenuItem onClick={pick(() => actions.onEditExtra!(file))}>
+            <ListItemText>Edit extra…</ListItemText>
+          </MenuItem>
+        )}
+        {actions.onMakeExtra && (file.role === 'episode' || file.role === 'other') && !isMissing(file) && (
+          <MenuItem onClick={pick(() => actions.onMakeExtra!(file))}>
+            <ListItemText>Make this an extra…</ListItemText>
           </MenuItem>
         )}
         {actions.onRemoveRecord && isMissing(file) && (

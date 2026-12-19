@@ -17,7 +17,7 @@ from db.models import (
     ComplianceReviewEvent,
     ComplianceScan,
 )
-from services.extras_taxonomy import EXTRA_FOLDERS as _EXTRA_FOLDER_VARIANTS
+from services.extras_taxonomy import EXTRA_FOLDERS as _EXTRA_FOLDER_VARIANTS, split_suffixed_stem
 from services.filesystem_manager import FileSystemManager
 from services.ingest_operations import OP_MOVE, ORIGIN_COMPLIANCE, OperationLog, OperationRecorder
 from utils.logging import logger
@@ -730,15 +730,23 @@ class LibraryComplianceService:
             current = parent
 
     @classmethod
-    def _preferred_extras_subfolder(cls, movie_title_folder: str, source_dir: str) -> str:
-        """Select a single extras subfolder directly under the movie title folder."""
+    def _preferred_extras_subfolder(cls, movie_title_folder: str, source_dir: str, stem: str = "") -> str:
+        """Select a single extras subfolder directly under the movie title folder.
+
+        A file loose in the title folder goes to the folder of the type its name says
+        (``extras_taxonomy.CATEGORY_TO_FOLDER``: "...-featurette" -> ``featurettes``, a gag reel
+        -> ``other``), else to ``Extras``.
+        """
         try:
             rel = os.path.relpath(source_dir, movie_title_folder)
         except ValueError:
             rel = os.path.basename(source_dir)
 
         if rel in (".", ""):
-            return "Extras"
+            from services.extras_taxonomy import CATEGORY_TO_FOLDER, classify_extra_category_from_stem
+
+            category = classify_extra_category_from_stem(stem) if stem else None
+            return CATEGORY_TO_FOLDER.get(category or "", "Extras")
 
         parts = [part for part in rel.split(os.sep) if part and part != "."]
         for part in parts:
@@ -923,7 +931,7 @@ class LibraryComplianceService:
             if is_special_feature_hint and os.path.dirname(full_path) == folder_path:
                 source_dir = os.path.dirname(full_path)
                 movie_title_folder = self._movie_title_folder_for_path(source_dir)
-                preferred_subfolder = self._preferred_extras_subfolder(movie_title_folder, source_dir)
+                preferred_subfolder = self._preferred_extras_subfolder(movie_title_folder, source_dir, stem)
                 target_parent = os.path.join(movie_title_folder, preferred_subfolder)
 
                 # Already compliant: special feature file is exactly one folder below the title folder.
@@ -1006,9 +1014,11 @@ class LibraryComplianceService:
         except OSError:
             return findings
 
+        # A series-level extras folder ("featurettes", "behind the scenes"...) is not a season.
         season_dirs = [
             name for name in entries
             if os.path.isdir(os.path.join(folder_path, name)) and not name.startswith(".")
+            and not self._is_extras_folder_name(name)
         ]
 
         season_name_re = re.compile(r"^Season\s+(\d{2})$", re.IGNORECASE)
@@ -1123,7 +1133,12 @@ class LibraryComplianceService:
                     )
                     continue
 
-                if season_number is not None and not episode_token_re.search(stem):
+                # "Show (2007) 2-clip": an extra named by its Jellyfin suffix, not a misnamed episode.
+                if (
+                    season_number is not None
+                    and not episode_token_re.search(stem)
+                    and split_suffixed_stem(stem) is None
+                ):
                     safe_show = show_name.strip() or "Show"
                     suggested_name = f"{safe_show} S{season_number:02d}E01{ext}"
                     issue_type = "unknown_episode_pattern" if unknown_episode_re.search(stem) else "episode_naming_mismatch"

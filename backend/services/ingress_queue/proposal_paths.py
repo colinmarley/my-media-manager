@@ -502,16 +502,19 @@ class ProposalPathsMixin(QueueBase):
                 items[idx]["best_match"] = inherited_match
                 _propose_special(idx, inherited_match)
 
-        self._name_extras_by_category(items, resolved)
+        self._place_extras_in_type_folders(items, resolved)
 
     @staticmethod
-    def _name_extras_by_category(items: List[Dict[str, Any]], resolved: Set[int]) -> None:
-        """Give an extra with a known type its Jellyfin name: ``Title (Year)[ N]-<type>.ext``.
+    def _place_extras_in_type_folders(items: List[Dict[str, Any]], resolved: Set[int]) -> None:
+        """File an extra with a known type in its Jellyfin extras folder, under its own name.
 
         Applies to items proposed as a special feature whose parsed_info carries
-        ``extras_category`` (a ripped extra). The folder the proposal chose is kept; only the
-        file name changes. Names are numbered per folder against what is on disk and what the
-        other items in this pass were given.
+        ``extras_category`` (a ripped extra). The title folder the proposal chose is kept; the
+        file goes to ``<title folder>/<extras folder>/<name>.ext`` (a show's season-level extra to
+        ``<series folder>/<season folder>/<extras folder>/<name>.ext``, see
+        ``extras_taxonomy.extra_relative_dir``). ``<name>`` is ``extras_name``, else the type's
+        label; it is numbered (``Featurette 2``) against the names on disk in that folder and the
+        ones other items of this pass were given, in disc order.
         """
         from services import extras_taxonomy
 
@@ -520,40 +523,68 @@ class ProposalPathsMixin(QueueBase):
         def _taken_in(directory: str) -> Set[str]:
             key = directory.lower()
             if key not in taken:
-                names: Set[str] = set()
+                stems: Set[str] = set()
                 try:
-                    names = {name.lower() for name in os.listdir(PathBuilder.absolute(storage_paths.library_root(), directory))}
+                    absolute = PathBuilder.absolute(storage_paths.library_root(), directory)
+                    stems = {os.path.splitext(name)[0].lower() for name in os.listdir(absolute)}
                 except OSError:
                     pass
-                taken[key] = names
+                taken[key] = stems
             return taken[key]
 
         def _split(path: Any) -> Tuple[str, str]:
             directory, _, name = str(path).replace(chr(92), "/").rpartition("/")
             return directory, name
 
+        def _int(value: Any) -> Optional[int]:
+            try:
+                return None if value is None or isinstance(value, bool) else int(value)
+            except (TypeError, ValueError):
+                return None
+
         for i in resolved:
             path = items[i].get("proposed_path")
             if path:
                 directory, name = _split(path)
-                _taken_in(directory).add(name.lower())
+                _taken_in(directory).add(os.path.splitext(name)[0].lower())
+
+        def _disc_order(i: int) -> Tuple[Any, ...]:
+            rip = (items[i].get("parsed_info") or {}).get("rip")
+            rip = rip if isinstance(rip, dict) else {}
+            index = rip.get("title_index")
+            return (
+                str(rip.get("rip_id") or ""),
+                index if isinstance(index, int) else 1 << 30,
+                str(items[i].get("file_name") or "").lower(),
+            )
 
         pending = [i for i in range(len(items)) if i not in resolved]
-        for idx in sorted(pending, key=lambda i: str(items[i].get("file_name") or "").lower()):
+        for idx in sorted(pending, key=_disc_order):
             item = items[idx]
             parsed_info = item.get("parsed_info") or {}
             category = parsed_info.get("extras_category")
             match = item.get("best_match")
             path = item.get("proposed_path")
-            if category not in extras_taxonomy.CATEGORY_TO_SUFFIX or not path or not isinstance(match, dict):
+            if category not in extras_taxonomy.CATEGORY_TO_FOLDER or not path or not isinstance(match, dict):
                 continue
             override = item.get("classification_override") or parsed_info.get("classification_override")
             if override != "special_feature":
                 continue
-            directory, old_name = _split(path)
-            extension = os.path.splitext(old_name)[1] or os.path.splitext(str(item.get("file_name") or ""))[1]
-            base = PathBuilder.folder_name(match.get("title"), match.get("year"))
+            parts = str(path).replace(chr(92), "/").split("/")
+            if len(parts) < 3:
+                continue
+            title_dir = "/".join(parts[:2])
+            season: Optional[int] = None
+            if PathBuilder.normalize_media_type(match.get("media_type")) == "episode":
+                season = _int(parsed_info.get("season"))
+                if season is None:
+                    season = _int(match.get("season"))
+                if parsed_info.get("extras_scope") == "series":
+                    season = None
+            directory = extras_taxonomy.extra_relative_dir(title_dir, category, season)
+            extension = os.path.splitext(parts[-1])[1] or os.path.splitext(str(item.get("file_name") or ""))[1]
+            base = parsed_info.get("extras_name") or extras_taxonomy.default_extra_name(category)
             used = _taken_in(directory)
-            name = extras_taxonomy.extra_file_name(base, category, extension, used)
-            used.add(name.lower())
-            item["proposed_path"] = f"{directory}/{name}" if directory else name
+            stem = extras_taxonomy.numbered_name(base, used)
+            used.add(stem.lower())
+            item["proposed_path"] = f"{directory}/{stem}{extension}"

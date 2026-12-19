@@ -53,7 +53,8 @@ def test_movie_main_feature_takes_ids_and_classification():
     assert (parsed["title"], parsed["year"], parsed["media_type"]) == ("Gone Girl", 2014, "movie")
     assert parsed["classification_override"] == "main_feature"
     assert parsed["rip"] == {"rip_id": "11111111-2222-3333-4444-555555555555", "disc_id": "disc-1",
-                             "title_index": 0, "content_type": "main_feature", "read_errors": 0}
+                             "title_index": 0, "content_type": "main_feature", "media_type": "movie",
+                             "read_errors": 0}
 
 
 def test_movie_extra_is_a_special_feature():
@@ -284,7 +285,10 @@ def test_declared_extra_is_auto_assigned_where_a_named_one_is_held(tmp_path, mon
     assert "disc title 4" in declared.best_match["score_breakdown"][-1]["note"]
 
 
-def test_declared_episode_is_what_the_matcher_is_asked_for(tmp_path):
+@pytest.mark.parametrize("hold_episodes", [False, True])
+def test_declared_episode_is_what_the_matcher_is_asked_for(tmp_path, monkeypatch, hold_episodes):
+    from config.settings import settings
+    monkeypatch.setattr(settings, "ingress_hold_rip_episodes", hold_episodes)
     episode_match = {"title": "Firefly", "year": 2002, "media_type": "series", "confidence_score": 100,
                      "media_id": "tt0303461"}
     # The name says episode 3 (its position on the disc); the rip says episode 5.
@@ -294,8 +298,12 @@ def test_declared_episode_is_what_the_matcher_is_asked_for(tmp_path):
     asked = matcher.calls[0]
     assert (asked["media_type"], asked["season"], asked["episode"]) == ("episode", 1, 5)
     assert asked["tmdb_id"] == "1437"
-    assert processed.status == QUEUE_AUTO_ASSIGNED
     assert (processed.parsed_info["season"], processed.parsed_info["episode"]) == (1, 5)
+    if hold_episodes:  # the default: it waits in the rip review until a person confirms it
+        assert processed.status == QUEUE_NEEDS_REVIEW
+        assert processed.parsed_info["review_reason"] == rip_records.EPISODE_HOLD_REASON
+    else:
+        assert processed.status == QUEUE_AUTO_ASSIGNED
 
 
 def test_read_errors_keep_a_declared_file_in_review(tmp_path):

@@ -9,6 +9,7 @@ import {
   audioLabel,
   displayRelativePath,
   fileSource,
+  fileKindLabel,
   fileStatusBadges,
   isMissing,
   qualityLabel,
@@ -118,7 +119,8 @@ const FileRow = ({ file, selected, onToggle, actions }: Props) => {
           </Typography>
         )}
       </TableCell>
-      <TableCell sx={{ whiteSpace: 'nowrap' }}>{roleLabel(file)}</TableCell>
+      {/* An extra shows its type too: "Extra · Deleted Scene". */}
+      <TableCell sx={{ whiteSpace: 'nowrap' }}>{file.role === 'extra' ? fileKindLabel(file) : roleLabel(file)}</TableCell>
       <TableCell><Value value={qualityLabel(file)} /></TableCell>
       <TableCell><Value value={videoCodecLabel(file)} /></TableCell>
       <TableCell><Value value={audioLabel(file)} /></TableCell>
