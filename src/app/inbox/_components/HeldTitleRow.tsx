@@ -119,6 +119,7 @@ export default function HeldTitleRow({
   const episodes = series.episodesOf(item.season);
   const durationSeconds = item.durationMs && item.durationMs > 0 ? item.durationMs / 1000 : null;
   const notReady = notReadyReason(item);
+  const existing = item.existingCopies ?? [];
 
   // The default name of an extra, taken from where it would be filed while no name is typed.
   const defaultFrom = (it: PendingExtra) => (it.proposedPath ? withoutExtension(baseName(it.proposedPath)) : '');
@@ -348,6 +349,17 @@ export default function HeldTitleRow({
               ? `disc title ${d.discTitleIndex}${d.ripId && d.ripId !== item.ripId ? ' of another disc' : ''}`
               : d.fileName
           )).join(', ')}
+        </Alert>
+      )}
+
+      {isEpisode && existing.length > 0 && (
+        <Alert severity="warning" sx={{ mt: 1, py: 0 }}>
+          This episode is already in the library
+          {existing.length === 1 ? ': ' : ` (${existing.length} files): `}
+          <Box component="span" sx={{ fontFamily: fontFamilies.mono, fontSize: '0.8rem', overflowWrap: 'anywhere' }}>
+            {existing.map(baseName).join(', ')}
+          </Box>
+          . Confirming keeps {existing.length === 1 ? 'that file' : 'those files'} and adds this one as another copy beside {existing.length === 1 ? 'it' : 'them'}.
         </Alert>
       )}
 

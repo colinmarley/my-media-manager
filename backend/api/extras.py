@@ -35,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from db.database import get_db
 from db.models import AssignmentExtraFile, MediaFile
 from api.auth import require_session
-from services import contact_sheet, extra_preview, storage_paths
+from services import contact_sheet, existing_episodes, extra_preview, storage_paths
 from services.extras_taxonomy import CATEGORIES, CATEGORY_LABELS, CATEGORY_TO_FOLDER
 
 router = APIRouter(prefix="/api/media/extras", tags=["Extras Review"])
@@ -134,8 +134,24 @@ def _held_to_dict(view: dict) -> dict:
         "discId": rip.get("disc_id"),
         "discTitleIndex": rip.get("title_index"),
         "proposedPath": _relative(view.get("proposed_path")),
+        "existingCopies": [],
         "hasContactSheet": True,
     }
+
+
+def _add_existing_copies(rows: List[dict]) -> List[dict]:
+    """Fill ``existingCopies`` of each held episode: the files already in the library for it.
+
+    Reads the library folders, so call it in a worker thread.
+    """
+    listings: Dict[str, List[str]] = {}
+    for row in rows:
+        if row.get("source") == "rip" and row.get("kind") == "episode":
+            row["existingCopies"] = existing_episodes.existing_copies(
+                row.get("proposedPath"), row.get("season"), row.get("episode"), row.get("episodeEnd"),
+                own_path=row.get("filePath"), listings=listings,
+            )
+    return rows
 
 
 @router.get("/categories")
@@ -160,7 +176,8 @@ def _held_views(queue_service: Optional[Any]) -> List[dict]:
 async def list_pending_extras(req: Request, db: AsyncSession = Depends(get_db)) -> list[dict]:
     """Ripped titles held in the queue (newest rip first, in disc order), then unconfirmed
     AssignmentExtraFile rows, newest first."""
-    held = [_held_to_dict(view) for view in _held_views(_queue_service(req))]
+    held = await asyncio.to_thread(
+        _add_existing_copies, [_held_to_dict(view) for view in _held_views(_queue_service(req))])
     result = await db.execute(
         select(AssignmentExtraFile, MediaFile)
         .join(MediaFile, AssignmentExtraFile.media_file_id == MediaFile.id)
@@ -326,7 +343,10 @@ async def _update_held_extra(queue_service: Any, extra_id: str, body: RipReviewU
             item = await queue_service.mark_complete(extra_id, manual_action=True) or item
         except QueueItemBusy as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return _held_result(queue_service, item, confirmed)
+    result = _held_result(queue_service, item, confirmed)
+    if not confirmed:
+        await asyncio.to_thread(_add_existing_copies, [result])
+    return result
 
 
 @router.patch("/{extra_id}", dependencies=[Depends(require_session)])

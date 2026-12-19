@@ -165,6 +165,22 @@ describe('ExtrasReviewPanel', () => {
     expect(within(await rowOf('B1_t08.mkv')).queryByText(/Also assigned/)).not.toBeInTheDocument();
   });
 
+  it('warns when an episode is already in the library, on its row and on the disc', async () => {
+    const existing = `${SHOW}/Season 01/Burn Notice (2007) S01E01 Pilot.mkv`;
+    listPendingMock.mockResolvedValue([{ ...EP1, existingCopies: [existing] }, { ...EP2, existingCopies: [] }, EXTRA]);
+    render(<ExtrasReviewPanel />);
+
+    const warning = (await within(await rowOf('B1_t00.mkv')).findByText(/already in the library/)).closest('[role="alert"]');
+    expect(warning).toHaveTextContent('This episode is already in the library: Burn Notice (2007) S01E01 Pilot.mkv.');
+    expect(warning).toHaveTextContent('Confirming keeps that file and adds this one as another copy beside it.');
+    expect(within(await rowOf('B1_t01.mkv')).queryByText(/already in the library/)).not.toBeInTheDocument();
+
+    const group = screen.getByRole('region', { name: 'Burn Notice (2007)' });
+    expect(within(group).getByText('1 episode is already in the library')).toBeInTheDocument();
+    // It is a warning, not a block.
+    expect(within(await rowOf('B1_t00.mkv')).getByRole('button', { name: 'Confirm and file' })).toBeEnabled();
+  });
+
   it('saves a picked episode at once with its name and shows the server\'s new path', async () => {
     updateMock.mockResolvedValue({
       ...EP2, episode: 2, episodeTitle: 'Identity', proposedPath: `${SHOW}/Season 01/Burn Notice (2007) S01E02 - Identity.mkv`,
