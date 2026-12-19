@@ -442,6 +442,11 @@ class ManualActionsMixin(QueueBase):
             # A reviewer decided where this file goes: the hold has done its job.
             parsed_info.pop(HOLD_REASON_KEY, None)
             parsed_info.pop("review_reason", None)
+        elif parsed_info.get("review_reason") in (rip_records.EXTRA_HOLD_REASON, rip_records.EPISODE_HOLD_REASON):
+            # The reason shown on the row names what the title is; keep it true after a switch.
+            parsed_info["review_reason"] = (
+                rip_records.EXTRA_HOLD_REASON if target == "extra" else rip_records.EPISODE_HOLD_REASON
+            )
         item.parsed_info = parsed_info
         item.classification_override = override
         if target == "episode":
